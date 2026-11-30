@@ -1,19 +1,19 @@
 {
  "out": "out/gh-pages-root/bug-triage/index.html",
- "snapshot": "2026-11-27",
- "open": 373,
- "high": 82,
- "medium": 284,
+ "snapshot": "2026-11-30",
+ "open": 378,
+ "high": 84,
+ "medium": 287,
  "low": 7,
  "closed_history": 3321,
  "planning": {
-  "none": 208,
-  "pr_merged": 27,
+  "none": 210,
+  "pr_merged": 29,
   "board": 116,
   "release": 8,
-  "pr_open": 14
+  "pr_open": 15
  },
  "on_board": null,
  "board_readable": false,
- "kb": 809
+ "kb": 831
 }

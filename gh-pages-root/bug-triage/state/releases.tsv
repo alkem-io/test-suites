@@ -559,6 +559,9 @@ server	v0.2.0	2020-10-15	true
 server	v0.1.8	2020-10-06	true
 server	v0.1.7	2020-10-02	true
 server	v0.1.6	2020-10-01	true
+client-web	v0.175.4	2026-11-27	false
+client-web	v0.175.3	2026-11-27	false
+client-web	v0.175.2	2026-11-27	false
 client-web	v0.175.1	2026-11-26	false
 client-web	v0.175.0	2026-11-26	false
 client-web	v0.174.0	2026-11-20	false
