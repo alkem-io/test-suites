@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type Account = 'spaceAdmin' | 'spaceMember';
+export const ACCOUNTS = ['spaceAdmin', 'spaceMember', 'orgAdmin'] as const;
+export type Account = (typeof ACCOUNTS)[number];
 
 export type Config = {
   baseUrl: string;
   fixtureSpaceUrl: string;
+  fixtureOrgHandle: string;
   sessionCookie: string;
   password: string;
   emails: Record<Account, string>;
@@ -42,11 +44,13 @@ export const loadConfig = (): Config => {
   return {
     baseUrl: get('ALKEMIO_NEXT_BASE_URL', 'https://dev-alkem.io').replace(/\/$/, ''),
     fixtureSpaceUrl: get('ALKEMIO_NEXT_FIXTURE_SPACE_URL', '/r82-105425qafixture'),
+    fixtureOrgHandle: get('ALKEMIO_NEXT_FIXTURE_ORG_HANDLE', 'org-orgadmin'),
     sessionCookie: get('ALKEMIO_NEXT_SESSION_COOKIE', 'phoenix_session'),
     password: get('ALKEMIO_DEV_TEST_PASSWORD'),
     emails: {
       spaceAdmin: get('ALKEMIO_NEXT_SPACE_ADMIN_EMAIL'),
       spaceMember: get('ALKEMIO_NEXT_SPACE_MEMBER_EMAIL'),
+      orgAdmin: get('ALKEMIO_NEXT_ORG_ADMIN_EMAIL'),
     },
   };
 };

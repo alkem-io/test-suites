@@ -20,8 +20,10 @@ Settings are read from the environment, then from the git-ignored `server-api-ne
 | `ALKEMIO_DEV_TEST_PASSWORD` | Shared password of the QA test accounts. Never commit it. |
 | `ALKEMIO_NEXT_SPACE_ADMIN_EMAIL` | Account that is admin of the fixture Space |
 | `ALKEMIO_NEXT_SPACE_MEMBER_EMAIL` | Account that is only a member of the fixture Space |
+| `ALKEMIO_NEXT_ORG_ADMIN_EMAIL` | Account that is admin of the fixture organisation |
 | `ALKEMIO_NEXT_BASE_URL` | Default `https://dev-alkem.io` |
 | `ALKEMIO_NEXT_FIXTURE_SPACE_URL` | Default `/r82-105425qafixture` |
+| `ALKEMIO_NEXT_FIXTURE_ORG_HANDLE` | Default `org-orgadmin` |
 | `ALKEMIO_NEXT_SESSION_COOKIE` | Default `phoenix_session` |
 
 ## How it works
