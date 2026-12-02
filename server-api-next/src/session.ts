@@ -12,6 +12,8 @@
  * The result is the session cookie as a Cookie header value, to send with every GraphQL request.
  */
 
+import { awaitMail } from './mail';
+
 const MAX_REDIRECTS = 20;
 
 class CookieJar {
@@ -143,17 +145,17 @@ const describeStep = (status: number, step: KratosStep | undefined): string =>
  * Registers a new account through the Kratos browser registration flow, driven as JSON
  * (two posts: profile, then password). Verified against dev on 2026-12-02.
  *
- * The account cannot sign in until its address is verified: Kratos mails a link
- * (`…/self-service/verification?flow=…&token=…`) and a plain GET of that link verifies it. On dev
- * the mail is caught by Swarmail, readable over HTTP at `/mailslurper-api/mail`. Fetching the link
- * is not implemented here yet. There is no operation to delete a user afterwards.
+ * The account cannot sign in until its address is verified: Kratos mails a link, which is read
+ * from Swarmail and opened with a plain GET. There is no operation to delete a user afterwards.
  *
  * Returns a trace of the steps (no secrets) so a caller can see where a deployment differs.
  */
 export const registerUser = async (
   baseUrl: string,
+  mailUrl: string,
   user: { email: string; firstName: string; lastName: string; password: string }
 ): Promise<{ trace: string[] }> => {
+  const startedMs = Date.now();
   const jar = new CookieJar();
   const trace: string[] = [];
   const flowResponse = await request(jar, `${baseUrl}/ory/kratos/public/self-service/registration/browser`, {
@@ -174,5 +176,13 @@ export const registerUser = async (
   };
   await post({ method: 'profile' });
   await post({ method: 'password', password: user.password });
+
+  const mail = await awaitMail(mailUrl, { to: user.email, subject: 'verify', sinceMs: startedMs - 5_000 });
+  const link = mail.links.find(candidate => candidate.includes('/self-service/verification'));
+  if (!link || new URL(link).origin !== new URL(baseUrl).origin) {
+    throw new Error(`verification mail for ${user.email} has no verification link on ${baseUrl}`);
+  }
+  const verified = await fetch(link, { redirect: 'manual' });
+  trace.push(`verification link: HTTP ${verified.status}`);
   return { trace };
 };

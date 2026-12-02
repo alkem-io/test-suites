@@ -7,6 +7,7 @@ export type Account = (typeof ACCOUNTS)[number];
 
 export type Config = {
   baseUrl: string;
+  mailUrl: string;
   fixtureSpaceUrl: string;
   fixtureOrgHandle: string;
   sessionCookie: string;
@@ -41,8 +42,10 @@ export const loadConfig = (): Config => {
     }
     return value;
   };
+  const baseUrl = get('ALKEMIO_NEXT_BASE_URL', 'https://dev-alkem.io').replace(/\/$/, '');
   return {
-    baseUrl: get('ALKEMIO_NEXT_BASE_URL', 'https://dev-alkem.io').replace(/\/$/, ''),
+    baseUrl,
+    mailUrl: get('ALKEMIO_NEXT_MAIL_URL', `${baseUrl}/mail`).replace(/\/$/, ''),
     fixtureSpaceUrl: get('ALKEMIO_NEXT_FIXTURE_SPACE_URL', '/r82-105425qafixture'),
     fixtureOrgHandle: get('ALKEMIO_NEXT_FIXTURE_ORG_HANDLE', 'org-orgadmin'),
     sessionCookie: get('ALKEMIO_NEXT_SESSION_COOKIE', 'phoenix_session'),

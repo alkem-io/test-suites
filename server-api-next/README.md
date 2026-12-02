@@ -23,6 +23,7 @@ Settings are read from the environment, then from the git-ignored `server-api-ne
 | `ALKEMIO_NEXT_ORG_ADMIN_EMAIL` | Account that is admin of the fixture organisation |
 | `ALKEMIO_NEXT_PLATFORM_SUPPORT_EMAIL` | Account holding the Platform Support role |
 | `ALKEMIO_NEXT_BASE_URL` | Default `https://dev-alkem.io` |
+| `ALKEMIO_NEXT_MAIL_URL` | Swarmail API, default `<base URL>/mail` |
 | `ALKEMIO_NEXT_FIXTURE_SPACE_URL` | Default `/r82-105425qafixture` |
 | `ALKEMIO_NEXT_FIXTURE_ORG_HANDLE` | Default `org-orgadmin` |
 | `ALKEMIO_NEXT_SESSION_COOKIE` | Default `phoenix_session` |
