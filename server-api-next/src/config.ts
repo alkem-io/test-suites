@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ACCOUNTS = ['spaceAdmin', 'spaceMember', 'orgAdmin'] as const;
+export const ACCOUNTS = ['spaceAdmin', 'spaceMember', 'orgAdmin', 'platformSupport'] as const;
 export type Account = (typeof ACCOUNTS)[number];
 
 export type Config = {
@@ -51,6 +51,7 @@ export const loadConfig = (): Config => {
       spaceAdmin: get('ALKEMIO_NEXT_SPACE_ADMIN_EMAIL'),
       spaceMember: get('ALKEMIO_NEXT_SPACE_MEMBER_EMAIL'),
       orgAdmin: get('ALKEMIO_NEXT_ORG_ADMIN_EMAIL'),
+      platformSupport: get('ALKEMIO_NEXT_PLATFORM_SUPPORT_EMAIL'),
     },
   };
 };
