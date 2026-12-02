@@ -114,3 +114,65 @@ export const signIn = async (
   }
   return `${sessionCookie}=${jar.get(sessionCookie)}`;
 };
+
+type KratosStep = {
+  state?: string;
+  session?: unknown;
+  continue_with?: { action: string }[];
+  ui?: {
+    messages?: { text: string }[];
+    nodes: { group?: string; attributes: { name?: string; value?: unknown }; messages?: { text: string }[] }[];
+  };
+};
+
+/** Debug view of a Kratos answer that never includes submitted values. */
+const describeStep = (status: number, step: KratosStep | undefined): string =>
+  JSON.stringify({
+    status,
+    state: step?.state,
+    session: step?.session ? 'yes' : 'no',
+    continueWith: step?.continue_with?.map(item => item.action),
+    messages: step?.ui?.messages?.map(message => message.text),
+    fields: step?.ui?.nodes?.map(node => `${node.group}:${node.attributes.name}`),
+    fieldMessages: step?.ui?.nodes?.flatMap(node =>
+      (node.messages ?? []).map(message => `${node.attributes.name}: ${message.text}`)
+    ),
+  });
+
+/**
+ * Registers a new account through the Kratos browser registration flow, driven as JSON
+ * (two posts: profile, then password). Verified against dev on 2026-12-02.
+ *
+ * The account cannot sign in until its address is verified: Kratos mails a link
+ * (`…/self-service/verification?flow=…&token=…`) and a plain GET of that link verifies it. On dev
+ * the mail is caught by Swarmail, readable over HTTP at `/mailslurper-api/mail`. Fetching the link
+ * is not implemented here yet. There is no operation to delete a user afterwards.
+ *
+ * Returns a trace of the steps (no secrets) so a caller can see where a deployment differs.
+ */
+export const registerUser = async (
+  baseUrl: string,
+  user: { email: string; firstName: string; lastName: string; password: string }
+): Promise<{ trace: string[] }> => {
+  const jar = new CookieJar();
+  const trace: string[] = [];
+  const flowResponse = await request(jar, `${baseUrl}/ory/kratos/public/self-service/registration/browser`, {
+    headers: { accept: 'application/json' },
+  });
+  const flow = (await flowResponse.json()) as KratosFlow;
+  const csrfToken = flow.ui.nodes.find(node => node.attributes.name === 'csrf_token')?.attributes.value;
+  const traits = { email: user.email, name: { first: user.firstName, last: user.lastName }, accepted_terms: true };
+  const post = async (body: Record<string, unknown>) => {
+    const response = await request(jar, flow.ui.action, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ csrf_token: csrfToken, traits, ...body }),
+    });
+    const step = (await response.json().catch(() => undefined)) as KratosStep | undefined;
+    trace.push(`${String(body.method)}: ${describeStep(response.status, step)}`);
+    return step;
+  };
+  await post({ method: 'profile' });
+  await post({ method: 'password', password: user.password });
+  return { trace };
+};
