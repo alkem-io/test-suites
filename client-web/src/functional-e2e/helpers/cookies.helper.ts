@@ -1,6 +1,6 @@
 import { BrowserContext, Locator, Page } from '@playwright/test';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
  * Everything the tests know about the cookie banner and the Cookie settings

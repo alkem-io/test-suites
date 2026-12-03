@@ -15,23 +15,22 @@
 import { expect, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import {
-  getGraphqlClient,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import {
-  CalloutFramingType,
-  CalloutVisibility,
-  LicenseEntitlementType,
-} from '@alkemio/tests-lib';
+import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { phoenixGap, type LegacyAny } from './phoenix-gap';
+
+/** PHOENIX GAP: Phoenix does not serve the memo PDF export (GET /api/private/rest/memo/<id>/pdf answers 501 on this stack), and a memo with content is a COLLAB document whose session is UNAVAILABLE here (collab sessions are not configured). */
+const MEMO_PDF_GAP = 'PHOENIX GAP: Phoenix does not serve the memo PDF export (GET /api/private/rest/memo/<id>/pdf answers 501 on this stack), and a memo with content is a COLLAB document whose session is UNAVAILABLE here (collab sessions are not configured)';
+// Legacy stand-ins (the seeding below is the legacy callout/plan API; see MEMO_PDF_GAP).
+const getGraphqlClient: () => LegacyAny = phoenixGap('getGraphqlClient', 'no legacy GraphQL client on Phoenix');
+const graphqlErrorWrapper: (...args: LegacyAny[]) => Promise<LegacyAny> = phoenixGap('graphqlErrorWrapper', 'no legacy GraphQL client on Phoenix');
+const CalloutFramingType = { Memo: 'MEMO' } as const;
+const CalloutVisibility = { Published: 'PUBLISHED' } as const;
+type LicenseEntitlementType = string;
+const LicenseEntitlementType: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { grantCookieConsent } from '../helpers/cookies.helper';
 import { loginViaCrd } from '../helpers/login.helper';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
 const SIGNING_PLAN_NAME = 'SPACE_FEATURE_MEMO_SIGNING';
 const uniqueId = UniqueIDGenerator.getID();
@@ -54,6 +53,8 @@ let baseScenario: OrganizationWithSpaceModel;
 let planId = '';
 let planAssigned = false;
 const test = createPersonaTest('space.member@alkem.io');
+// PHOENIX GAP: memo PDF export (see MEMO_PDF_GAP).
+test.skip(true, MEMO_PDF_GAP);
 
 const admin = async (fn: (token: string | undefined) => Promise<any>): Promise<any> =>
   graphqlErrorWrapper(fn as any, TestUser.GLOBAL_ADMIN);

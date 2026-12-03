@@ -10,20 +10,14 @@
 // is plain text now (no heading), the section heading is "Danger Zone".
 
 import { test, expect } from '@playwright/test';
-import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  baseUrl,
-  gotoUserSecuritySettings,
-  signIn,
-} from './account-deletion.helpers';
+import { TestUserManager } from '@alkemio/tests-lib';
+import { baseUrl, gotoUserSecuritySettings } from './account-deletion.helpers';
+import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
 import {
   openSettingsSection,
   settingsSectionTrigger,
 } from '../helpers/settings-section.helper';
+import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '../helpers/scenario.helper';
 
 const scenarioConfig: TestScenarioNoPreCreationConfig = {
   name: 'account-deletion-visibility',
@@ -46,11 +40,16 @@ test.describe('Delete-account card visibility (054 delta)', () => {
     // Two distinct identities → two distinct browser contexts. Reusing one
     // page across a sign-out/sign-in round trip is unreliable (an already
     // authenticated visit to /login redirects away before the form renders).
-    const adminContext = await browser.newContext();
+    // Persona sessions (BFF cookie storage state), not the login form.
+    const adminContext = await browser.newContext({
+      storageState: await ensurePersonaState(
+        browser,
+        TestUserManager.users.globalAdmin.email
+      ),
+    });
     const adminPage = await adminContext.newPage();
 
     // Step 1 — as GLOBAL_ADMIN, open S's OWN security tab directly.
-    await signIn(adminPage, TestUserManager.users.globalAdmin.email);
     await gotoUserSecuritySettings(adminPage, subject.nameId);
 
     // Pre-existing owner-only guard (FR-012/FR-083/FR-084, predates this
@@ -92,10 +91,11 @@ test.describe('Delete-account card visibility (054 delta)', () => {
 
     // Step 2 — as S, in a fresh context, open their OWN account tab. The
     // Danger Zone section is there; opening it reveals the card.
-    const subjectContext = await browser.newContext();
+    const subjectContext = await browser.newContext({
+      storageState: await ensurePersonaState(browser, subject.email),
+    });
     const subjectPage = await subjectContext.newPage();
     try {
-      await signIn(subjectPage, subject.email);
       await subjectPage.goto(
         `${baseUrl}/user/${subject.nameId}/settings/account`
       );

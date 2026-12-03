@@ -1,15 +1,11 @@
 // Example: How to use the authenticated session fixture in your tests
 
 import { expect } from '@playwright/test';
-import {
-  TestScenarioConfig,
-  TestUser,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '@src/functional-e2e/fixtures/authenticated-session.fixture';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 // Create the authenticated fixture with a unique storage state name for this test suite

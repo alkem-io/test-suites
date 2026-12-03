@@ -1,34 +1,32 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
-  assignRoleToUser,
-  deleteOrganization,
-  deleteUser,
-  deleteVirtualContributor,
-  getOrganizationIdByNameId,
-  getUserData,
-  readRoleSetUsersInRole,
-  registerVerifiedUser,
-  RoleName,
-  TestScenarioFactory,
+  deleteIdentity,
+  execute,
+  readMembers,
+  readViewer,
+  registerTestUser,
   TestUser,
   UniqueIDGenerator,
-  type TestScenarioConfig,
+  type GraphqlActor,
+  type TestUserAccount,
 } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { answeredNothing, must } from '../helpers/lib-actor.helper';
+import { must } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
   expectMutationAnswered,
   teardownScenario,
 } from '../helpers/space-access.helper';
+import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared set-up, teardown and locators for the contributors CRUD walks
- * (alkem-io/alkemio#1699). Every walk owns its data: a scenario
- * organisation (the `organization.admin` persona is made its Associate +
- * Admin by the factory), disposable users for anything that is edited, and
- * VCs seeded over the API (creating one in the UI is paused,
- * alkem-io/client-web#10398). The harness personas are only ever read.
+ * (alkem-io/alkemio#1699). Every walk owns its data: disposable users for
+ * anything that is edited. The harness personas are only ever read.
+ *
+ * PHOENIX GAP: Phoenix serves no createOrganization / createVirtualContributor
+ * and no user / organization / VC deletion, so the organisation and VC walks are
+ * skipped, and the organisation / VC helpers below are documented no-ops or
+ * reads that find nothing.
  */
 
 export { baseUrl };
@@ -38,14 +36,17 @@ export const runId = (): string => UniqueIDGenerator.getID();
 
 // ---------------------------------------------------------------- seeding
 
-/** An organisation-only scenario (no Space): org + licence plan + org admin persona. */
+/**
+ * An "organisation scenario". PHOENIX GAP: organisations cannot be created, so
+ * this builds the factory's space-only scenario (its `organization` is an empty
+ * placeholder); kept for the importers that only need a scenario.
+ */
 export const seedOrganizationScenario = async (
   name: string,
   config: Partial<TestScenarioConfig> = {}
 ): Promise<OrganizationWithSpaceModel> => {
   const scenario = await TestScenarioFactory.createBaseScenarioOrganization({
     name,
-    organization: { verification: { setVerified: true } },
     ...config,
   });
   expect(scenario.scenarioSetupSucceeded, `scenario '${name}' set up`).toBe(
@@ -59,100 +60,182 @@ export { teardownScenario };
 export type DisposableUser = {
   id: string;
   email: string;
+  /** The user's handle (`/user/<nameId>`). */
   nameId: string;
   displayName: string;
 };
 
+/** The accounts registered in this worker, so a delete can reach the Kratos identity and a read the session. */
+const accounts = new Map<string, TestUserAccount>();
+
 /**
- * A verified Kratos identity + Alkemio user that can sign in with the
- * harness password. Use it for every walk that edits a user: the shared
- * personas are never mutated.
+ * A verified Kratos identity + Phoenix user (Kratos self-service registration +
+ * mailed verification) that can sign in with the harness password. Use it for
+ * every walk that edits a user: the shared personas are never mutated.
  */
 export const registerDisposableUser = async (
   label: string
 ): Promise<DisposableUser> => {
   const token = label.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const email = `crud-${token}@alkem.io`;
-  const id = await registerVerifiedUser(email, 'Crud', token);
-  const user = must(await getUserData(id), `getUserData(${email})`).user;
+  const account = await registerTestUser({
+    prefix: `crud-${token}`,
+    name: { first: 'Crud', last: token },
+  });
+  accounts.set(account.id, account);
+  const actor = must(
+    await readViewer({ session: account.session }),
+    `viewer of ${account.email}`
+  ).viewer.actor;
   return {
-    id,
-    email,
-    nameId: user.nameID,
-    displayName: user.profile?.displayName ?? '',
+    id: account.id,
+    email: account.email,
+    nameId: account.handle ?? (actor as { handle?: string } | null)?.handle ?? '',
+    displayName: actor?.about?.displayName ?? '',
   };
 };
 
-/** Deletes a disposable user together with its Kratos identity; a no-op for undefined. */
+/** The lib actor of a disposable user registered in this worker (its own session), else its email. */
+export const disposableActor = (user: DisposableUser): GraphqlActor => {
+  const account = accounts.get(user.id);
+  return account ? { session: account.session } : { email: user.email };
+};
+
+/**
+ * Removes a disposable user; a no-op for undefined. PHOENIX GAP: there is no
+ * user deletion, so only the Kratos identity is deleted (the address can be
+ * registered again); the Phoenix user stays.
+ */
 export const deleteDisposableUser = async (
   user: DisposableUser | undefined
 ): Promise<void> => {
   if (!user) return;
-  must(
-    await deleteUser(user.id, TestUser.GLOBAL_ADMIN, true),
-    `deleteUser(${user.email})`
-  );
+  const account = accounts.get(user.id);
+  if (!account) return;
+  await deleteIdentity(account.identityId);
+  accounts.delete(user.id);
 };
-
-/** Makes a user an Associate of an organisation (as the platform admin). */
-export const associateUser = async (
-  userId: string,
-  organizationRoleSetId: string
-): Promise<void> => {
-  must(
-    await assignRoleToUser(userId, organizationRoleSetId, RoleName.Associate),
-    `assign ASSOCIATE to ${userId}`
-  );
-};
-
-/** Ids of the users holding `role` on an organisation's role set. */
-export const usersInOrgRole = async (
-  organizationRoleSetId: string,
-  role: RoleName
-): Promise<string[]> =>
-  (
-    must(
-      await readRoleSetUsersInRole(organizationRoleSetId, role),
-      `usersInRole(${role})`
-    ).lookup.roleSet?.usersInRole ?? []
-  ).map(u => u.id);
 
 /**
- * The id behind an organisation nameID, read by the platform admin, or null
- * when the read finds nothing (`answeredNothing`: as a proof of deletion it
- * needs a non-null read before and a list that no longer holds it).
+ * Makes a user an Associate of an organisation. PHOENIX GAP: organisations
+ * cannot be created, so there is no run-owned organisation to associate with.
+ */
+export const associateUser = async (
+  _userId: string,
+  _organizationId: string
+): Promise<void> => {
+  throw new Error('PHOENIX GAP: organisations cannot be created (no createOrganization)');
+};
+
+/** Ids of the users holding `role` (e.g. 'associate', 'admin') on an organisation (its members, Phoenix-side). */
+export const usersInOrgRole = async (
+  organizationId: string,
+  role: string
+): Promise<string[]> =>
+  must(
+    await readMembers(organizationId, TestUser.GLOBAL_ADMIN, {
+      role: role.toLowerCase(),
+      actorType: 'user',
+    }),
+    `members(${organizationId}, ${role})`
+  ).members.edges.map(e => e.node.actor.id);
+
+// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no resolve(url) read yet (listed as a wanted lib addition)
+const ORGANIZATION_BY_HANDLE = /* GraphQL */ `
+  query CrudOrganizationByHandle($url: String!) {
+    resolve(url: $url) {
+      node {
+        id
+        entityType
+      }
+    }
+  }
+`;
+
+/**
+ * The id behind an organisation nameID (handle), read by the platform admin,
+ * or null when nothing resolves at `/organization/<nameId>`.
  */
 export const organizationIdByNameId = async (
   nameId: string
 ): Promise<string | null> => {
-  const result = await getOrganizationIdByNameId(nameId);
-  if (answeredNothing(result, data => data.lookupByName.organization))
-    return null;
-  return (
-    must(result, `lookupByName(${nameId})`).lookupByName.organization ?? null
+  const result = await execute<
+    { resolve: { node: { id: string; entityType: string } | null } },
+    { url: string }
+  >(
+    ORGANIZATION_BY_HANDLE,
+    { url: `/organization/${nameId}` },
+    TestUser.GLOBAL_ADMIN
   );
+  const node = result.data?.resolve?.node;
+  return node && node.entityType.toLowerCase() === 'organization' ? node.id : null;
 };
 
-/** Deletes an organisation a walk created in the UI, if it still exists. */
-export const deleteOrganizationIfPresent = async (
-  nameId: string | undefined
-) => {
-  if (!nameId) return;
-  const id = await organizationIdByNameId(nameId);
-  if (id) must(await deleteOrganization(id), `deleteOrganization(${nameId})`);
-};
-
-/** Deletes a VC a walk seeded, unless the walk already deleted it. */
-export const deleteVcIfPresent = async (id: string | undefined) => {
-  if (!id) return;
-  const result = await deleteVirtualContributor(id);
-  const code = result.error?.errors?.[0]?.code;
-  // FORBIDDEN_POLICY is how the server answers a VC that is already gone.
-  if (result.error && code !== 'FORBIDDEN_POLICY') {
-    throw new Error(
-      `deleteVirtualContributor(${id}): ${JSON.stringify(result.error.errors)}`
-    );
+// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no user settings / notificationPrefs read yet (listed as a wanted lib addition)
+const USER_RECORD = /* GraphQL */ `
+  query CrudUserRecord($ids: [UUID!]) {
+    actors(filter: { ids: $ids }, first: 1) {
+      edges {
+        node {
+          id
+          ... on User {
+            handle
+            about {
+              displayName
+              tagline
+            }
+            settings
+            notificationPrefs
+          }
+        }
+      }
+    }
   }
+`;
+
+export type UserRecord = {
+  id: string;
+  handle: string;
+  about: { displayName: string; tagline: string | null };
+  /** e.g. `{ user_contact: 'any_registered' | 'nobody', … }` */
+  settings: Record<string, unknown>;
+  /** `{ <event>: { email, inapp, push } }`, e.g. `post_published`. */
+  notificationPrefs: Record<string, { email?: boolean; inapp?: boolean; push?: boolean }>;
+};
+
+/**
+ * A user as the platform admin reads it (Phoenix serves no `node` read for a
+ * user here — "node removed read path reader-2" — so the directory is read by id).
+ */
+export const readUserRecord = async (id: string): Promise<UserRecord> => {
+  const node = must(
+    await execute<{ actors: { edges: { node: UserRecord }[] } }, { ids: string[] }>(
+      USER_RECORD,
+      { ids: [id] },
+      TestUser.GLOBAL_ADMIN
+    ),
+    `user record ${id}`
+  ).actors.edges[0]?.node;
+  if (!node) throw new Error(`user record ${id}: not found`);
+  return node;
+};
+
+/**
+ * Deletes an organisation a walk created, if it still exists.
+ * PHOENIX GAP: there is no organisation creation or deletion, so nothing a
+ * walk owns can exist; a documented no-op.
+ */
+export const deleteOrganizationIfPresent = async (
+  _nameId: string | undefined
+): Promise<void> => {
+  return;
+};
+
+/**
+ * Deletes a VC a walk seeded. PHOENIX GAP: there is no VC creation or
+ * deletion, so nothing a walk owns can exist; a documented no-op.
+ */
+export const deleteVcIfPresent = async (_id: string | undefined): Promise<void> => {
+  return;
 };
 
 /**

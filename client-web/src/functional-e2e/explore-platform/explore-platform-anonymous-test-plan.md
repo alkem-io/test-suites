@@ -14,7 +14,7 @@ This test plan covers the complete exploration journey for an anonymous (non-log
 
 **Steps:**
 
-1. Navigate to `http://localhost:3000`
+1. Navigate to `http://localhost:3400`
 2. Wait for page to load (redirect to `/home`)
 
 **Expected Results:**
@@ -300,7 +300,7 @@ This test plan covers the complete exploration journey for an anonymous (non-log
 ## Notes
 
 - All tests assume anonymous (non-logged-in) user
-- Base URL: `http://localhost:3000` (configurable via `ALKEMIO_BASE_URL` env var)
+- Base URL: `http://localhost:3400` (configurable via `ALKEMIO_BASE_URL` env var)
 - Some features require login - anonymous users see appropriate prompts
 - Space names are dynamically generated (e.g., `seed-explore-welcome-{uniqueId}`)
 - Loading states should be handled with appropriate waits

@@ -11,24 +11,16 @@
 // `deleted.user.sentinel.ts`).
 
 import { expect, test } from '@playwright/test';
-import {
-  assignRoleToUser,
-  getUserToken,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import {
-  deleteUserAsGlobalAdmin,
-  provisionDisposableUser,
-} from '../session-revocation/session-revocation.helpers';
+// PHOENIX GAP: legacy-only calls, stubbed (see legacy-gap.ts).
+import { assignRoleToUser, deleteUser, getUserToken, RoleName } from './legacy-gap';
+import { provisionDisposableUser } from '../session-revocation/session-revocation.helpers';
 import { SpacePage } from '../space/pages';
 import {
   adminEmail,
   createPostContributionAsUser,
   signIn,
 } from './account-deletion.helpers';
+import { TestScenarioFactory, OrganizationWithSpaceModel, TestScenarioConfig } from '../helpers/scenario.helper';
 
 let baseScenario: OrganizationWithSpaceModel;
 let postDisplayName: string;
@@ -43,6 +35,8 @@ const scenarioConfig: TestScenarioConfig = {
 };
 
 test.describe('Former-member activity attribution (054 delta)', () => {
+  // PHOENIX GAP: no user deletion mutation — a deleted former member cannot be produced.
+  test.skip(true, 'PHOENIX GAP: no user deletion mutation — a deleted former member cannot be produced');
   test.beforeAll(async () => {
     test.setTimeout(60_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(
@@ -71,7 +65,7 @@ test.describe('Former-member activity attribution (054 delta)', () => {
     postDisplayName = post.postDisplayName;
 
     // Admin-initiated deletion — branch-independent for the sentinel too.
-    await deleteUserAsGlobalAdmin(contributor.userId, { deleteIdentity: true });
+    await deleteUser(contributor.userId, true);
   });
 
   test.afterAll(async () => {

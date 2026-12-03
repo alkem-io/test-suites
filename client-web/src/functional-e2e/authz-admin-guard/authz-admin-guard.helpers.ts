@@ -18,7 +18,12 @@ export const openSpaceCommunityTab = async (page: Page, baseUrl: string, spaceNa
 
 /** Row "Actions" menu → "Change Role" → the "Member settings" dialog. */
 export const openMemberSettingsDialog = async (page: Page, memberDisplayName: string): Promise<Locator> => {
-  const row = page.getByRole('row').filter({ hasText: memberDisplayName });
+  // Only a members-table row carries "Actions": on Phoenix the scenario admits members by invitation, so the same
+  // name also appears in the (actionless) invitations table above it.
+  const row = page
+    .getByRole('row')
+    .filter({ hasText: memberDisplayName })
+    .filter({ has: page.getByRole('button', { name: 'Actions' }) });
   await expect(row).toBeVisible({ timeout: 15_000 });
   await row.getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Change Role' }).click();

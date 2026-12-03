@@ -7,35 +7,36 @@
 // The space is disposable and PRIVATE, so no fixture user is a member of it:
 // whatever these roles get, they get from the role alone.
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  platformRoleEmail,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-  TestUserManager,
-  updateSpaceSettings,
-} from '@alkemio/tests-lib';
-import { SpacePrivacyMode } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager, updateSpaceSettings } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { must } from '../helpers/lib-actor.helper';
+import { TestScenarioFactory, SpacePrivacyMode, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
 // ONE worker for the whole file: the Resource Admin test below flips the very
 // flag the Support block asserts on, and under `fullyParallel` the two persona
 // test objects would otherwise land in different workers and race.
 base.describe.configure({ mode: 'serial' });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 let scenario: OrganizationWithSpaceModel;
-const setFlag = (on: boolean) =>
-  updateSpaceSettings(scenario.space.id, {
-    privacy: { mode: SpacePrivacyMode.Private, allowPlatformSupportAsAdmin: on },
-  });
+// Phoenix: the support flag is the space setting `allow_platform_support_as_admin`; the space is made private
+// through the scenario (privacy → audience).
+const setFlag = async (on: boolean) =>
+  must(
+    await updateSpaceSettings(scenario.space.id, { allow_platform_support_as_admin: on }, TestUser.GLOBAL_ADMIN),
+    'set allow_platform_support_as_admin'
+  );
 
 base.beforeAll(async () => {
   base.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
-  scenario = await TestScenarioFactory.createBaseScenario({ name: 'pr-support-flag', space: {} });
+  scenario = await TestScenarioFactory.createBaseScenario({
+    name: 'pr-support-flag',
+    space: { settings: { privacy: { mode: SpacePrivacyMode.Private } } },
+  });
   await setFlag(false);
 });
 base.afterAll(async () => {

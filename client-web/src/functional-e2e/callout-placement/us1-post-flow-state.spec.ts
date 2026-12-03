@@ -3,12 +3,7 @@
 // FS-1 move a post to the last phase, FS-2 rename the last phase.
 
 import { test, expect } from '@playwright/test';
-import {
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   baseUrl,
   calloutHeading,
@@ -31,6 +26,7 @@ import {
   seedPlacementSpace,
   seedPost,
 } from './callout-placement.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * A post sits in the phase named by its FLOW_STATE tag. Both cases change that
@@ -111,8 +107,8 @@ test('FS-1 — admin moves a post to the last phase in Settings › Layout, and 
     layoutColumn(page, last.displayName).getByText(move, { exact: true })
   ).toBeVisible();
 
-  // `updateCallout(` does not match `updateCalloutsSortOrder(`: the next character is `s`.
-  await saveUnsaved(page, ['updateCallout', 'updateCalloutsSortOrder']);
+  // Phoenix client: a Layout "Move to" is one native `movePost(stage:)` ("1 unsaved change"); no reorder is sent.
+  await saveUnsaved(page, ['movePost']);
 
   await page.reload();
   await expect(

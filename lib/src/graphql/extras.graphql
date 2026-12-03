@@ -1,0 +1,90 @@
+# Reads the client-web walks need beyond the area documents.
+
+query ClassificationTemplates($scope: UUID!) {
+  templates(scope: $scope, kind: CLASSIFICATION) {
+    id
+    about {
+      displayName
+      facets(namespace: "core", names: ["classification"]) {
+        namespace
+        name
+        value
+      }
+    }
+  }
+}
+
+query ContributorsOfPost($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on Post {
+      content {
+        ... on ContributorsContent {
+          settings
+          contributors {
+            id
+            actorType
+            about {
+              displayName
+              tagline
+            }
+          }
+          counts {
+            type
+            count
+          }
+        }
+      }
+    }
+  }
+}
+
+query TaskBoard($id: UUID!) {
+  post(id: $id) {
+    id
+    contentKind
+    responseKind
+    can {
+      read
+      update
+      respond
+      move
+      moveTask
+      manageColumns
+    }
+    content {
+      ... on TaskBoardContent {
+        columns {
+          id
+          name
+          sortOrder
+        }
+        tasks {
+          id
+          sortOrder
+          about {
+            displayName
+          }
+          stage {
+            id
+            name
+          }
+          author {
+            id
+          }
+        }
+      }
+    }
+  }
+}
+
+# A user's own settings and notification preferences (minimal selection: the full user face is a Phoenix gap).
+query UserSettings($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on User {
+      settings
+      notificationPrefs
+    }
+  }
+}

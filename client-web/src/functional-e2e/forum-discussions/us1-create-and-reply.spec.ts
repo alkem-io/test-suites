@@ -14,20 +14,16 @@
 // own discussion since workspace#027), before the users.
 
 import { test, expect } from '@playwright/test';
-import {
-  ForumDiscussionCategory,
-  getUserToken,
-  NotificationEvent,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { NotificationCategory, TestUserManager, uuidOf } from '@alkemio/tests-lib';
 import {
   commentBox,
   commentByAuthor,
   createDiscussionDialog,
   deleteDisposableUser,
-  deleteDiscussionsByPrefix,
+  deleteDiscussionsByTitlePrefix,
   discussionHeading,
   discussionIdFromUrl,
+  discussionMessages,
   expectMutationAnswered,
   forumUrl,
   notificationsOf,
@@ -43,8 +39,6 @@ import {
 
 const RUN = runId();
 const TITLE = `W2 forum ${RUN}`;
-/** The nameID the server derives from TITLE (lowercase, separators dropped), used for teardown. */
-const NAME_ID_PREFIX = `w2forum${RUN}`;
 const BODY = `Opening post of the W2 forum walk ${RUN}.`;
 const COMMENT = `A comment from the second user ${RUN}`;
 const ANSWER = `The author answers in the thread ${RUN}`;
@@ -60,7 +54,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   author = await registerDisposableUser(`forumauthor ${RUN}`);
   replier = await registerDisposableUser(`forumreplier ${RUN}`);
   authorPage = await openPersonaPage(browser, author.email);
@@ -72,7 +66,7 @@ test.afterAll(async () => {
   await runCleanup([
     ['close author', () => authorPage?.close() ?? Promise.resolve()],
     ['close replier', () => replierPage?.close() ?? Promise.resolve()],
-    ['delete discussion', () => deleteDiscussionsByPrefix(NAME_ID_PREFIX)],
+    ['delete discussion', () => deleteDiscussionsByTitlePrefix(TITLE)],
     ['delete author', () => deleteDisposableUser(author)],
     ['delete replier', () => deleteDisposableUser(replier)],
   ]);
@@ -122,13 +116,13 @@ test('J2-1 a registered user starts a discussion; the server stores its title, b
   discussionId = await discussionIdFromUrl(discussionUrl);
 
   const stored = await serverDiscussion(discussionId);
-  expect(stored.profile.displayName).toBe(TITLE);
-  expect((stored.profile.description ?? '').trim()).toBe(BODY);
-  expect(stored.category).toBe(ForumDiscussionCategory.Help);
-  expect(stored.createdBy, 'the author is the user who created it').toBe(
+  expect(stored.about.displayName).toBe(TITLE);
+  expect((stored.about.description ?? '').trim()).toBe(BODY);
+  expect(stored.category, 'filed under Q&A (the `help` category)').toBe('help');
+  expect(stored.author?.id, 'the author is the user who created it').toBe(
     author!.id
   );
-  expect(stored.comments.messagesCount).toBe(0);
+  expect(stored.room?.messageCount ?? 0).toBe(0);
 
   // Another user finds it listed under the category it was filed in.
   const other = replierPage!.page;
@@ -155,8 +149,7 @@ test(
       page,
       commentBox(page.getByRole('main')),
       COMMENT,
-      'sendMessageToRoom',
-      expectMutationAnswered
+      'comment'
     );
 
     await page.reload();
@@ -165,13 +158,13 @@ test(
     ).toBeVisible();
 
     const stored = await serverDiscussion(discussionId);
-    expect(stored.comments.messages).toHaveLength(1);
-    const [comment] = stored.comments.messages;
-    expect(comment.message).toBe(COMMENT);
-    expect(comment.sender?.id, 'the sender is the commenting user').toBe(
+    const messages = await discussionMessages(stored.room!.id);
+    expect(messages).toHaveLength(1);
+    const [comment] = messages;
+    expect(comment.body).toBe(COMMENT);
+    expect(uuidOf(comment.sender), 'the sender is the commenting user').toBe(
       replier!.id
     );
-    expect(comment.sender?.profile?.displayName).toBe(replier!.displayName);
   }
 );
 
@@ -191,8 +184,7 @@ test(
       page,
       replyBox,
       ANSWER,
-      'sendMessageReplyToRoom',
-      expectMutationAnswered
+      'reply'
     );
 
     // After a reload the answer is rendered nested in the comment's own reply list.
@@ -204,32 +196,32 @@ test(
     await expect(answerInThread).toBeVisible();
 
     const stored = await serverDiscussion(discussionId);
-    expect(stored.comments.messages).toHaveLength(2);
-    const parent = stored.comments.messages.find(m => m.message === COMMENT);
-    const answer = stored.comments.messages.find(m => m.message === ANSWER);
+    const messages = await discussionMessages(stored.room!.id);
+    expect(messages).toHaveLength(2);
+    const parent = messages.find(m => m.body === COMMENT);
+    const answer = messages.find(m => m.body === ANSWER);
     expect(parent, 'the comment is still there').toBeDefined();
     expect(answer, 'the answer is stored').toBeDefined();
-    expect(answer!.threadID, "the answer sits in the comment's thread").toBe(
-      parent!.id
+    const relation = answer!.event.content['m.relates_to'] as
+      | { rel_type?: string; event_id?: string }
+      | undefined;
+    expect(relation?.event_id, "the answer sits in the comment's thread").toBe(
+      parent!.eventId
     );
-    expect(answer!.sender?.id, "the answer is the author's").toBe(author!.id);
+    expect(uuidOf(answer!.sender), "the answer is the author's").toBe(author!.id);
 
-    // The commenter is told about the answer (commentReply in-app is on by default).
-    const replierActor = { bearerToken: await getUserToken(replier!.email) };
+    // The commenter is told about the answer (comment-reply in-app is on by default).
     await expect
       .poll(
         async () =>
           (
             await notificationsOf(
-              replierActor,
-              NotificationEvent.UserCommentReply
+              { email: replier!.email },
+              /repl/i,
+              [NotificationCategory.Messages, NotificationCategory.SpaceMember, NotificationCategory.Platform]
             )
-          ).filter(
-            n =>
-              n.payload.__typename ===
-                'InAppNotificationPayloadPlatformUserMessageRoom' &&
-              n.payload.messageDetails?.room.id === stored.comments.id
-          ).length,
+          ).filter(n => JSON.stringify(n.payload ?? {}).includes(stored.room!.id))
+            .length,
         {
           message: 'one comment-reply notification for this discussion',
           timeout: 30_000,

@@ -3,6 +3,7 @@ import type { GraphqlActor } from '../client/actor';
 import {
   PlatformConfigDocument,
   ViewerDocument,
+  ViewerHostedDocument,
   ViewerPendingMembershipsDocument,
   ViewerRecentSpacesDocument,
   ViewerUnreadDocument,
@@ -23,3 +24,6 @@ export const readRecentSpaces = (actor: GraphqlActor, first = 5) =>
 /** The boot configuration (anonymous-readable). */
 export const readPlatformConfig = (actor: GraphqlActor = 'anonymous') =>
   execute(PlatformConfigDocument, {}, actor);
+
+/** What the viewer's own account hosts (spaces, packs, agents). */
+export const readViewerHosted = (actor: GraphqlActor) => execute(ViewerHostedDocument, {}, actor);

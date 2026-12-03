@@ -2333,21 +2333,6 @@ export type TemplatesQuery = {
       tagline: string | null;
       description: string | null;
     };
-    scope:
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string }
-      | { id: string; entityType: string };
     body:
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -3594,6 +3579,147 @@ export type ForumQuery = {
     | null;
 };
 
+export type ClassificationTemplatesQueryVariables = Exact<{
+  scope: Scalars["UUID"]["input"];
+}>;
+
+export type ClassificationTemplatesQuery = {
+  templates: Array<{
+    id: string;
+    about: {
+      displayName: string | null;
+      facets: Array<{ namespace: string; name: string; value: any | null }>;
+    };
+  }>;
+};
+
+export type ContributorsOfPostQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type ContributorsOfPostQuery = {
+  node:
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | {
+        id: string;
+        content:
+          | {
+              settings: any | null;
+              contributors: Array<
+                | {
+                    id: string;
+                    actorType: string;
+                    about: {
+                      displayName: string | null;
+                      tagline: string | null;
+                    };
+                  }
+                | {
+                    id: string;
+                    actorType: string;
+                    about: {
+                      displayName: string | null;
+                      tagline: string | null;
+                    } | null;
+                  }
+                | {
+                    id: string;
+                    actorType: string;
+                    about: {
+                      displayName: string | null;
+                      tagline: string | null;
+                    };
+                  }
+                | {
+                    id: string;
+                    actorType: string;
+                    about: {
+                      displayName: string | null;
+                      tagline: string | null;
+                    };
+                  }
+              > | null;
+              counts: Array<{ type: string; count: number }> | null;
+            }
+          | {}
+          | null;
+      }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | null;
+};
+
+export type TaskBoardQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type TaskBoardQuery = {
+  post: {
+    id: string;
+    contentKind: string;
+    responseKind: string | null;
+    can: {
+      read: boolean;
+      update: boolean;
+      respond: boolean;
+      move: boolean;
+      moveTask: boolean;
+      manageColumns: boolean;
+    };
+    content:
+      | {
+          columns: Array<{ id: string; name: string; sortOrder: number }>;
+          tasks: Array<{
+            id: string;
+            sortOrder: number;
+            about: { displayName: string | null };
+            stage: { id: string; name: string } | null;
+            author:
+              | { id: string }
+              | { id: string }
+              | { id: string }
+              | { id: string }
+              | null;
+          }>;
+        }
+      | {}
+      | null;
+  } | null;
+};
+
+export type UserSettingsQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type UserSettingsQuery = {
+  node:
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { id: string }
+    | { settings: any | null; notificationPrefs: any | null; id: string }
+    | null;
+};
+
 export type AboutFieldsFragment = {
   displayName: string | null;
   tagline: string | null;
@@ -3847,21 +3973,6 @@ export type TemplateFieldsFragment = {
     tagline: string | null;
     description: string | null;
   };
-  scope:
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string }
-    | { id: string; entityType: string };
   body:
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -5743,6 +5854,9 @@ export type SpaceQuery = {
         sortOrder: number | null;
         settings: any | null;
         memberCount: number | null;
+        aboutFacets: {
+          facets: Array<{ namespace: string; name: string; value: any | null }>;
+        };
         host:
           | {
               id: string;
@@ -6378,6 +6492,8 @@ export type ViewerQuery = {
           firstName: string | null;
           lastName: string | null;
           email: string | null;
+          settings: any | null;
+          notificationPrefs: any | null;
           id: string;
           actorType: string;
           url: string | null;
@@ -6552,6 +6668,11 @@ export type PlatformConfigQuery = {
       guidanceVirtualContributor: string | null;
     };
     versions: { server: string | null } | null;
+    telemetry: {
+      environment: string | null;
+      apm: { rumEnabled: boolean; endpoint: string | null } | null;
+      sentry: { enabled: boolean } | null;
+    } | null;
     storage: { maxFileSize: number; allowedMime: Array<string> };
     choiceSets: Array<{
       id: string;
@@ -6578,6 +6699,22 @@ export type PlatformConfigQuery = {
       usagePriority: number | null;
       effectiveEntitlement: string | null;
     }>;
+  };
+};
+
+export type ViewerHostedQueryVariables = Exact<{ [key: string]: never }>;
+
+export type ViewerHostedQuery = {
+  viewer: {
+    id: string;
+    account: {
+      id: string;
+      hosted: {
+        spaces: Array<{ id: string; handle: string }>;
+        packs: Array<{ id: string }>;
+        agents: Array<{ id: string }>;
+      };
+    } | null;
   };
 };
 
@@ -7349,17 +7486,6 @@ export const TemplateFieldsFragmentDoc = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "tags" } },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "scope" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                { kind: "Field", name: { kind: "Name", value: "id" } },
-                { kind: "Field", name: { kind: "Name", value: "entityType" } },
-              ],
-            },
-          },
           { kind: "Field", name: { kind: "Name", value: "settings" } },
           { kind: "Field", name: { kind: "Name", value: "ready" } },
           {
@@ -7901,17 +8027,6 @@ export const TemplatesDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "tags" } },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "scope" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                { kind: "Field", name: { kind: "Name", value: "id" } },
-                { kind: "Field", name: { kind: "Name", value: "entityType" } },
-              ],
-            },
-          },
           { kind: "Field", name: { kind: "Name", value: "settings" } },
           { kind: "Field", name: { kind: "Name", value: "ready" } },
           {
@@ -13672,6 +13787,525 @@ export const ForumDocument = {
     },
   ],
 } as unknown as DocumentNode<ForumQuery, ForumQueryVariables>;
+export const ClassificationTemplatesDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ClassificationTemplates" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "scope" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "templates" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "scope" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "scope" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "kind" },
+                value: { kind: "EnumValue", value: "CLASSIFICATION" },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "about" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "displayName" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "facets" },
+                        arguments: [
+                          {
+                            kind: "Argument",
+                            name: { kind: "Name", value: "namespace" },
+                            value: {
+                              kind: "StringValue",
+                              value: "core",
+                              block: false,
+                            },
+                          },
+                          {
+                            kind: "Argument",
+                            name: { kind: "Name", value: "names" },
+                            value: {
+                              kind: "ListValue",
+                              values: [
+                                {
+                                  kind: "StringValue",
+                                  value: "classification",
+                                  block: false,
+                                },
+                              ],
+                            },
+                          },
+                        ],
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "namespace" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "name" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "value" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  ClassificationTemplatesQuery,
+  ClassificationTemplatesQueryVariables
+>;
+export const ContributorsOfPostDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ContributorsOfPost" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Post" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "content" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "InlineFragment",
+                              typeCondition: {
+                                kind: "NamedType",
+                                name: {
+                                  kind: "Name",
+                                  value: "ContributorsContent",
+                                },
+                              },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "settings" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: {
+                                      kind: "Name",
+                                      value: "contributors",
+                                    },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "id" },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "actorType",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "about",
+                                          },
+                                          selectionSet: {
+                                            kind: "SelectionSet",
+                                            selections: [
+                                              {
+                                                kind: "Field",
+                                                name: {
+                                                  kind: "Name",
+                                                  value: "displayName",
+                                                },
+                                              },
+                                              {
+                                                kind: "Field",
+                                                name: {
+                                                  kind: "Name",
+                                                  value: "tagline",
+                                                },
+                                              },
+                                            ],
+                                          },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "counts" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "type" },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "count",
+                                          },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  ContributorsOfPostQuery,
+  ContributorsOfPostQueryVariables
+>;
+export const TaskBoardDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "TaskBoard" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "post" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "contentKind" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "responseKind" },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "can" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "read" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "update" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "respond" },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "move" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "moveTask" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "manageColumns" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "content" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "InlineFragment",
+                        typeCondition: {
+                          kind: "NamedType",
+                          name: { kind: "Name", value: "TaskBoardContent" },
+                        },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "columns" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "name" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "sortOrder" },
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "tasks" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "sortOrder" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "about" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "displayName",
+                                          },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "stage" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "id" },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "name" },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "author" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "id" },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<TaskBoardQuery, TaskBoardQueryVariables>;
+export const UserSettingsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "UserSettings" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "User" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "settings" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "notificationPrefs" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UserSettingsQuery, UserSettingsQueryVariables>;
 export const MembersDocument = {
   kind: "Document",
   definitions: [
@@ -19956,6 +20590,37 @@ export const SpaceDocument = {
                       },
                       {
                         kind: "Field",
+                        alias: { kind: "Name", value: "aboutFacets" },
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "facets" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "namespace" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "name" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "value" },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
                         name: { kind: "Name", value: "guidelines" },
                       },
                       {
@@ -22512,6 +23177,17 @@ export const ViewerDocument = {
                               kind: "Field",
                               name: { kind: "Name", value: "email" },
                             },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "settings" },
+                            },
+                            {
+                              kind: "Field",
+                              name: {
+                                kind: "Name",
+                                value: "notificationPrefs",
+                              },
+                            },
                           ],
                         },
                       },
@@ -23047,6 +23723,49 @@ export const PlatformConfigDocument = {
                 },
                 {
                   kind: "Field",
+                  name: { kind: "Name", value: "telemetry" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "environment" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "apm" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "rumEnabled" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "endpoint" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "sentry" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "enabled" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
                   name: { kind: "Name", value: "storage" },
                   selectionSet: {
                     kind: "SelectionSet",
@@ -23170,3 +23889,90 @@ export const PlatformConfigDocument = {
     },
   ],
 } as unknown as DocumentNode<PlatformConfigQuery, PlatformConfigQueryVariables>;
+export const ViewerHostedDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ViewerHosted" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "viewer" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "account" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "hosted" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "spaces" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "handle" },
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "packs" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "agents" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ViewerHostedQuery, ViewerHostedQueryVariables>;

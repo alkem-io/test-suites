@@ -15,46 +15,25 @@ import { expectSignedIn } from '../my-dashboard/my-dashboard-page-objects';
 import {
   nextButton,
 } from './common-authentication-page-elements';
-import {
-  deleteUser,
-  findUsersPaginated,
-  getUserToken,
-  getVerificationLinkFor,
-  readMyUser,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { deleteIdentity, findIdentityByEmail, listActors, readViewer, testConfig, TestUser, UniqueIDGenerator, waitForVerificationLink } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 
-const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const password = process.env.AUTH_TEST_HARNESS_PASSWORD || testConfig.password;
+const baseUrl = process.env.ALKEMIO_BASE_URL || testConfig.baseUrl;
 
-/** Every address this file registered, so afterAll can remove user + identity. */
+/** Every address this file registered, so afterAll can remove its identity. */
 const registeredEmails: string[] = [];
 
-/** The platform admin as a bearer: this file seeds no scenario, so the harness
- * persona map is not populated and the `TestUser` actor cannot resolve. One
- * sign-in per worker, reused by every read-back and the teardown. */
-let platformAdminToken: string | undefined;
-const platformAdmin = async () => ({
-  bearerToken: (platformAdminToken ??= await getUserToken(
-    `${TestUser.GLOBAL_ADMIN}@alkem.io`
-  )),
-});
-
-/** The Alkemio user behind an email, read by the platform admin (null if none). */
+/** The Alkemio user behind an email, read by the platform admin (users-admin; the email filter needs READ_USER_PII). */
 const findAlkemioUser = async (email: string) => {
-  const found = must(
-    await findUsersPaginated({ email }, 1, await platformAdmin()),
-    `findUsersPaginated(${email})`
-  );
-  return found.usersPaginated.users.find(u => u.email === email) ?? null;
+  const found = must(await listActors({ email }, TestUser.GLOBAL_ADMIN, 5), `actors(email: ${email})`);
+  return found.actors.edges[0]?.node ?? null;
 };
 
 /**
  * The sign-up was not only accepted by Kratos: the first sign-in created the
  * Alkemio user, and that user carries the names typed into the form. Read two
- * ways — as the new session itself (`me`) and by the platform admin by email —
+ * ways — as the new session itself (`viewer`) and by the platform admin by email —
  * and they must be the same record.
  */
 const expectAlkemioUserRegistered = async (
@@ -63,39 +42,28 @@ const expectAlkemioUserRegistered = async (
   firstName: string,
   lastName: string
 ) => {
-  const me = must(await readMyUser(await sessionActor(page)), 'readMyUser(new session)')
-    .me.user;
+  const viewer = must(await readViewer(await sessionActor(page)), 'viewer(new session)').viewer;
+  const me = viewer.actor as { id: string; email?: string | null; firstName?: string | null; lastName?: string | null; about?: { displayName?: string | null } | null } | null;
   expect(me, `Alkemio user for the new session of ${email}`).toBeTruthy();
   // Rebaseline candidate: the server composes displayName as "<first> <last>".
-  expect(me!.profile?.displayName).toBe(`${firstName} ${lastName}`);
+  expect(me!.about?.displayName).toBe(`${firstName} ${lastName}`);
+  expect(me!.email).toBe(email);
+  expect(me!.firstName).toBe(firstName);
+  expect(me!.lastName).toBe(lastName);
 
   const user = await findAlkemioUser(email);
   expect(user, `Alkemio user with email ${email}`).toBeTruthy();
   expect(user!.id).toBe(me!.id);
-  expect(user!.email).toBe(email);
-  expect(user!.firstName).toBe(firstName);
-  expect(user!.lastName).toBe(lastName);
-  expect(user!.profile?.displayName).toBe(`${firstName} ${lastName}`);
 };
 
-// File level, so it also runs when a failure retires the worker mid-file:
-// removes every identity this file registered — the Alkemio user AND its
-// Kratos identity (deleteIdentity) — so a run leaks nothing. A sign-up that
-// never reached its first sign-in has no Alkemio user, and its Kratos
-// identity cannot be removed through the platform API; that is logged.
+// File level, so it also runs when a failure retires the worker mid-file: removes the Kratos identity of every
+// address this file registered. PHOENIX GAP: there is no user deletion mutation, so the Alkemio user stays.
 test.afterAll(async () => {
   const failures: string[] = [];
   for (const email of registeredEmails.splice(0)) {
-    // One failed lookup or token request must not abort the loop: the rest of
-    // the addresses are already spliced out and would never be retried.
     try {
-      const user = await findAlkemioUser(email);
-      if (!user) {
-        console.warn(`[teardown] no Alkemio user for ${email}; its Kratos identity (if any) stays`);
-        continue;
-      }
-      const res = await deleteUser(user.id, await platformAdmin(), true);
-      if (res.error) failures.push(`${email}: ${JSON.stringify(res.error.errors ?? res.error)}`);
+      const identity = await findIdentityByEmail(email);
+      if (identity) await deleteIdentity(identity.id);
     } catch (e) {
       failures.push(`${email}: ${(e as Error).message}`);
     }
@@ -106,7 +74,7 @@ test.afterAll(async () => {
 });
 
 test.describe('Authentication - Registration Flows', () => {
-  // Run serially: each test polls the shared MailSlurper inbox for its own
+  // Run serially: each test waits on the shared Swarmail inbox for its own
   // recipient's verification email (read, never pruned).
   test.describe.configure({ mode: 'serial' });
 
@@ -138,25 +106,14 @@ test.describe('Authentication - Registration Flows', () => {
     await fillUpSignUpPasswordElements(password, page);
     await nextButton(page).click();
 
-    // Verify we reached the verification step (CRD "Verify your email" screen)
-    await expect(
-      page.getByRole('heading', { name: 'Verify your email' })
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        'The last step is to verify your email address. Please check your inbox for an email with instructions.'
-      )
-    ).toBeVisible();
+    // Phoenix's Kratos has no `show_verification_ui` hook after registration (phoenix/deploy/*/kratos.yml), so the
+    // client does not show the "Verify your email" step: the browser returns to the app signed out. The oracle is
+    // the verification mail below.
+    await expect(page.getByRole('heading', { name: 'Verify your email' })).toHaveCount(0);
 
     // The verification mail for THIS address — read scoped to the recipient,
     // so other flows' mail in the shared inbox is neither matched nor removed.
-    await expect
-      .poll(() => getVerificationLinkFor(userEmail), {
-        message: `verification link for ${userEmail} in the inbox`,
-        timeout: 30_000,
-      })
-      .toBeTruthy();
-    const verificationLink = (await getVerificationLinkFor(userEmail))!;
+    const verificationLink = await waitForVerificationLink(userEmail);
 
     await page.goto(verificationLink);
     await expect(page.getByText('You successfully verified')).toBeVisible({
@@ -206,20 +163,11 @@ test.describe('Authentication - Registration Flows', () => {
     await fillUpSignUpPasswordElements(password, page);
     await nextButton(page).click();
 
-    // Verify we reached the CRD "Verify your email" step
-    await expect(
-      page.getByRole('heading', { name: 'Verify your email' })
-    ).toBeVisible();
+    // No "Verify your email" step on Phoenix (see the first test); the verification mail is the oracle.
 
     // The verification mail for THIS address — read scoped to the recipient,
     // so other flows' mail in the shared inbox is neither matched nor removed.
-    await expect
-      .poll(() => getVerificationLinkFor(userEmail), {
-        message: `verification link for ${userEmail} in the inbox`,
-        timeout: 30_000,
-      })
-      .toBeTruthy();
-    const verificationLink = (await getVerificationLinkFor(userEmail))!;
+    const verificationLink = await waitForVerificationLink(userEmail);
 
     await page.goto(verificationLink);
     await expect(page.getByText('You successfully verified')).toBeVisible({

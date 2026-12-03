@@ -20,6 +20,13 @@ query Space($id: UUID!) {
     entityType
     ... on Space {
       ...SpaceFields
+      aboutFacets: about {
+        facets {
+          namespace
+          name
+          value
+        }
+      }
       guidelines
       applicationForm
       videoCallUrl

@@ -92,11 +92,24 @@ export async function waitForGraphQLBody(
  * the triggering click and await before any navigation: the selection UI renders
  * optimistically, so a DOM assertion alone can pass while the write is still in flight.
  */
+/**
+ * The operation the phoenix client sends for a legacy classification operation name
+ * (worktrees/phoenix/client-web SpaceSettingsAbout.v2.graphql). Display, selection and label all go through
+ * one `updateClassification`.
+ */
+const PHOENIX_OPERATIONS: Record<string, string> = {
+  AddClassificationEntryFromTemplate: 'SpaceSettingsAddClassification',
+  UpdateClassificationEntrySelection: 'SpaceSettingsUpdateClassification',
+  UpdateClassificationEntryDisplay: 'SpaceSettingsUpdateClassification',
+  DeleteClassificationEntry: 'SpaceSettingsRemoveClassification',
+};
+
 export function operationResponse(page: Page, operationName: string) {
+  const name = PHOENIX_OPERATIONS[operationName] ?? operationName;
   return page.waitForResponse(response => {
     if (!response.url().includes('graphql') || !response.ok()) return false;
     try {
-      return response.request().postDataJSON()?.operationName === operationName;
+      return response.request().postDataJSON()?.operationName === name;
     } catch {
       return false;
     }

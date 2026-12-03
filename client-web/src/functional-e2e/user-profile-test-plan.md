@@ -1552,7 +1552,7 @@ cards; Identity open by default, the others opened by clicking their heading):
 
 ## Notes for Test Execution
 
-1. **Test Environment**: All tests assume running against `http://localhost:3000` with seeded data
+1. **Test Environment**: All tests assume running against `http://localhost:3400` with seeded data
 2. **Authentication**: Tests require valid login credentials configured in environment variables
 3. **Data Cleanup**: Tests that modify data should reset state after execution
 4. **Screenshots**: Capture screenshots for visual regression testing

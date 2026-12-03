@@ -2,24 +2,23 @@
 //
 // ENVIRONMENT NOTE (verified 2026-07-23):
 //   The SPA under test is the feature worktree build served same-origin through
-//   Traefik at http://localhost:3000. Reaching it at the raw vite dev origin
+//   Traefik at http://localhost:3400. Reaching it at the raw vite dev origin
 //   http://localhost:3001 fails CORS for every GraphQL + Kratos call
 //   (apollo-require-preflight header rejected; whoami wildcard-vs-credentials),
 //   so ConfigProvider never resolves and — by design (resolveOfferLanguage
 //   suspends until config loads, R-10) — no banner can ever appear there.
-//   All walks therefore target :3000. The spec.md/repos.yaml `:3001` URLs are
-//   the dev origin; :3000 is the running-app origin.
+//   All walks therefore target the gateway (:3400 on the Phoenix local stack).
 //
 // DETECTION LEVER: browser language is driven per-file via
 //   test.use({ locale: 'nl-NL' })  -> sets navigator.languages, which is exactly
 //   what detectBrowserLanguage() (navigator.languages[0], primary-subtag) reads.
 
 import { Page, expect, Locator, BrowserContext } from '@playwright/test';
-import { readPlatformLanguageConfiguration } from '@alkemio/tests-lib';
+import { readPlatformConfig } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { acceptAllCookiesButton, CONSENT_COOKIE_NAME } from '../helpers/cookies.helper';
 
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
  * The platform's eligible language set + default, straight from the Config query
@@ -31,11 +30,9 @@ export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
 export async function languageConfig(
   pageOrContext: Page | BrowserContext
 ): Promise<{ eligible: string[]; default: string }> {
-  const data = must(
-    await readPlatformLanguageConfiguration(await sessionActor(pageOrContext)),
-    'read the platform language configuration'
-  );
-  return data.platform.configuration.language;
+  // Phoenix serves the platform's language set on `config` (`languages`, `defaultLanguage`).
+  const data = must(await readPlatformConfig(await sessionActor(pageOrContext)), 'read the platform language configuration');
+  return { eligible: data.config.languages, default: data.config.defaultLanguage };
 }
 
 // --- Selectors (from the real implementation) ---

@@ -7,30 +7,33 @@
 // The discussion is created by a Feature-role user and deleted through the API
 // at the end, whatever happened in between.
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  deletePlatformDiscussion,
-  platformRoleEmail,
-  readPlatformForumDiscussions,
-  seedPlatformRoleUsers,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { deletePost, readForum, readPlatformConfig, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { must } from '../helpers/lib-actor.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const title = `pr-forum-${Math.random().toString(36).slice(2, 7)}`;
 let discussionUrl = '';
 
 base.beforeAll(async () => {
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
 });
 base.afterAll(async () => {
-  // Delete by title prefix as the bootstrap admin, so a failed test cannot leave it behind.
-  const list = await readPlatformForumDiscussions(TestUser.GLOBAL_ADMIN);
-  const mine: { id: string; nameID: string }[] = list.data?.platform.forum.discussions ?? [];
-  for (const d of mine.filter(d => d.nameID.startsWith(title))) {
-    await deletePlatformDiscussion(d.id, TestUser.GLOBAL_ADMIN);
+  // Delete by title as the bootstrap admin, so a failed test cannot leave it behind. On Phoenix a discussion is a
+  // text Post under a forum category (config.pointers.forumSpace → Forum → ForumCategory → posts).
+  const config = must(await readPlatformConfig(TestUser.GLOBAL_ADMIN), 'platform config').config;
+  const forumId = config.pointers?.forumSpace;
+  if (!forumId) return;
+  const forum = must(await readForum(forumId, TestUser.GLOBAL_ADMIN), 'forum').node;
+  const categories = forum && 'categories' in forum ? (forum.categories ?? []) : [];
+  for (const category of categories) {
+    const read = must(await readForum(category.id, TestUser.GLOBAL_ADMIN), 'forum category').node;
+    const posts = read && 'posts' in read ? (read.posts ?? []) : [];
+    for (const post of posts.filter(p => p.about.displayName === title)) {
+      must(await deletePost(post.id, TestUser.GLOBAL_ADMIN), `delete discussion ${post.id}`);
+    }
   }
 });
 
@@ -49,7 +52,7 @@ asAuthor('an author creates a discussion and is offered no edit / delete on it (
   await dialog.locator('[contenteditable="true"]').first().click();
   await page.keyboard.type('Created by the 027 acceptance suite.');
   const created = page.waitForResponse(
-    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'createDiscussion'
+    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'ForumCreateDiscussion'
   );
   await dialog.getByRole('button', { name: 'Create Discussion', exact: true }).click();
   expect((await (await created).json()).errors).toBeUndefined();

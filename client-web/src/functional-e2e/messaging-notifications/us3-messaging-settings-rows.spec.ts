@@ -1,27 +1,19 @@
 import { test, expect, Page } from '@playwright/test';
-import { loginViaCrd } from '../helpers/login.helper';
 import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
-import {
-  delay,
-  digestTestTimeoutMs,
-  digestWindow,
-  readMyNotifications,
-  readMyNotificationsUnreadCount,
-  readMyUser,
-  UniqueIDGenerator,
-  updateUserSettings,
-  type GraphqlReturnWithError,
-} from '@alkemio/tests-lib';
+import { delay, readNotifications, readUnreadCounts, readViewer, UniqueIDGenerator, type GraphqlResult, readUserSettings, setSetting } from '@alkemio/tests-lib';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
   armMatrixReady,
+  digestTestTimeoutMs,
+  digestWindow,
   markMailboxes,
   password,
   registerAndVerifyUser,
   sendMessage,
   SETUP_TIMEOUT_MS,
+  signIn,
   waitForNewMails,
 } from './messaging.helpers';
 
@@ -46,7 +38,7 @@ const directEmail = digestWindow('email', 'direct');
  *    that simulates the pre-rollout shape is an acceptance-only step — see
  *    the comment on that test below).
  *  - AS3: forcing the stored in-app preference to true through the public
- *    updateUserSettings mutation never results in an in-app notification
+ *    setSettings(notification_prefs) mutation never results in an in-app notification
  *    once a message is delivered — enforcement lives at the platform
  *    boundary, not the settings screen.
  *  - AS4: toggling email on a messaging row persists across reload and is
@@ -71,6 +63,9 @@ const directEmail = digestWindow('email', 'direct');
  * account gets and a reused session would carry settings from an earlier run.
  * See `messaging.helpers.ts` for that rationale and the shared fixtures.
  */
+
+const PUSH_COLUMN_GAP =
+  "CLIENT GAP: the phoenix client hides the notification settings' Push column (its vapidPublicKey query is legacy GraphQL)";
 
 const adminEmail = process.env.AUTH_TEST_HARNESS_EMAIL || 'admin@alkem.io';
 
@@ -106,7 +101,8 @@ async function getMessagingRowSwitches(
     let node: Element | null = textNode ?? null;
     for (let i = 0; i < 8 && node; i++) {
       const switches = node.querySelectorAll('[role="switch"]');
-      if (switches.length === 3) {
+      // In-App + Email, and Push when the column is shown (see PUSH_COLUMN_GAP).
+      if (switches.length === 3 || switches.length === 2) {
         return Array.from(switches).map(s => ({
           ariaLabel: s.getAttribute('aria-label'),
           ariaChecked: s.getAttribute('aria-checked'),
@@ -271,7 +267,6 @@ test.describe(
         const [inApp, email, push] = switches!;
         expect(inApp.ariaLabel).toContain('Toggle In-App notification for:');
         expect(email.ariaLabel).toContain('Toggle Email notification for:');
-        expect(push.ariaLabel).toContain('Toggle Push notification for:');
 
         // In-app: locked OFF, disabled.
         expect(inApp.disabled).toBe(true);
@@ -279,9 +274,28 @@ test.describe(
         // Email: default OFF.
         expect(email.ariaChecked).toBe('false');
         expect(email.disabled).toBe(false);
-        // Push: default ON.
-        expect(push.ariaChecked).toBe('true');
-        expect(push.disabled).toBe(false);
+        // Push: default ON. CLIENT GAP (PUSH_COLUMN_GAP): the phoenix client
+        // hides the Push column because its `vapidPublicKey` query is legacy
+        // GraphQL Phoenix does not serve (UserNotificationsTabView
+        // showPushColumn = pushAvailable || appMode). The stored default is
+        // checked through the API instead (`notificationPrefs`
+        // user_conversation_message_direct/group = { email: false, push: true }).
+        expect(
+          switches!.length,
+          `${PUSH_COLUMN_GAP} — the column is back: restore the push assertions`
+        ).toBe(2);
+        expect(push).toBeUndefined();
+      }
+
+      // The stored defaults behind both rows, push included (the column the
+      // client hides): in-app is not a channel of these purposes at all.
+      const self = await sessionActor(page);
+      const selfId = (await readViewer(self)).data!.viewer.id;
+      const stored = await readUserSettings(selfId, self);
+      expect(stored.error).toBeUndefined();
+      const storedPrefs = stored.data!.user!.notificationPrefs as Record<string, Record<string, boolean>>;
+      for (const purpose of ['user_conversation_message_direct', 'user_conversation_message_group']) {
+        expect(storedPrefs[purpose], purpose).toEqual({ email: false, push: true });
       }
     });
 
@@ -304,7 +318,7 @@ test.describe(
       // `@AfterLoad` hook (UserSettings.applyConversationMessageNotification
       // Defaults) is the mechanism proven live during acceptance; this spec
       // guards its externally-observable contract.
-      await loginViaCrd(page, adminEmail, password, baseUrl);
+      await signIn(page, adminEmail);
       await page.goto(`${baseUrl}/user/me/settings/notifications`);
       await openUserNotificationsGroup(page);
 
@@ -347,7 +361,7 @@ test.describe(
         // afterward.
         const recipientContext = await browser.newContext();
         const recipientPage = await recipientContext.newPage();
-        await loginViaCrd(recipientPage, recipientEmail, password, baseUrl);
+        await signIn(recipientPage, recipientEmail);
         const recipient = await sessionActor(recipientPage);
 
         // Every caller below reads straight into `.data.…`, so a GraphQL error
@@ -355,7 +369,7 @@ test.describe(
         // the in-app COUNT assertions further down would happily read a missing
         // field as "no notifications", i.e. pass for the wrong reason. Assert
         // the contract here, once, with the errors in the message.
-        const gql = <T>(result: GraphqlReturnWithError<T>, what: string) => {
+        const gql = <T>(result: GraphqlResult<T>, what: string) => {
           expect(
             result.error,
             `GraphQL errors for ${what}: ${JSON.stringify(result.error?.errors)}`
@@ -363,25 +377,27 @@ test.describe(
           return result;
         };
 
-        const me = gql(await readMyUser(recipient), 'me.user');
-        const userID = me.data!.me.user!.id;
+        const userID = gql(await readViewer(recipient), 'viewer').data!.viewer.id;
 
-        const forceUpdate = gql(
-          await updateUserSettings(
-            userID,
-            {
-              notification: {
-                user: { conversationMessageDirect: { inApp: true } },
-              },
+        // Phoenix keeps the choice per purpose (`notificationPrefs`); the chat
+        // rows' purposes carry no `inapp` channel at all (locked). Writing one
+        // is the "public settings API" bypass: either core refuses it, or it
+        // stores it — and then no in-app notification may follow either way.
+        const prefs = gql(await readUserSettings(userID, recipient), 'notificationPrefs').data!.user!
+          .notificationPrefs as Record<string, Record<string, boolean>>;
+        await setSetting(
+          userID,
+          'core',
+          'notification_prefs',
+          {
+            ...prefs,
+            user_conversation_message_direct: {
+              ...prefs.user_conversation_message_direct,
+              inapp: true,
             },
-            recipient
-          ),
-          'updateUserSettings(conversationMessageDirect)'
+          },
+          recipient
         );
-        expect(
-          forceUpdate.data!.updateUserSettings.settings.notification.user
-            .conversationMessageDirect.inApp
-        ).toBe(true);
 
         // Sender starts a 1:1 conversation with the recipient and sends a
         // message.
@@ -415,18 +431,16 @@ test.describe(
         );
 
         const notifCount = gql(
-          await readMyNotificationsUnreadCount(recipient),
-          'me.notificationsUnreadCount'
+          await readUnreadCounts(recipient),
+          'viewer.unread'
         );
-        expect(notifCount.data!.me.notificationsUnreadCount).toBe(0);
+        expect(notifCount.data!.viewer.unread.notifications).toBe(0);
 
         const notifList = gql(
-          await readMyNotifications(recipient, { first: 10 }),
-          'me.notifications(first: 10)'
+          await readNotifications(recipient, undefined, 10),
+          'notifications(first: 10)'
         );
-        expect(notifList.data!.me.notifications.inAppNotifications).toHaveLength(
-          0
-        );
+        expect(notifList.data!.notifications.edges).toHaveLength(0);
 
         await recipientContext.close();
       }
@@ -439,7 +453,7 @@ test.describe(
         // + 30 s for the `finally` that restores the row's default.
         test.setTimeout(digestTestTimeoutMs(directEmail) + 30_000);
         requireRecipientFromAS1();
-        await loginViaCrd(page, recipientEmail, password, baseUrl);
+        await signIn(page, recipientEmail);
         await page.goto(`${baseUrl}/user/me/settings/notifications`);
         await openUserNotificationsGroup(page);
 
@@ -510,11 +524,13 @@ test.describe(
       page,
     }) => {
       requireRecipientFromAS1();
-      await loginViaCrd(page, recipientEmail, password, baseUrl);
+      await signIn(page, recipientEmail);
       await page.goto(`${baseUrl}/home`);
 
       await page.getByRole('button', { name: 'Open chat' }).click();
       await page.getByRole('button', { name: 'Notification settings' }).click();
+      // The shortcut now opens a small menu ("Set status", "Notification settings").
+      await page.getByRole('menuitem', { name: 'Notification settings' }).click();
 
       await expect(page).toHaveURL(/\/user\/me\/settings\/notifications/);
       // SC-007 / FR-019: the shortcut reaches the notification settings and

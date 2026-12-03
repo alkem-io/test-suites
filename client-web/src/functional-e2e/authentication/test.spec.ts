@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { TabsPage } from './TabsPage';
-import {
-  createOrganization,
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-} from '@alkemio/tests-lib';
 import { testConfiguration } from '@src/config/test.configuration';
+import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '../helpers/scenario.helper';
+
+/** PHOENIX GAP stand-in: the legacy lib call is gone (no organizations on Phoenix); throws if a skipped case is re-enabled. */
+const phoenixGap = (name: string) => (..._args: unknown[]): Promise<any> => {
+  throw new Error(`PHOENIX GAP: ${name} is not served by Phoenix`);
+};
+const createOrganization = phoenixGap('createOrganization');
 
 const baseUrl = `${testConfiguration.endPoints.server}/checkdefaultcallouts`; //'https://dev-alkem.io/checkdefaultcallouts';
 

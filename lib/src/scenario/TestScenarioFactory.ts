@@ -19,6 +19,8 @@ import { TestUserManager } from './TestUserManager';
  * privacy.allowPlatformSupportAsAdmin → allow_platform_support_as_admin; allowSubspaceAdminsToInviteMembers → subspace_invites.
  */
 export type ScenarioSpaceConfig = {
+  /** URL handle; default `<name>-<unique id>`. */
+  handle?: string;
   displayName?: string;
   tagline?: string;
   tags?: string[];
@@ -33,7 +35,7 @@ export type ScenarioSpaceConfig = {
     leads?: TestUser[];
   };
   /** Posts to create on the space's first stage, published. */
-  posts?: { kind?: string; responseKind?: string; displayName?: string }[];
+  posts?: { kind?: string; responseKind?: string; displayName?: string; description?: string }[];
   subspace?: ScenarioSpaceConfig;
 };
 
@@ -72,8 +74,8 @@ const LEVEL_PERSONAS: { members: TestUser[]; admins: TestUser[] }[] = [
   { members: [TestUser.SUBSUBSPACE_MEMBER], admins: [TestUser.SUBSUBSPACE_ADMIN] },
 ];
 
-const handleFor = (name: string) =>
-  `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18)}-${UniqueIDGenerator.getID()}`;
+export const scenarioHandle = (name: string) =>
+  `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 18).replace(/^-+|-+$/g, '')}-${UniqueIDGenerator.getID()}`;
 
 /**
  * Builds a space tree with communities through the API, the way a user would.
@@ -113,7 +115,7 @@ export class TestScenarioFactory {
     const displayName = config.displayName ?? `${name} L${depth}`;
     const created = unwrap(
       await createSpace(
-        { ...where, handle: handleFor(name), displayName, tagline: config.tagline, tags: config.tags },
+        { ...where, handle: config.handle ?? scenarioHandle(name), displayName, tagline: config.tagline, tags: config.tags },
         creator,
       ),
       `create space L${depth} for ${name}`,
@@ -140,6 +142,7 @@ export class TestScenarioFactory {
             kind: p.kind ?? PostKind.TEXT,
             responseKind: p.responseKind,
             displayName: p.displayName ?? `${name} post ${i + 1}`,
+            description: p.description,
           },
           creator,
         ),

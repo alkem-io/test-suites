@@ -16,7 +16,7 @@ import {
 } from './common-authentication-page-elements';
 
 const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 test.describe('Authentication - Login Flows', () => {
   test.beforeEach(async ({ context }) => {

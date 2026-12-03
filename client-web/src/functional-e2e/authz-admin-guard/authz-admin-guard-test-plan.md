@@ -66,7 +66,7 @@ Registered in the nightly config as project **Authz admin guard**.
 - Org Admin/Owner candidates are drawn from the organization's **associates**: keep "add associate"
   before any Admin case and "remove associate" after.
 - `TestUserManager.users` is populated by `createBaseScenario`; a file without a scenario must call
-  `TestUserManager.populateUserModelMap()` first, and persona emails for `createPersonaTest` must be literals
+  `TestUserManager.ensure()` first, and persona emails for `createPersonaTest` must be literals
   (the map is empty at module load).
 - Faults are injected with `page.route` on `**/api/private/graphql` keyed on `operationName`
   (`AssignRoleToUser`); always `unroute` before asserting the healthy state.

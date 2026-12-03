@@ -23,12 +23,8 @@
 // observable difference here and are proven at the it-spec level.
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import {
-  ageBffSessionCreatedAt,
-  decodeJwtPayloadUnsafe,
-  findBffSessionIdBySub,
-  getUserToken,
-} from '@alkemio/tests-lib';
+// PHOENIX GAP: legacy-only calls, stubbed (see legacy-gap.ts).
+import { ageBffSessionCreatedAt, decodeJwtPayloadUnsafe, findBffSessionIdBySub, getUserToken } from './legacy-gap';
 import { fillSecret } from '../helpers/login.helper';
 import {
   confirmDeleteButton,
@@ -109,6 +105,8 @@ test.describe(
   // Needs loopback Redis to age a real session (see the file header).
   { tag: ['@forge-acceptance', '@local-stack'] },
   () => {
+    // PHOENIX GAP: no user deletion mutation.
+    test.skip(true, 'PHOENIX GAP: no user deletion mutation; ageing a BFF session needs the legacy Redis session store (harness-redis is gone)');
     test.describe.configure({ mode: 'serial' });
 
     let stalePage: Page;

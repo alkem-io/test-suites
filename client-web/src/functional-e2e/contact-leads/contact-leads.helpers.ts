@@ -1,21 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  assignPlatformRole,
-  assignUserRoleOnRoleSet,
-  createOrganization,
-  delay,
-  deleteOrganization,
-  getMailsToSince,
-  getUserToken,
-  markMailbox,
-  readMyConversations,
-  readUserSettings,
-  RoleName,
-  TestUser,
-  UniqueIDGenerator,
-  type MailboxMark,
-} from '@alkemio/tests-lib';
-import { must } from '../helpers/lib-actor.helper';
+import { UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   baseUrl,
   expectMutationAnswered,
@@ -27,14 +11,8 @@ import {
   deleteDisposableUser,
   registerDisposableUser,
   runCleanup,
-  usersInOrgRole,
   type DisposableUser,
 } from '../contributors-crud/contributors-crud.helpers';
-import {
-  decodeMailBody,
-  MAIL_DELIVERY_TIMEOUT_MS,
-  MAIL_QUIET_MS,
-} from '../organization-email-invitations/organization-email-invitations.helpers';
 import { openSettingsSection } from '../helpers/settings-section.helper';
 
 /**
@@ -50,60 +28,30 @@ import { openSettingsSection } from '../helpers/settings-section.helper';
  * readers (every page of the sink): a recipient's box is marked before the
  * action and only what arrived since the mark, with the run-unique subject,
  * counts. The shared inbox is never pruned.
+ *
+ * PHOENIX GAP: organisations cannot be created on Phoenix, so the organisation
+ * seeding (createOrganization + organisation roles) and the organisation
+ * settings read-back are gone with us1/us2. CLIENT GAP: the Phoenix client's
+ * Contact Leads still sends the legacy `sendDirectMessageToUsers`, which
+ * Phoenix rejects (VALIDATION), so us3's conversation read-back
+ * (`me.conversations`) and digest-mail readers are gone too. The pre-port file
+ * is in git history
+ * (git show HEAD:client-web/src/functional-e2e/contact-leads/contact-leads.helpers.ts).
  */
 
 export {
   baseUrl,
-  decodeMailBody,
   deleteDisposableUser,
   expectMutationAnswered,
-  markMailbox,
   openPersonaPage,
   registerDisposableUser,
   runCleanup,
-  usersInOrgRole,
-  type MailboxMark,
   type DisposableUser,
   type PersonaPage,
 };
 
 /** A fresh run id; each spec takes one at module scope. */
 export const uid = (): string => UniqueIDGenerator.getID();
-
-// ------------------------------------------------------------------ mail
-
-/** Mails with exactly `subject` that reached the mark's recipient since the mark. */
-export const mailsSince = async (mark: MailboxMark, subject: string) =>
-  (await getMailsToSince(mark)).filter(m => m.subject === subject);
-
-/**
- * Waits until at least one mail with `subject` has reached the mark's
- * recipient since the mark. Other suites mail these users too (platform-wide
- * notifications), so the wait is on the subject, never on "any new mail".
- */
-export const awaitMailSince = async (
-  mark: MailboxMark,
-  subject: string,
-  who: string,
-  timeout: number = MAIL_DELIVERY_TIMEOUT_MS
-): Promise<void> =>
-  expect
-    .poll(async () => (await mailsSince(mark, subject)).length, {
-      timeout,
-      message: `"${subject}" never reached ${who}`,
-    })
-    .toBeGreaterThan(0);
-
-/**
- * The settle behind every "exactly one" and "none" for an immediate
- * (non-digest) notification: one event is fanned out to all its recipients
- * at once, so once the expected mails are in, a further or misaddressed one
- * would land within the same quiet period the house mail reader uses.
- */
-export const settleImmediateMail = async (): Promise<void> => {
-  // eslint-disable-next-line no-restricted-syntax -- negative settle window: MAIL_QUIET_MS, the house reader's quiet period for immediate notifications
-  await delay(MAIL_QUIET_MS);
-};
 
 // ----------------------------------------------------------- organisation
 
@@ -112,90 +60,6 @@ export type MessageOrganisation = {
   nameId: string;
   roleSetId: string;
   displayName: string;
-};
-
-/**
- * An organisation built the way the product builds one, with its Associates
- * and Admins EXACTLY the given users:
- *
- * 1. `creator` (a disposable user) is granted Feature Organization Creator and
- *    creates the organisation with its own token, so the server makes it the
- *    first Associate + Admin (`profile-editing` H1-2 pins this).
- * 2. As that admin it assigns every other Associate, then every other Admin;
- *    an organisation admin holds both the entry-role assign and GRANT.
- *
- * Neither the platform admin nor the lib's organisation-role fallback is
- * involved: seeding through them left one run's admin out of the server's
- * message recipients (2026-11-12, local stack) and another run without an
- * admin to fall back to. Both sets are read back before any walk starts.
- */
-export const seedMessageOrganisation = async (
-  id: string,
-  {
-    creator,
-    associateIds,
-    adminIds,
-    onCreated,
-  }: {
-    creator: DisposableUser;
-    associateIds: string[];
-    adminIds: string[];
-    /** Called the moment the organisation exists, so a later failure here still lets `afterAll` delete it. */
-    onCreated: (org: MessageOrganisation) => void;
-  }
-): Promise<MessageOrganisation> => {
-  must(
-    await assignPlatformRole(creator.id, RoleName.FeatureOrganizationCreator),
-    'grant Feature Organization Creator'
-  );
-  const asCreator = { bearerToken: await getUserToken(creator.email) };
-  const nameId = `w2-msg-org-${id}`;
-  const displayName = `W2 Message Org ${id}`;
-  const created = must(
-    await createOrganization(
-      displayName,
-      nameId,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      asCreator
-    ),
-    `createOrganization(${nameId})`
-  ).createOrganization;
-  const org: MessageOrganisation = {
-    id: created.id,
-    nameId,
-    roleSetId: created.roleSet.id,
-    displayName,
-  };
-  onCreated(org);
-  const wanted: Array<[RoleName, string[]]> = [
-    [RoleName.Associate, associateIds],
-    [RoleName.Admin, adminIds],
-  ];
-  for (const [role, ids] of wanted) {
-    for (const userId of ids.filter(u => u !== creator.id)) {
-      must(
-        await assignUserRoleOnRoleSet(userId, org.roleSetId, role, asCreator),
-        `assign organisation ${role} to ${userId}`
-      );
-    }
-  }
-  for (const [role, ids] of wanted) {
-    expect(
-      [...(await usersInOrgRole(org.roleSetId, role))].sort(),
-      `the organisation's ${role} set is exactly the run-owned users`
-    ).toEqual([...new Set([creator.id, ...ids])].sort());
-  }
-  return org;
-};
-
-export const deleteMessageOrganisation = async (
-  org: MessageOrganisation | undefined
-): Promise<void> => {
-  if (!org) return;
-  must(await deleteOrganization(org.id), `deleteOrganization(${org.nameId})`);
 };
 
 /** The notifications service's subject for a message to an organisation. */
@@ -243,17 +107,6 @@ export const messageOrganisationInUi = async (
 };
 
 // -------------------------------------------------------------- settings
-
-export type Channels = { email: boolean; inApp: boolean; push: boolean };
-
-/** One user's organisation "message received" channels, read by the platform admin. */
-export const orgMessageChannels = async (userId: string): Promise<Channels> => {
-  const setting = must(
-    await readUserSettings(userId, TestUser.GLOBAL_ADMIN),
-    `readUserSettings(${userId})`
-  ).user.settings.notification.organization.adminMessageReceived;
-  return { email: setting.email, inApp: setting.inApp, push: setting.push };
-};
 
 export const ORG_MESSAGE_ROW = 'Receive direct messages to my organisation';
 
@@ -312,31 +165,3 @@ export const contactLeadsRecipients = (dialog: Locator): Locator =>
 /** The direct-message digest's subject when one counterpart wrote one message. */
 export const directDigestSubject = (senderDisplayName: string): string =>
   `${senderDisplayName} sent you a message`;
-
-export type DirectConversation = {
-  memberIds: string[];
-  messagesCount: number;
-  lastMessage: string | undefined;
-};
-
-/**
- * The conversations `email` can see whose members include `counterpartId`,
- * read with that user's own token (`me.conversations`). Anything but a
- * successful read throws, so an empty answer always means "none".
- */
-export const conversationsWith = async (
-  email: string,
-  counterpartId: string
-): Promise<DirectConversation[]> => {
-  const conversations = must(
-    await readMyConversations({ bearerToken: await getUserToken(email) }),
-    `me.conversations of ${email}`
-  ).me.conversations.conversations;
-  return conversations
-    .filter(c => c.members.some(m => m.id === counterpartId))
-    .map(c => ({
-      memberIds: c.members.map(m => m.id),
-      messagesCount: c.room?.messagesCount ?? 0,
-      lastMessage: c.room?.lastMessage?.message,
-    }));
-};

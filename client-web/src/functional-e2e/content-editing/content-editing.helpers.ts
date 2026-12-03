@@ -4,25 +4,16 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import {
-  CollaboraDocumentType,
-  createCollaboraFramedCallout,
-  createMemoFramedCallout,
-  createWhiteboardFramedCallout,
-  entitleSpaceForOfficeDocuments,
-  entitleSpaceForWhiteboardMultiUser,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-  type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { createDocument, DocRole, DocType, PostKind, postBlueprint, readPost, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { must } from '../helpers/lib-actor.helper';
+import { createCalloutPost } from '../callouts/callout-posts.helper';
+import type { WhiteboardPeer } from './phoenix-gaps';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import {
   closePeers,
   type WhiteboardSpace,
 } from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
+import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared by the three content-editing walks (W2 journey 5): the private Space
@@ -78,51 +69,60 @@ export const seedContentSpace = async (
     },
   });
   record(scenario);
-  const calloutsSetId = scenario.space.collaboration.calloutsSetId;
+  const spaceId = scenario.space.collaboration.calloutsSetId;
   switch (kind) {
     case 'whiteboard': {
       const calloutTitle = `WB callout ${uid}`;
-      const { calloutId, whiteboardId } = await createWhiteboardFramedCallout(
-        calloutsSetId,
-        calloutTitle,
-        `wb-${uid}`
-      );
-      await entitleSpaceForWhiteboardMultiUser(scenario.space.id, calloutId);
-      return { scenario, uid, calloutId, calloutTitle, whiteboardId };
+      const { calloutId, documentId } = await createDocumentPost(spaceId, calloutTitle, 'excalidraw', 'Whiteboard');
+      // Legacy `entitleSpaceForWhiteboardMultiUser` has no Phoenix counterpart: the harness plan already carries it.
+      return { scenario, uid, calloutId, calloutTitle, whiteboardId: documentId };
     }
     case 'memo': {
       const calloutTitle = `Memo callout ${uid}`;
       const memoTitle = `Memo ${uid}`;
-      const { calloutId, memoId, calloutUrl } = await createMemoFramedCallout(
-        calloutsSetId,
-        {
-          displayName: calloutTitle,
-          memoTitle,
-          markdown: `Seed ${uid}`,
-        }
-      );
-      return {
-        scenario,
-        uid,
-        calloutId,
-        calloutTitle,
-        memoId,
-        memoTitle,
-        calloutUrl,
-      };
+      // The seed markdown (`Seed ${uid}`) cannot be set: a blueprint document starts empty (`has_content: false`).
+      const { calloutId, documentId, url } = await createDocumentPost(spaceId, calloutTitle, 'richtext', memoTitle);
+      return { scenario, uid, calloutId, calloutTitle, memoId: documentId, memoTitle, calloutUrl: url ?? undefined };
     }
     case 'collabora': {
       const calloutTitle = `Doc ${uid}`;
-      await entitleSpaceForOfficeDocuments(scenario.space.id);
-      const { calloutId, collaboraDocumentId } =
-        await createCollaboraFramedCallout(calloutsSetId, {
-          displayName: calloutTitle,
-          nameID: `doc-${uid}`,
-          documentType: CollaboraDocumentType.Wordprocessing,
-        });
-      return { scenario, uid, calloutId, calloutTitle, collaboraDocumentId };
+      // PHOENIX GAP: an office document cannot be created on the local stack — `createDocument(OFFICE_TEXT)`
+      // answers ENTITLEMENT "entitlement unavailable" (no legacy `entitleSpaceForOfficeDocuments` equivalent).
+      const post = await createCalloutPost({ parent: spaceId, displayName: calloutTitle }, TestUser.SPACE_ADMIN);
+      const doc = must(
+        await createDocument({ parent: post.id, docType: DocType.OfficeText, role: DocRole.Content, displayName: calloutTitle }, TestUser.SPACE_ADMIN),
+        'createDocument(OFFICE_TEXT)'
+      );
+      const node = doc.createDocument.node as { id: string } | null;
+      return { scenario, uid, calloutId: post.id, calloutTitle, collaboraDocumentId: node?.id };
     }
   }
+};
+
+/**
+ * A document-framed post (legacy whiteboard / memo framed callout): the post blueprint carries its content
+ * document as a child node (`data.has_content: false` = starts empty; `doc_type` excalidraw | richtext).
+ */
+export const createDocumentPost = async (
+  spaceId: string,
+  displayName: string,
+  docType: 'excalidraw' | 'richtext',
+  documentTitle: string
+): Promise<{ calloutId: string; documentId: string; url: string | null }> => {
+  const blueprint = postBlueprint({ displayName, kind: PostKind.DOCUMENT }) as { nodes: unknown[] };
+  blueprint.nodes.push({
+    key: 'doc',
+    parent: 'post',
+    type: 'document',
+    profile: { display_name: documentTitle },
+    attributes: [],
+    data: { has_content: false, role: 'content', doc_type: docType, engine: 'yjs' },
+  });
+  const post = await createCalloutPost({ parent: spaceId, displayName, blueprint }, TestUser.SPACE_ADMIN);
+  const read = must(await readPost(post.id, TestUser.SPACE_ADMIN), `post ${post.id}`).post;
+  const documentId = (read?.content as { document?: { id: string } } | null)?.document?.id;
+  if (!documentId) throw new Error(`document post ${displayName} has no content document`);
+  return { calloutId: post.id, documentId, url: read?.url ?? null };
 };
 
 /** The whiteboard editor helpers take the shape of the whiteboard-collaboration seed. */

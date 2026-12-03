@@ -1,14 +1,8 @@
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from './fixtures/authenticated-session.fixture';
 import { expect } from '@playwright/test';
+import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from './helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -92,7 +86,12 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
-let baseScenario: OrganizationWithSpaceModel;
+// PHOENIX GAP: the scenario cannot create innovation packs (or forum discussions) yet — the TestScenarioConfig innovationPack/platformDiscussion sections are ignored.
+type SeedModel = OrganizationWithSpaceModel & {
+  innovationPack?: { id: string; nameId: string; templatesSetId: string; providerOrganizationId?: string };
+  platformDiscussionId?: string;
+};
+let baseScenario: SeedModel;
 
 test.describe.skip('Default template per flow state', () => {
   test.beforeAll(async ({ browser }) => {

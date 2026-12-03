@@ -14,7 +14,7 @@ origin — it fails CORS, so the config never resolves and no banner can appear)
 
 ```bash
 cd client-web
-ALKEMIO_BASE_URL=http://localhost:3000 \
+ALKEMIO_BASE_URL=http://localhost:3400 \
   pnpm exec playwright test --config=config/playwright.config.language-offer.ts
 ```
 

@@ -1,11 +1,10 @@
 import { test as base, Browser, BrowserContext, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { LoginPage } from '@src/functional-e2e/space/pages';
-import { registerInKratosOrFail, verifyInKratosOrFail } from '@alkemio/tests-lib';
-import { grantCookieConsent } from '@src/functional-e2e/helpers/cookies.helper';
+import { ensureVerifiedIdentity, loginWithPassword, testConfig } from '@alkemio/tests-lib';
+import { COOKIE_CONSENT_COOKIE } from '@src/functional-e2e/helpers/cookies.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || testConfig.baseUrl;
 
 export interface AuthenticatedSessionOptions {
   storageStateName: string;
@@ -17,175 +16,77 @@ let sharedContext: BrowserContext;
 let sharedPage: Page;
 
 /**
- * Per-run cache of persona (email) → storage-state file.
- *
- * Login happens at most ONCE per persona per worker process: the first spec
- * that needs a given user drives the login form; every later spec for the same
- * user loads that persisted Kratos session from disk instead of logging in
- * again. This removes the per-file login that made the shared login page the
- * single point of failure for the whole suite — under load a slow login-form
- * render used to time out in one spec's `beforeAll` and cascade into dozens of
- * red rows across unrelated suites.
+ * Per-run cache of persona (email) → storage-state file: a persona signs in at most once per worker process.
  */
 const personaStatePaths = new Map<string, string>();
 
 function personaStatePath(email: string): string {
   const slug = email.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-  return path.join(process.cwd(), '.auth', `persona.${slug}.json`);
+  return path.join(process.cwd(), process.env.PW_AUTH_DIR || '.auth', `persona.${slug}.json`);
 }
 
 /**
- * Dismiss the one-time "A fresh new Alkemio is here" design dialog that can
- * overlay the shell after sign-in / first authenticated navigation.
+ * The first/last name an identity gets when this fixture has to register it: the local part of the address split
+ * on dots, e.g. `space.member@…` → "space member".
  */
-async function dismissNewDesignDialog(page: Page): Promise<void> {
-  const switchToNewDesign = page.getByRole('button', {
-    name: /take me to the new design/i,
-  });
-  if (
-    await switchToNewDesign.isVisible({ timeout: 5000 }).catch(() => false)
-  ) {
-    await switchToNewDesign.click().catch(() => {});
-  }
-}
-
-/**
- * Log a persona in once and persist its Kratos session to disk, returning the
- * storage-state path. Cached in-process for the rest of the run. The login form
- * is retried a few times so the single per-persona login is resilient to a slow
- * SPA / login-form render — the exact failure mode that flaked the full-suite
- * run when every spec logged in for itself.
- */
-/**
- * The first/last name a persona's identity gets, derived from the email exactly
- * as `registerTestUser` derives it from a user name.
- *
- * This MUST match, because two paths can create the same identity and whichever
- * runs first decides the display name for good: a spec's `beforeAll` calling
- * `registerTestUser`, and this fixture, whose `storageState` login runs BEFORE
- * any hook in the file. When the two disagreed, a persona provisioned here was
- * rendered as "us3appapprove3cde8 E2E" while the spec looked for the hyphenated
- * "us3-app-approve-3cde8" it had asked `registerTestUser` for — so a row that was
- * plainly on screen never matched.
- */
-function personaName(email: string): [string, string] {
+function personaName(email: string): { first: string; last: string } {
   const parts = email.split('@')[0].split('.');
-  return [parts[0], parts.length > 1 ? parts[1] : parts[0]];
-}
-
-/** Kratos UI message id for "an account with the same identifier exists
- * already" — the one registration outcome that is NOT a failure here (same id
- * `registerTestUser` in tests-lib keys on). */
-const KRATOS_IDENTITY_EXISTS_MESSAGE_ID = 4000007;
-
-/** True only for the duplicate-identity refusal. `registerInKratosOrFail`
- * surfaces Kratos refusals as the raw axios error, whose 400 body carries
- * `ui.messages[]` with the message id. */
-function isDuplicateIdentityError(error: unknown): boolean {
-  const messages = (
-    error as { response?: { data?: { ui?: { messages?: Array<{ id?: number }> } } } } | undefined
-  )?.response?.data?.ui?.messages;
-  return Array.isArray(messages) && messages.some(m => m?.id === KRATOS_IDENTITY_EXISTS_MESSAGE_ID);
+  return { first: parts[0], last: parts.length > 1 ? parts.slice(1).join(' ') : parts[0] };
 }
 
 /**
- * Registers + verifies `email` in Kratos if no identity exists for it yet.
+ * Signs `email` in on the Phoenix stack and persists the session as a Playwright storage state.
  *
- * Returns quietly ONLY when the identity already exists — Kratos rejects a
- * duplicate registration, which is exactly the signal we want and costs one
- * request. Every other registration failure, and every verification failure,
- * propagates: a persona that was registered but never verified cannot log in,
- * and the login error that would follow ("invalid credentials") says nothing
- * about the real cause.
+ * Phoenix authenticates the browser with the BFF session cookie set at the end of the OIDC login. The harness
+ * drives that login over HTTP (@alkemio/tests-lib `loginWithPassword` — the same Hydra → Kratos → consent →
+ * callback chain the login form walks) and writes the resulting cookie, plus the cookie-consent cookie, into the
+ * storage state. No page renders a login form here: only the authentication suite exercises the form itself.
+ *
+ * A missing identity (a spec's own persona, before its `beforeAll`) is registered and verified first.
  */
-async function ensureIdentityExists(email: string): Promise<void> {
-  const [firstName, lastName] = personaName(email);
-  let verificationFlowId: string | undefined;
-  try {
-    ({ verificationFlowId } = await registerInKratosOrFail(firstName, lastName, email));
-  } catch (error) {
-    if (isDuplicateIdentityError(error)) return; // the common case for seeded personas
-    throw error;
-  }
-  await verifyInKratosOrFail(email, verificationFlowId);
-  console.info(`[auth] provisioned missing identity ${email}`);
-}
-
 export async function ensurePersonaState(
-  browser: Browser,
-  email: string
+  _browser: Browser,
+  email: string,
+  password: string = testConfig.password
 ): Promise<string> {
   const statePath = personaStatePath(email);
-
-  // Fast path: already logged in this worker process.
   const cached = personaStatePaths.get(email);
   if (cached && fs.existsSync(cached)) return cached;
-
-  // Survive worker restarts: Playwright recycles the worker process (e.g. after
-  // a failure), which wipes the in-memory cache above. A persona file on disk is
-  // from THIS run — global-setup deletes stale files at the start of every run —
-  // so a fresh worker adopts it instead of driving the login form again. Without
-  // this, a cold login runs inside the next spec's beforeAll and can blow its
-  // (often 30s) budget, timing out the hook and cascading the whole serial file.
+  // A persona file on disk is from THIS run (global-setup clears stale ones): adopt it after a worker restart.
   if (fs.existsSync(statePath)) {
     personaStatePaths.set(email, statePath);
     return statePath;
   }
-
   await fs.promises.mkdir(path.dirname(statePath), { recursive: true });
 
-  console.info(`[auth] establishing session for ${email} (first use this run)`);
+  const state = await ensureVerifiedIdentity(email, personaName(email), password);
+  if (state !== 'existing') console.info(`[auth] ${email}: identity ${state}`);
+  const session = await loginWithPassword(email, password);
 
-  // Playwright resolves this `storageState` fixture BEFORE the spec's
-  // `beforeAll` runs, so a persona the spec registers in `beforeAll` does not
-  // exist yet at first login and Kratos answers "invalid credentials". Rather
-  // than reorder every spec, provision the identity on demand — but only when
-  // it genuinely does not exist: registration of an existing identity fails,
-  // and in that case the original login error is the honest one to report
-  // (a wrong password must not be masked by a silent re-registration).
-  await ensureIdentityExists(email);
-
-  const maxAttempts = 3;
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const context = await browser.newContext({ storageState: undefined, locale: 'en-US' });
-    // pid-unique temp path so two concurrent workers can't clobber each other's
-    // in-progress write.
-    const tmpPath = `${statePath}.${process.pid}.${attempt}.tmp`;
-    try {
-      // Consent travels with the persisted session: every context built from
-      // this state starts without the cookie banner.
-      await grantCookieConsent(context);
-      const page = await context.newPage();
-      const loginPage = new LoginPage(page, baseUrl);
-      await loginPage.login(email);
-      await dismissNewDesignDialog(page);
-      // Write atomically: the fs.existsSync reuse check above must never observe
-      // a half-written persona file (a concurrent worker in the default
-      // multi-worker config would then load truncated JSON). Write a temp file,
-      // then rename it into place (atomic on the same filesystem). Last writer
-      // wins, which is fine — every persona session is equivalent.
-      await context.storageState({ path: tmpPath });
-      await fs.promises.rename(tmpPath, statePath);
-      await context.close();
-      personaStatePaths.set(email, statePath);
-      return statePath;
-    } catch (error) {
-      lastError = error;
-      await context.close().catch(() => {});
-      await fs.promises.unlink(tmpPath).catch(() => {});
-      console.warn(
-        `[auth] login for ${email} failed (attempt ${attempt}/${maxAttempts}): ${
-          (error as Error)?.message ?? error
-        }`
-      );
-    }
-  }
-  throw new Error(
-    `[auth] could not establish a session for ${email} after ${maxAttempts} attempts: ${
-      (lastError as Error)?.message ?? lastError
-    }`
-  );
+  const { hostname } = new URL(baseUrl);
+  const cookie = (name: string, value: string, httpOnly: boolean) => ({
+    name,
+    value,
+    domain: hostname,
+    path: '/',
+    expires: -1,
+    httpOnly,
+    secure: false,
+    sameSite: 'Lax' as const,
+  });
+  const storageState = {
+    cookies: [
+      cookie(session.cookieName, session.cookieHeader.slice(session.cookieName.length + 1), true),
+      cookie(COOKIE_CONSENT_COOKIE.name, COOKIE_CONSENT_COOKIE.value, false),
+    ],
+    origins: [],
+  };
+  // Atomic write: a concurrent worker must never read a half-written file.
+  const tmpPath = `${statePath}.${process.pid}.tmp`;
+  await fs.promises.writeFile(tmpPath, JSON.stringify(storageState, null, 2));
+  await fs.promises.rename(tmpPath, statePath);
+  personaStatePaths.set(email, statePath);
+  return statePath;
 }
 
 /**
@@ -237,7 +138,7 @@ export function createAuthenticatedSessionFixture(
 ) {
   const storageStatePath = path.join(
     process.cwd(),
-    '.auth',
+    process.env.PW_AUTH_DIR || '.auth',
     options.storageStateName
   );
 
@@ -273,7 +174,6 @@ export function createAuthenticatedSessionFixture(
       // Land on the authenticated home, matching the post-login state tests
       // previously received (LoginPage.login ends on /home).
       await sharedPage.goto(`${baseUrl}/home`);
-      await dismissNewDesignDialog(sharedPage);
     },
     /**
      * Call this in your test.afterAll to clean up

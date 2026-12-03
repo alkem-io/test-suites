@@ -12,13 +12,7 @@
 // afterAll deletes any pack left on the account, then the organisation.
 
 import { test, expect } from '@playwright/test';
-import {
-  readInnovationPack,
-  SearchVisibility,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { answeredNothing } from '../helpers/lib-actor.helper';
+import { SearchVisibility, TestUserManager } from '@alkemio/tests-lib';
 import {
   accountPackIds,
   accountSection,
@@ -31,6 +25,7 @@ import {
   markdownEditor,
   openPersonaPage,
   orgSettingsUrl,
+  packGone,
   packDescriptionPlaceholder,
   packDetails,
   replaceMarkdown,
@@ -42,6 +37,7 @@ import {
   teardownScenario,
   type PersonaPage,
 } from './innovation-packs.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const RUN = runId();
 const NAME = `W2 Pack ${RUN}`;
@@ -57,9 +53,17 @@ let packUrl = '';
 
 test.describe.configure({ mode: 'serial' });
 
+// PHOENIX GAP: the whole walk needs an organisation (Phoenix cannot create organizations) hosting an innovation
+// pack created, edited and deleted through createInnovationPack / updateInnovationPack / deleteInnovationPack —
+// none of which Phoenix serves (schema/boot.graphql:97: `InnovationPack` is only `{ id, entityType, about }`).
+// CLIENT GAP as well: the phoenix client's Create Innovation Pack dialog still sends the legacy
+// `createInnovationPack` (worktrees/phoenix/client-web src/main/crdPages/innovationPack/useCreateInnovationPack.ts,
+// generated/apollo-hooks, not generated-v2).
+test.skip(true, 'PHOENIX GAP: organizations and innovation-pack create/update/delete are not served');
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   scenario = await seedOrganizationScenario(`w2-pack-${RUN}`);
   orgAdmin = await openPersonaPage(
     browser,
@@ -226,11 +230,7 @@ test('L6-1 the platform admin finds the pack in Administration with its stored s
     await expect(row).toHaveCount(0);
 
     expect(await accountPackIds(scenario!.organization.accountId)).toEqual([]);
-    const gone = await readInnovationPack(packId);
-    expect(
-      answeredNothing(gone, data => data.lookup.innovationPack),
-      'the pack no longer reads back'
-    ).toBe(true);
+    expect(await packGone(packId), 'the pack no longer reads back').toBe(true);
   } finally {
     await admin.close();
   }
