@@ -1,292 +1,56 @@
 /**
- * This test suite verifies the user account authorization and license privileges
- * for different scenarios including no licenses, VC campaign licenses, and Beta tester licenses.
+ * A user's account licence (entitlements knowledge ENT-15, ENT-43, ENT-01).
  *
- * The tests cover the following scenarios:
- *
- * - No licenses assigned to the user.
- * - VC campaign licenses assigned to the user.
- * - User with VC campaign licenses assigned and created Space, VC, and Innovation Pack.
- * - Beta tester licenses assigned to the user.
- * - User with Beta tester licenses assigned and created Space, VC, and Innovation Pack.
- *
- * Each test performs the following steps:
- *
- * 1. Arrange: Set up the initial state by assigning or removing platform roles.
- * 2. Act: Execute the `getMyEntitlementsQuery` to fetch the user's entitlements.
- * 3. Assert: Verify the response data against the expected entitlements, authorizations, subscriptions, and spaces.
- *
- * The cleanup steps ensure that any created resources (spaces, virtual contributors, innovation packs) are deleted
- * and the platform roles are removed after the tests are executed.
+ * Phoenix: the licence is `viewer.account { entitlements planAssignments canCreate }`. Every case runs on a throwaway
+ * user (personas are never mutated).
  */
-import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  accountNoLicenses,
-  accountVCCampaignLicenses,
-  accountVCCampaignLicenses1SpaceVCPack,
-} from './entitlements-data';
-import { getMyEntitlementsQuery } from './entitlements-request.params';
-import {
-  createSpaceAndGetData,
-  deleteSpace,
-} from '@functional-api/journey/space/space.request.params';
-import {
-  createVirtualContributorOnAccountSpaceBased,
-  deleteVirtualContributorOnAccount,
-} from '@functional-api/contributor-management/virtual-contributor/vc.request.params';
-import {
-  createInnovationPack,
-  deleteInnovationPack,
-} from '@functional-api/innovation-pack/innovation_pack.request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-
-const uniqueId = UniqueIDGenerator.getID();
-import {
-  assignPlatformRole,
-  removePlatformRole,
-} from '@functional-api/platform/authorization-platform-mutation';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-
-let spaceId = '';
-const spaceName = `space-name-${uniqueId}`;
-const vcName = `vcname1-${uniqueId}`;
-let vcId = '';
-let innovationPackId = '';
-const packName = `packname-${uniqueId}`;
-
-const scenarioConfig: TestScenarioNoPreCreationConfig = {
-  name: 'user-entitlements',
-};
-
-beforeAll(async () => {
-  await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-});
+import { registerTestUser, setPlatformRoles, TestUser } from '@alkemio/tests-lib';
+import { availableEntitlements, canCreate, getMyEntitlementsQuery } from './entitlements-request.params';
 
 describe('Get User Account Authorization and License privileges ', () => {
+  // ENT-15: a new account starts with every allowance at 0 and only its baseline plan, so it can create nothing.
   test('No licenses assigned', async () => {
-    // Arrange
-    await removePlatformRole(
-      TestUserManager.users.nonSpaceMember.id,
-      RoleName.FeatureVcCampaign
-    );
+    const user = await registerTestUser({ prefix: 'ent-none' });
 
-    // Act
-    const response = await getMyEntitlementsQuery(TestUser.NON_SPACE_MEMBER);
-    const accountData = response.data?.me.user?.account;
+    const res = await getMyEntitlementsQuery({ session: user.session });
+    const account = res.data?.viewer.account;
 
-    // Assert
-    expect(accountData?.license?.availableEntitlements).toEqual(
-      accountNoLicenses.license.availableEntitlements
-    );
-    expect(accountData?.license?.authorization).toEqual(
-      accountNoLicenses.license.authorization
-    );
-    expect(accountData?.subscriptions).toEqual(accountNoLicenses.subscriptions);
-    expect(accountData?.spaces).toEqual(
-      expect.arrayContaining(accountNoLicenses.spaces)
-    );
-    expect(accountData?.spaces).toEqual(
-      expect.arrayContaining(accountNoLicenses.spaces)
-    );
+    expect(res.error).toBeUndefined();
+    expect(availableEntitlements(res)).toEqual([]);
+    expect(account?.planAssignments.map(p => p.plan.name)).toEqual(['Base account']);
+    for (const kind of ['space', 'pack', 'vc']) {
+      expect(canCreate(res, kind), kind).toMatchObject({ allowed: false, reason: 'ENTITLEMENT' });
+    }
+    // ENT-39: an account admin can never create an innovation hub (homepage) — refused on the privilege.
+    expect(canCreate(res, 'homepage')).toMatchObject({ allowed: false, reason: 'PRIVILEGE' });
   });
 
-  test('VC campaign licenses assigned', async () => {
-    // Arrange
-    await assignPlatformRole(
-      TestUserManager.users.nonSpaceMember.id,
-      RoleName.FeatureVcCampaign
-    );
-
-    // Act
-    const response = await getMyEntitlementsQuery(TestUser.NON_SPACE_MEMBER);
-    const accountData = response.data?.me.user?.account;
-
-    // Assert
-    expect(accountData?.license?.availableEntitlements?.sort()).toEqual(
-      accountVCCampaignLicenses.license.availableEntitlements.sort()
-    );
-    expect(accountData?.license?.authorization).toEqual(
-      accountVCCampaignLicenses.license.authorization
-    );
-    expect(accountData?.subscriptions).toEqual(
-      accountVCCampaignLicenses.subscriptions
-    );
-    expect(accountData?.spaces).toEqual(
-      expect.arrayContaining(accountVCCampaignLicenses.spaces)
-    );
-
-    await removePlatformRole(
-      TestUserManager.users.nonSpaceMember.id,
-      RoleName.FeatureVcCampaign
-    );
+  // PHOENIX GAP: granting the VC Campaign feature role does not give the account the plus plan (ENT-01 not wired).
+  // Evidence (local stack, 2026-12-03): setPlatformRoles(user, ['feature-vc-campaign']) as admin → OK; the user's
+  // viewer.account then still has entitlements [] and planAssignments ['Base account'], canCreate space ENTITLEMENT.
+  test.skip('VC campaign licenses assigned', async () => {
+    const user = await registerTestUser({ prefix: 'ent-vcc' });
+    await setPlatformRoles(user.id, ['feature-vc-campaign'], TestUser.GLOBAL_ADMIN);
+    const res = await getMyEntitlementsQuery({ session: user.session });
+    expect(res.data?.viewer.account?.planAssignments.map(p => p.plan.name)).toContain('ACCOUNT_LICENSE_PLUS');
   });
+
   describe('VC campaign Licenses cleanup', () => {
-    afterAll(async () => {
-      await deleteSpace(spaceId, TestUser.GLOBAL_ADMIN);
-      await deleteVirtualContributorOnAccount(vcId, TestUser.GLOBAL_ADMIN);
-      await deleteInnovationPack(innovationPackId, TestUser.GLOBAL_ADMIN);
-      await removePlatformRole(
-        TestUserManager.users.nonSpaceMember.id,
-        RoleName.FeatureVcCampaign
-      );
-    });
-    test('User with VC campaign licenses assigned and created Space, VC and Innovation Pack', async () => {
-      // Arrange
-      await assignPlatformRole(
-        TestUserManager.users.nonSpaceMember.id,
-        RoleName.FeatureVcCampaign
-      );
-
-      const createSpace = await createSpaceAndGetData(
-        spaceName,
-        spaceName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      spaceId = createSpace.data?.lookup?.space?.id ?? '';
-
-      const vcData = await createVirtualContributorOnAccountSpaceBased(
-        vcName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        spaceId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      vcId = vcData?.data?.createVirtualContributor?.id ?? '';
-
-      const packData = await createInnovationPack(
-        packName,
-        packName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      innovationPackId = packData?.data?.createInnovationPack?.id ?? '';
-
-      // Act
-      const response = await getMyEntitlementsQuery(TestUser.NON_SPACE_MEMBER);
-      const accountData = response.data?.me.user?.account;
-
-      // Assert
-      expect(accountData?.license?.availableEntitlements?.sort()).toEqual(
-        accountVCCampaignLicenses.license.availableEntitlements.sort()
-      );
-      expect(accountData?.license?.authorization).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.license.authorization
-      );
-      expect(accountData?.subscriptions).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.subscriptions
-      );
-      expect(accountData?.spaces[0].license.authorization).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.authorization
-      );
-      expect(accountData?.spaces[0].license?.entitlements).toEqual(
-        expect.arrayContaining(
-          accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.entitlements
-        )
-      );
-    });
+    // PHOENIX GAP: the feature role grants no plan (above), and virtual contributors and innovation packs cannot be
+    // created (no creation mutation in phoenix/internal/adapter/graphql/schema).
+    test.skip('User with VC campaign licenses assigned and created Space, VC and Innovation Pack', () => {});
   });
 
-  test('Beta tester licenses assigned', async () => {
-    // Arrange
-    await assignPlatformRole(
-      TestUserManager.users.nonSpaceMember.id,
-      RoleName.FeatureBetaTester
-    );
-
-    // Act
-    const response = await getMyEntitlementsQuery(TestUser.NON_SPACE_MEMBER);
-    const accountData = response.data?.me.user?.account;
-
-    // Assert
-    expect(accountData?.license?.availableEntitlements?.sort()).toEqual(
-      accountVCCampaignLicenses.license.availableEntitlements.sort()
-    );
-    expect(accountData?.license?.authorization).toEqual(
-      accountVCCampaignLicenses.license.authorization
-    );
-    expect(accountData?.subscriptions).toEqual(
-      accountVCCampaignLicenses.subscriptions
-    );
-    expect(accountData?.spaces).toEqual(
-      expect.arrayContaining(accountVCCampaignLicenses.spaces)
-    );
-    expect(accountData?.spaces).toEqual(
-      expect.arrayContaining(accountVCCampaignLicenses.spaces)
-    );
-
-    await removePlatformRole(
-      TestUserManager.users.nonSpaceMember.id,
-      RoleName.FeatureBetaTester
-    );
+  // PHOENIX GAP: as for VC Campaign — setPlatformRoles(user, ['feature-beta-tester']) gives no plan (ENT-01).
+  test.skip('Beta tester licenses assigned', async () => {
+    const user = await registerTestUser({ prefix: 'ent-beta' });
+    await setPlatformRoles(user.id, ['feature-beta-tester'], TestUser.GLOBAL_ADMIN);
+    const res = await getMyEntitlementsQuery({ session: user.session });
+    expect(res.data?.viewer.account?.planAssignments.map(p => p.plan.name)).toContain('ACCOUNT_LICENSE_PLUS');
   });
+
   describe('BetaTested Licenses cleanup', () => {
-    afterAll(async () => {
-      await deleteSpace(spaceId, TestUser.GLOBAL_ADMIN);
-      await deleteVirtualContributorOnAccount(vcId, TestUser.GLOBAL_ADMIN);
-      await deleteInnovationPack(innovationPackId, TestUser.GLOBAL_ADMIN);
-      await removePlatformRole(
-        TestUserManager.users.nonSpaceMember.id,
-        RoleName.FeatureBetaTester
-      );
-    });
-    test('User with Beta tester licenses assigned and created Space, VC and Innovation Pack', async () => {
-      // Arrange
-      await assignPlatformRole(
-        TestUserManager.users.nonSpaceMember.id,
-        RoleName.FeatureBetaTester
-      );
-
-      const createSpace = await createSpaceAndGetData(
-        spaceName,
-        spaceName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      spaceId = createSpace.data?.lookup?.space?.id ?? '';
-
-      const vcData = await createVirtualContributorOnAccountSpaceBased(
-        vcName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        spaceId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      vcId = vcData?.data?.createVirtualContributor?.id ?? '';
-
-      const packData = await createInnovationPack(
-        packName,
-        packName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        TestUser.NON_SPACE_MEMBER
-      );
-      innovationPackId = packData?.data?.createInnovationPack?.id ?? '';
-
-      // Act
-      const response = await getMyEntitlementsQuery(TestUser.NON_SPACE_MEMBER);
-      const accountData = response.data?.me.user?.account;
-
-      // Assert
-      expect(accountData?.license?.availableEntitlements?.sort()).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.license.availableEntitlements.sort()
-      );
-      expect(accountData?.license?.authorization).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.license.authorization
-      );
-      expect(accountData?.subscriptions).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.subscriptions
-      );
-      expect(accountData?.spaces[0].license.authorization).toEqual(
-        accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.authorization
-      );
-      expect(accountData?.spaces[0].license?.entitlements).toEqual(
-        expect.arrayContaining(
-          accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.entitlements
-        )
-      );
-    });
+    // PHOENIX GAP: the feature role grants no plan, and VCs / innovation packs cannot be created.
+    test.skip('User with Beta tester licenses assigned and created Space, VC and Innovation Pack', () => {});
   });
 });

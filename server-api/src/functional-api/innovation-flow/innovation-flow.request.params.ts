@@ -1,181 +1,95 @@
+/**
+ * Innovation flow helpers over Phoenix. A legacy innovation flow is the space's ordered STAGES: the flow, the
+ * collaboration and the space are one id in Phoenix, so every `innovationFlowId` / `collaborationID` argument below
+ * is the SPACE id. States are stages (`upsertStage`, `deleteStage`, `reorderStages`, `setCurrentStage`); a stage has
+ * `name` (legacy displayName), `description`, `sortOrder` and a `settings` JSON. The writes answer only the owner
+ * node; read the space back (`getInnovationFlowStatesWithIds`) to see the stages — `data.node.stages`,
+ * `data.node.currentStage`, `data.node.stagePolicy`.
+ */
 import {
-  getGraphqlClient,
   TestUser,
-  testConfiguration,
+  deleteStage,
+  readSpace,
+  reorderStages,
+  setCurrentStage,
+  upsertStage,
+  type GraphqlActor,
 } from '@alkemio/tests-lib';
-import { GraphQLClient } from 'graphql-request';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-import {
-  SidebarWidget,
-  UpdateInnovationFlowStateSettingsInput,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-
-export const getInnovationFlowStatesWithIds = async (
-  spaceId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetInnovationFlowStatesWithIds(
-      { spaceId },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const updateInnovationFlowState = async (
-  innovationFlowStateID: string,
-  displayName?: string,
-  description?: string,
-  settings?: UpdateInnovationFlowStateSettingsInput,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateInnovationFlowState(
-      {
-        stateData: {
-          innovationFlowStateID,
-          ...(displayName !== undefined && { displayName }),
-          ...(description !== undefined && { description }),
-          ...(settings !== undefined && { settings }),
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const updateInnovationFlowCurrentState = async (
-  innovationFlowId: string,
-  currentStateID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.updateInnovationFlowCurrentState(
-      {
-        innovationFlowId,
-        currentStateID,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-// --- Flow-state structure operations ---
-// The lib exposes no documents for reordering, creating or deleting flow states, nor for
-// reading a flow by its collaboration, so these are raw documents on the private endpoint.
-const flowStateClient = new GraphQLClient(
-  testConfiguration.endPoints.graphql.private
-);
-const bearer = (authToken: string | undefined) =>
-  authToken ? { authorization: `Bearer ${authToken}` } : undefined;
 
 export type FlowStateWithSettings = {
   id: string;
-  displayName: string;
+  name: string;
+  description?: string | null;
   sortOrder: number;
-  settings: { sidebar: SidebarWidget[]; visible: boolean };
+  settings?: Record<string, unknown> | null;
 };
 
+/** The space with its stages (`data.node.stages`) and current stage. */
+export const getInnovationFlowStatesWithIds = (spaceId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  readSpace(spaceId, userRole);
+
 /**
- * Reorders a flow's states to the given ID order. The response carries every state of the
- * flow in its new order, with the sidebar each state holds afterwards.
+ * Updates one stage. CHANGED signature: Phoenix's `upsertStage` needs the owning space and always the name, so
+ * this takes the space id first and the name is required. `settings` is merged by key into the stage's settings.
  */
-export const updateInnovationFlowStatesSortOrder = async (
+export const updateInnovationFlowState = (
+  spaceId: string,
+  stateID: string,
+  displayName: string,
+  description?: string,
+  settings?: Record<string, unknown>,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) =>
+  upsertStage(
+    spaceId,
+    {
+      id: stateID,
+      name: displayName,
+      ...(description !== undefined && { description }),
+      ...(settings !== undefined && { settings }),
+    },
+    userRole
+  );
+
+/** Sets the space's current stage (`data.setCurrentStage.currentStage`). */
+export const updateInnovationFlowCurrentState = (
+  innovationFlowId: string,
+  currentStateID: string,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => setCurrentStage(innovationFlowId, currentStateID, userRole);
+
+/** Reorders the space's stages to the given id order (every stage, each once). */
+export const updateInnovationFlowStatesSortOrder = (
   innovationFlowID: string,
   stateIDs: string[],
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      flowStateClient.rawRequest<{
-        updateInnovationFlowStatesSortOrder: FlowStateWithSettings[];
-      }>(
-        `mutation UpdateInnovationFlowStatesSortOrder($sortOrderData: UpdateInnovationFlowStatesSortOrderInput!) {
-          updateInnovationFlowStatesSortOrder(sortOrderData: $sortOrderData) {
-            id displayName sortOrder settings { sidebar visible }
-          }
-        }`,
-        { sortOrderData: { innovationFlowID, stateIDs } },
-        bearer(authToken)
-      ),
-    userRole
-  );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => reorderStages(innovationFlowID, stateIDs, userRole);
 
-/** Deletes one state of a flow. */
-export const deleteStateOnInnovationFlow = async (
-  innovationFlowID: string,
+/** Deletes one stage; its posts reflow to the first remaining stage. */
+export const deleteStateOnInnovationFlow = (
+  _innovationFlowID: string,
   stateID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      flowStateClient.rawRequest<{
-        deleteStateOnInnovationFlow: { id: string };
-      }>(
-        `mutation DeleteStateOnInnovationFlow($stateData: DeleteStateOnInnovationFlowInput!) {
-          deleteStateOnInnovationFlow(stateData: $stateData) { id }
-        }`,
-        { stateData: { innovationFlowID, ID: stateID } },
-        bearer(authToken)
-      ),
-    userRole
-  );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => deleteStage(stateID, userRole);
 
-/** Appends a new state to a flow. */
-export const createStateOnInnovationFlow = async (
+/** Appends a stage to the space's flow. */
+export const createStateOnInnovationFlow = (
   innovationFlowID: string,
   displayName: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      flowStateClient.rawRequest<{
-        createStateOnInnovationFlow: FlowStateWithSettings;
-      }>(
-        `mutation CreateStateOnInnovationFlow($stateData: CreateStateOnInnovationFlowInput!) {
-          createStateOnInnovationFlow(stateData: $stateData) {
-            id displayName sortOrder settings { sidebar visible }
-          }
-        }`,
-        { stateData: { innovationFlowID, displayName } },
-        bearer(authToken)
-      ),
-    userRole
-  );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => upsertStage(innovationFlowID, { name: displayName }, userRole);
 
-/** A collaboration's flow with every state's sort order, sidebar and visibility. */
-export const getFlowStatesByCollaboration = async (
-  collaborationID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      flowStateClient.rawRequest<{
-        lookup: {
-          collaboration: {
-            innovationFlow: { id: string; states: FlowStateWithSettings[] };
-          };
-        };
-      }>(
-        `query GetFlowStatesByCollaboration($collaborationID: UUID!) {
-          lookup { collaboration(ID: $collaborationID) { innovationFlow {
-            id states { id displayName sortOrder settings { sidebar visible } }
-          } } }
-        }`,
-        { collaborationID },
-        bearer(authToken)
-      ),
-    userRole
-  );
+/** The space's stages (the collaboration is the space). */
+export const getFlowStatesByCollaboration = (collaborationID: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  readSpace(collaborationID, userRole);
+
+/** The stages of a space in their order, or throws with the server's error. */
+export const readStages = async (
+  spaceId: string,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<FlowStateWithSettings[]> => {
+  const res = await readSpace(spaceId, userRole);
+  if (res.error) throw new Error(`stages of ${spaceId}: ${JSON.stringify(res.error)}`);
+  const node = res.data.node as { stages?: FlowStateWithSettings[] | null } | null;
+  return [...(node?.stages ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+};

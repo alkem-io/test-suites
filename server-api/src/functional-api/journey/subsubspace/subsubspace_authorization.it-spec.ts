@@ -1,26 +1,18 @@
-import { createSubspace } from '../subspace/subspace.request.params';
-import { deleteSpace } from '../space/space.request.params';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  assignRoleToUserExtendedData,
-  removeRoleFromUserExtendedData,
-} from '../../roleset/roles-request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { createSubspaceOrFail } from '../subspace/subspace.request.params';
+import { SpaceRole, TestUser, TestUserManager, UniqueIDGenerator, readRolesOf, setRoles } from '@alkemio/tests-lib';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
+/**
+ * Phoenix: a subspace's community is the space itself; roles are set with `setRoles(space, actor, roles)` (the exact
+ * role set; `member` is the entry role and a sub-subspace admits only members of its parent, JRN-13). Legacy
+ * asserted the SPACE_ADMIN credential returned by assignRoleToUser; here the roles are read back with `members`.
+ */
 const uniqueId = UniqueIDGenerator.getID();
+// PHOENIX GAP: spaces cannot be deleted, so each case creates its sub-subspace under a run-unique handle.
+let seq = 0;
 
-const credentialsType = 'SPACE_ADMIN';
 const subsubspaceName = `op-dname${uniqueId}`;
-const subsubspaceNameId = `op-nameid${uniqueId}`;
 let subsubspaceId = '';
-let subsubspaceRoleSetId = '';
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -56,151 +48,82 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
+const makeAdmin = (space: string, userId: string, actor: TestUser = TestUser.GLOBAL_ADMIN) =>
+  setRoles(space, userId, [SpaceRole.MEMBER, SpaceRole.ADMIN], actor);
+
+const rolesOf = (space: string, userId: string) => readRolesOf(space, userId, TestUser.GLOBAL_ADMIN);
+
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
 });
 
 beforeEach(async () => {
-  const responseCreateSubsubspaceOnSubspace = await createSubspace(
-    subsubspaceName,
-    subsubspaceNameId,
-    baseScenario.subspace.id
-  );
-
-  const oppData = responseCreateSubsubspaceOnSubspace?.data?.createSubspace;
-
-  subsubspaceId = oppData?.id ?? '';
-  subsubspaceRoleSetId = oppData?.community?.roleSet.id ?? '';
-});
-
-afterEach(async () => {
-  await deleteSpace(subsubspaceId);
-});
-
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  subsubspaceId = await createSubspaceOrFail(subsubspaceName, `op-nameid${uniqueId}-${++seq}`, baseScenario.subspace.id);
 });
 
 describe('Subsubspace Admin', () => {
   test('should create subsubspace admin', async () => {
     // Act
-    const res = await assignRoleToUserExtendedData(
-      TestUserManager.users.subspaceMember.id,
-      subsubspaceRoleSetId,
-      RoleName.Admin
-    );
+    const res = await makeAdmin(subsubspaceId, TestUserManager.users.subspaceMember.id);
 
     // Assert
-    expect(res?.data?.assignRoleToUser?.credentials).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          resourceID: subsubspaceId,
-          type: credentialsType,
-        }),
-      ])
+    expect(res.error).toBeUndefined();
+    expect(await rolesOf(subsubspaceId, TestUserManager.users.subspaceMember.id)).toEqual(
+      expect.arrayContaining([SpaceRole.ADMIN])
     );
   });
 
   test('should add same user as admin of 2 opportunities', async () => {
     // Arrange
-    const responseOppTwo = await createSubspace(
+    const subsubspaceIdTwo = await createSubspaceOrFail(
       `oppdname-${uniqueId}`,
-      `oppnameid-${uniqueId}`,
+      `oppnameid-${uniqueId}-${++seq}`,
       baseScenario.subspace.id
     );
-    const oppDataTwo = responseOppTwo?.data?.createSubspace;
-    const subsubspaceIdTwo = oppDataTwo?.id ?? '';
-    const subsubspaceRoleSetId2 = oppDataTwo?.community?.roleSet.id ?? '';
 
     // Act
-    const resOne = await assignRoleToUserExtendedData(
-      TestUserManager.users.subspaceMember.id,
-      subsubspaceRoleSetId,
-      RoleName.Admin
-    );
-
-    const resTwo = await assignRoleToUserExtendedData(
-      TestUserManager.users.subsubspaceMember.id,
-      subsubspaceRoleSetId2,
-      RoleName.Admin
-    );
+    const resOne = await makeAdmin(subsubspaceId, TestUserManager.users.subspaceMember.id);
+    const resTwo = await makeAdmin(subsubspaceIdTwo, TestUserManager.users.subspaceMember.id);
 
     // Assert
-    expect(resOne?.data?.assignRoleToUser?.credentials).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          resourceID: subsubspaceId,
-          type: credentialsType,
-        }),
-      ])
-    );
-    expect(resTwo?.data?.assignRoleToUser?.credentials).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          resourceID: subsubspaceIdTwo,
-          type: credentialsType,
-        }),
-      ])
-    );
-    await deleteSpace(subsubspaceIdTwo);
+    expect(resOne.error).toBeUndefined();
+    expect(resTwo.error).toBeUndefined();
+    expect(await rolesOf(subsubspaceId, TestUserManager.users.subspaceMember.id)).toContain(SpaceRole.ADMIN);
+    expect(await rolesOf(subsubspaceIdTwo, TestUserManager.users.subspaceMember.id)).toContain(SpaceRole.ADMIN);
   });
 
   test('should be able one subsubspace admin to remove another admin from subsubspace', async () => {
     // Arrange
-    await assignRoleToUserExtendedData(
-      TestUserManager.users.subspaceMember.id,
-      subsubspaceRoleSetId,
-      RoleName.Admin
-    );
+    expect((await makeAdmin(subsubspaceId, TestUserManager.users.subspaceMember.id)).error).toBeUndefined();
+    expect((await makeAdmin(subsubspaceId, TestUserManager.users.subsubspaceMember.id)).error).toBeUndefined();
 
-    await assignRoleToUserExtendedData(
-      TestUserManager.users.subsubspaceMember.email,
-      subsubspaceRoleSetId,
-      RoleName.Admin
-    );
-
-    const res = await removeRoleFromUserExtendedData(
-      TestUserManager.users.subsubspaceMember.email,
-      subsubspaceRoleSetId,
-      RoleName.Admin,
+    // Act: the first admin takes the admin role from the second.
+    const res = await setRoles(
+      subsubspaceId,
+      TestUserManager.users.subsubspaceMember.id,
+      [SpaceRole.MEMBER],
       TestUser.SUBSPACE_MEMBER
     );
 
     // Assert
-    expect(res?.data?.removeRoleFromUser?.credentials).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          resourceID: subsubspaceId,
-          type: credentialsType,
-        }),
-      ])
-    );
+    expect(res.error).toBeUndefined();
+    expect(await rolesOf(subsubspaceId, TestUserManager.users.subsubspaceMember.id)).not.toContain(SpaceRole.ADMIN);
   });
 
   test('should remove the only admin of an subsubspace', async () => {
     // Arrange
-    await assignRoleToUserExtendedData(
-      TestUserManager.users.subspaceMember.id,
-      subsubspaceRoleSetId,
-      RoleName.Admin
-    );
+    expect((await makeAdmin(subsubspaceId, TestUserManager.users.subspaceMember.id)).error).toBeUndefined();
 
-    // Act
-    const res = await removeRoleFromUserExtendedData(
+    // Act: the only (explicit) admin drops their own admin role.
+    const res = await setRoles(
+      subsubspaceId,
       TestUserManager.users.subspaceMember.id,
-      subsubspaceRoleSetId,
-      RoleName.Admin,
+      [SpaceRole.MEMBER],
       TestUser.SUBSPACE_MEMBER
     );
 
     // Assert
-    expect(res?.data?.removeRoleFromUser?.credentials).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          resourceID: subsubspaceId,
-          type: credentialsType,
-        }),
-      ])
-    );
+    expect(res.error).toBeUndefined();
+    expect(await rolesOf(subsubspaceId, TestUserManager.users.subspaceMember.id)).not.toContain(SpaceRole.ADMIN);
   });
 });

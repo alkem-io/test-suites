@@ -1,14 +1,9 @@
 import { getRoleSetMembersList } from '../roleset.request.params';
 import { assignRoleToUser } from '../roles-request.params';
 
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { PhoenixErrorCode, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { RoleName } from '../roles-request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -116,9 +111,8 @@ describe('Assign / Remove leads to community', () => {
 
       // Assert
       expect(data).toHaveLength(2);
-      expect(JSON.stringify(res)).toContain(
-        "Max limit of users reached for role 'lead': 2, cannot assign new user."
-      );
+      // RS-02: at most 2 user leads; Phoenix refuses the third with a generic code (no legacy message text).
+      expect(res.error?.errors[0].code, JSON.stringify(res)).toBe(PhoenixErrorCode.CONFLICT);
       expect(data).not.toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -170,9 +164,8 @@ describe('Assign / Remove leads to community', () => {
 
       // Assert
       expect(data).toHaveLength(2);
-      expect(JSON.stringify(res)).toContain(
-        "Max limit of users reached for role 'lead': 2, cannot assign new user."
-      );
+      // RS-02: at most 2 user leads; Phoenix refuses the third with a generic code (no legacy message text).
+      expect(res.error?.errors[0].code, JSON.stringify(res)).toBe(PhoenixErrorCode.CONFLICT);
       expect(data).not.toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -224,9 +217,8 @@ describe('Assign / Remove leads to community', () => {
 
       // Assert
       expect(data).toHaveLength(2);
-      expect(JSON.stringify(res)).toContain(
-        "Max limit of users reached for role 'lead': 2, cannot assign new user"
-      );
+      // RS-02: at most 2 user leads; Phoenix refuses the third with a generic code (no legacy message text).
+      expect(res.error?.errors[0].code, JSON.stringify(res)).toBe(PhoenixErrorCode.CONFLICT);
       expect(data).not.toEqual(
         expect.arrayContaining([
           expect.objectContaining({

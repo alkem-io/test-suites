@@ -1,429 +1,130 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  deleteMailSlurperMails,
-  getMailsData,
-  TestScenarioConfig,
+  addToSpaceByInvitation,
+  addToSubspace,
+  readMembers,
+  registerTestUser,
+  SpaceRole,
   TestScenarioFactory,
+  TestUser,
   TestUserManager,
+  UniqueIDGenerator,
+  unwrap,
+  type ScenarioSpace,
+  type TestUserAccount,
 } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib';
-import { delay } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { sendMessageToRoom } from '@functional-api/communications/communication.params';
-import { updateUserSettings } from '@functional-api/contributor-management/user/user.request.params';
-import { notif } from '../../notification.helpers';
+import { sendMessage, updatesRoomOf } from '@functional-api/communications/communication.params';
+import { inAppRows, mailsTo, setPrefs, settle } from '../../notification.helpers';
 
-// Helper functions for community update notification settings
-const communityUpdatesNotificationSettings = {
-  notification: {
-    space: {
-      admin: {
-        communityApplicationReceived: notif(false),
-        communityNewMember: notif(false),
-        collaborationCalloutContributionCreated: notif(false),
-        communicationMessageReceived: notif(true),
-      },
-      collaborationCalloutPublished: notif(false),
-      communicationUpdates: notif(true),
-      collaborationCalloutPostContributionComment: notif(false),
-      collaborationCalloutContributionCreated: notif(false),
-      collaborationCalloutComment: notif(false),
-    },
-  },
-};
-
-const disabledCommunityUpdatesNotificationSettings = {
-  notification: {
-    space: {
-      admin: {
-        communityApplicationReceived: notif(false),
-        communityNewMember: notif(false),
-        collaborationCalloutContributionCreated: notif(false),
-        communicationMessageReceived: notif(false),
-      },
-      collaborationCalloutPublished: notif(false),
-      communicationUpdates: notif(false),
-      collaborationCalloutPostContributionComment: notif(false),
-      collaborationCalloutContributionCreated: notif(false),
-      collaborationCalloutComment: notif(false),
-    },
-  },
-};
-
-const enableCommunityUpdatesNotifications = async (userIds: string[]) => {
-  await Promise.all(
-    userIds.map(userId =>
-      updateUserSettings(userId, communityUpdatesNotificationSettings)
-    )
-  );
-};
-
-const disableCommunityUpdatesNotifications = async (userIds: string[]) => {
-  await Promise.all(
-    userIds.map(userId =>
-      updateUserSettings(userId, disabledCommunityUpdatesNotificationSettings)
-    )
-  );
-};
-
-const templatedAsMemberResult = async (
-  entityName: string,
-  userEmail: string
-) => {
-  return expect.arrayContaining([
-    expect.objectContaining({
-      subject: `${entityName} - New update, have a look!`,
-      toAddresses: [userEmail],
-    }),
-  ]);
-};
-
-let baseScenario: OrganizationWithSpaceModel;
-const scenarioConfig: TestScenarioConfig = {
-  name: 'notifications-updates',
-  space: {
-    collaboration: {
-      addPostCallout: false,
-      addPostCollectionCallout: false,
-      addWhiteboardCallout: false,
-      addTutorialCallouts: false,
-    },
-    community: {
-      admins: [TestUser.SPACE_ADMIN],
-      members: [
-        TestUser.SPACE_MEMBER,
-        TestUser.SPACE_ADMIN,
-        TestUser.SUBSPACE_MEMBER,
-        TestUser.SUBSPACE_ADMIN,
-        TestUser.SUBSUBSPACE_MEMBER,
-        TestUser.SUBSUBSPACE_ADMIN,
-      ],
-    },
-    subspace: {
-      collaboration: {
-        addPostCallout: false,
-        addPostCollectionCallout: false,
-        addWhiteboardCallout: false,
-        addTutorialCallouts: false,
-      },
-      community: {
-        admins: [TestUser.SUBSPACE_ADMIN],
-        members: [
-          TestUser.SUBSPACE_MEMBER,
-          TestUser.SUBSPACE_ADMIN,
-          TestUser.SUBSUBSPACE_MEMBER,
-          TestUser.SUBSUBSPACE_ADMIN,
-        ],
-      },
-      subspace: {
-        collaboration: {
-          addPostCallout: false,
-          addPostCollectionCallout: false,
-          addWhiteboardCallout: false,
-          addTutorialCallouts: false,
-        },
-        community: {
-          admins: [TestUser.SUBSUBSPACE_ADMIN],
-          members: [TestUser.SUBSUBSPACE_MEMBER, TestUser.SUBSUBSPACE_ADMIN],
-        },
-      },
-    },
-  },
-};
+/**
+ * Community updates notify the community: `space_communication_updates` goes to every member, admin and lead of the
+ * space whose UPDATES room got the message, except its author (core notification_chat.go "updates" audience) — mail
+ * "<space> - New update, have a look!" plus an in-app row naming the space.
+ *
+ * UNSIGNED DEVIATION (no FC row; product decision needed): legacy also mailed GLOBAL_ADMIN as a platform admin ("GA(1)"); Phoenix tells only the space's own
+ * community, so the expected recipients are read from the space's members (`readMembers`) minus the author.
+ */
+const uniqueId = UniqueIDGenerator.getID();
+const name = `notifications-updates-${uniqueId}`;
+const PERSONAS = [
+  TestUser.GLOBAL_ADMIN,
+  TestUser.SPACE_ADMIN,
+  TestUser.SPACE_MEMBER,
+  TestUser.SUBSPACE_ADMIN,
+  TestUser.SUBSPACE_MEMBER,
+  TestUser.SUBSUBSPACE_ADMIN,
+  TestUser.SUBSUBSPACE_MEMBER,
+  TestUser.NON_SPACE_MEMBER,
+];
+let l0: ScenarioSpace;
+let l1: ScenarioSpace;
+let l2: ScenarioSpace;
+let muted: TestUserAccount;
 
 beforeAll(async () => {
-  await deleteMailSlurperMails();
-
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+  l0 = (
+    await TestScenarioFactory.createBaseScenario({
+      name,
+      space: {
+        community: {
+          admins: [TestUser.SPACE_ADMIN],
+          members: [
+            TestUser.SPACE_MEMBER,
+            TestUser.SPACE_ADMIN,
+            TestUser.SUBSPACE_MEMBER,
+            TestUser.SUBSPACE_ADMIN,
+            TestUser.SUBSUBSPACE_MEMBER,
+            TestUser.SUBSUBSPACE_ADMIN,
+          ],
+        },
+        subspace: {
+          community: {
+            admins: [TestUser.SUBSPACE_ADMIN],
+            members: [TestUser.SUBSPACE_MEMBER, TestUser.SUBSPACE_ADMIN, TestUser.SUBSUBSPACE_MEMBER, TestUser.SUBSUBSPACE_ADMIN],
+          },
+          subspace: {
+            community: { admins: [TestUser.SUBSUBSPACE_ADMIN], members: [TestUser.SUBSUBSPACE_MEMBER, TestUser.SUBSUBSPACE_ADMIN] },
+          },
+        },
+      },
+    })
+  ).space!;
+  l1 = l0.subspace!;
+  l2 = l1.subspace!;
+  // A throwaway member of every level whose updates channels are all off (personas are never muted).
+  muted = await registerTestUser({ prefix: 'updates-muted' });
+  await addToSpaceByInvitation(l0.id, { id: muted.id, actor: { session: muted.session } }, [SpaceRole.MEMBER], TestUser.GLOBAL_ADMIN);
+  await addToSubspace(l1.id, muted.id, [], TestUser.GLOBAL_ADMIN);
+  await addToSubspace(l2.id, muted.id, [], TestUser.GLOBAL_ADMIN);
+  await setPrefs(muted, { space_communication_updates: { email: false, inapp: false, push: false } });
 });
 
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
-});
+const memberIds = async (space: ScenarioSpace) =>
+  unwrap(await readMembers(space.id, TestUser.GLOBAL_ADMIN), 'members').members.edges.map(e => e.node.actor.id);
 
-// Skip tests due to bug: #193
+/** Posts an update on `space` as `author`, then checks every persona: one mail iff a member and not the author. */
+const expectUpdateNotified = async (space: ScenarioSpace, level: string, author: TestUser) => {
+  const since = Date.now() - 1_000;
+  const t0 = new Date(since).toISOString();
+  const room = await updatesRoomOf(space, `${name} ${level}`);
+  await sendMessage(author, room, `update ${uniqueId}`);
+  await settle();
+
+  const members = await memberIds(space);
+  const subject = `${name} ${level} - New update, have a look!`;
+  let notified = 0;
+  for (const persona of PERSONAS) {
+    const expected = persona !== author && members.includes(await TestUserManager.id(persona)) ? 1 : 0;
+    notified += expected;
+    expect(await mailsTo(persona, since, subject), `${persona} mails`).toHaveLength(expected);
+  }
+  expect(notified, 'at least one community member is told').toBeGreaterThan(0);
+  return { since, t0, subject };
+};
+
 describe('Notifications - updates', () => {
-  beforeAll(async () => {
-    // Disable community updates notifications for global support admin
-    await disableCommunityUpdatesNotifications([
-      TestUserManager.users.globalSupportAdmin.id,
-    ]);
-
-    // Enable community updates notifications for all relevant users
-    await enableCommunityUpdatesNotifications([
-      TestUserManager.users.globalAdmin.id,
-      TestUserManager.users.nonSpaceMember.id,
-      TestUserManager.users.subspaceMember.id,
-      TestUserManager.users.subsubspaceMember.id,
-      TestUserManager.users.spaceAdmin.id,
-      TestUserManager.users.spaceMember.id,
-      TestUserManager.users.subspaceAdmin.id,
-      TestUserManager.users.subsubspaceAdmin.id,
-    ]);
-  });
-
-  beforeEach(async () => {
-    await deleteMailSlurperMails();
-  });
-
   test('GA create space update - GA(1), HA (1), HM(6) get notifications', async () => {
-    // Act
-    await sendMessageToRoom(
-      baseScenario.space.communication.updatesId,
-      'GA space update '
-    );
-
-    await delay(1000);
-    const mails = await getMailsData();
-
-    // Assert
-    expect(mails[1]).toEqual(6);
-    // expect(mails[0]).toEqual(
-    //   await templatedAsMemberResult(
-    //     baseScenario.space.about.profile.displayName,
-    //     TestUserManager.users.globalAdmin.email
-    //   )
-    // );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.spaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.spaceMember.email
-      )
-    );
-
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subspaceMember.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subsubspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subsubspaceMember.email
-      )
-    );
+    const { t0 } = await expectUpdateNotified(l0, 'L0', TestUser.GLOBAL_ADMIN);
+    const rows = await inAppRows(TestUser.SPACE_MEMBER, t0, 'space_communication_updates');
+    expect(rows.filter(r => r.payload?.refs?.spaces?.includes(l0.id))).toHaveLength(1);
   });
 
   test('HA create space update - GA(1), HA (1), HM(6) get notifications', async () => {
-    // Act
-    await sendMessageToRoom(
-      baseScenario.space.communication.updatesId,
-      'EA space update ',
-      TestUser.SPACE_ADMIN
-    );
-
-    // Assert
-    await delay(1000);
-    const mails = await getMailsData();
-
-    expect(mails[1]).toEqual(6);
-
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.globalAdmin.email
-      )
-    );
-    // expect(mails[0]).toEqual(
-    //   await templatedAsMemberResult(
-    //     baseScenario.space.about.profile.displayName,
-    //     TestUserManager.users.spaceAdmin.email
-    //   )
-    // );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.spaceMember.email
-      )
-    );
-
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subspaceMember.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subsubspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.space.about.profile.displayName,
-        TestUserManager.users.subsubspaceMember.email
-      )
-    );
+    await expectUpdateNotified(l0, 'L0', TestUser.SPACE_ADMIN);
   });
 
   test('CA create subspace update - GA(1), HA (1), CA(1), CM(3),  get notifications', async () => {
-    // Act
-    await sendMessageToRoom(
-      baseScenario.subspace.communication.updatesId,
-      'CA subspace update ',
-      TestUser.SUBSPACE_ADMIN
-    );
-
-    // Assert
-    await delay(1000);
-    const mails = await getMailsData();
-
-    expect(mails[1]).toEqual(4);
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.globalAdmin.email
-      )
-    );
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.spaceAdmin.email
-      )
-    );
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.spaceMember.email
-      )
-    );
-
-    // expect(mails[0]).toEqual(
-    //   await templatedAsMemberResult(
-    //     baseScenario.subspace.about.profile.displayName,
-    //     TestUserManager.users.subspaceAdmin.email
-    //   )
-    // );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.subspaceMember.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.subsubspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subspace.about.profile.displayName,
-        TestUserManager.users.subsubspaceMember.email
-      )
-    );
+    await expectUpdateNotified(l1, 'L1', TestUser.SUBSPACE_ADMIN);
   });
 
   test('OA create subsubspace update - GA(1), HA(1), CA(1), OA(1), OM(1), get notifications', async () => {
-    // Act
-    await sendMessageToRoom(
-      baseScenario.subsubspace.communication.updatesId,
-      'OA subsubspace update ',
-      TestUser.SUBSUBSPACE_ADMIN
-    );
-
-    // Assert
-    await delay(1000);
-    const mails = await getMailsData();
-
-    expect(mails[1]).toEqual(2);
-
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.globalAdmin.email
-      )
-    );
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.spaceAdmin.email
-      )
-    );
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.spaceMember.email
-      )
-    );
-
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.subspaceAdmin.email
-      )
-    );
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.subspaceMember.email
-      )
-    );
-
-    expect(mails[0]).not.toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.subsubspaceAdmin.email
-      )
-    );
-    expect(mails[0]).toEqual(
-      await templatedAsMemberResult(
-        baseScenario.subsubspace.about.profile.displayName,
-        TestUserManager.users.subsubspaceMember.email
-      )
-    );
+    await expectUpdateNotified(l2, 'L2', TestUser.SUBSUBSPACE_ADMIN);
   });
 
   test('OA create subsubspace update - 0 notifications - all roles with notifications disabled', async () => {
-    // Disable community updates notifications for all users
-    await disableCommunityUpdatesNotifications([
-      TestUserManager.users.globalAdmin.id,
-      TestUserManager.users.nonSpaceMember.id,
-      TestUserManager.users.subspaceMember.id,
-      TestUserManager.users.subsubspaceMember.id,
-      TestUserManager.users.spaceAdmin.id,
-      TestUserManager.users.spaceMember.id,
-      TestUserManager.users.subspaceAdmin.id,
-      TestUserManager.users.subsubspaceAdmin.id,
-    ]);
+    const t0 = new Date(Date.now() - 1_000).toISOString();
+    const { since, subject } = await expectUpdateNotified(l2, 'L2', TestUser.SUBSUBSPACE_ADMIN);
 
-    // Act
-    await sendMessageToRoom(
-      baseScenario.subsubspace.communication.updatesId,
-      'OA subsubspace update 2',
-      TestUser.SUBSUBSPACE_ADMIN
-    );
-
-    // Assert
-    await delay(1500);
-    const mails = await getMailsData();
-
-    expect(mails[1]).toEqual(0);
+    expect(await mailsTo(muted, since, subject)).toEqual([]);
+    expect(await inAppRows(muted, t0, 'space_communication_updates')).toEqual([]);
   });
 });

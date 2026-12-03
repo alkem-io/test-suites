@@ -7,31 +7,7 @@
  * `authorizationPolicyResetOnPlatform` must have run once, or the reset
  * answers FORBIDDEN_POLICY for an environment reason.
  */
-import {
-  authenticationAuditRows,
-  awaitLive,
-  createPrivateRoom,
-  createUser,
-  credentialTypes,
-  deleteBffSession,
-  deleteUser,
-  enrolTotp,
-  errorCodes,
-  eventually,
-  generateRecoveryCodes,
-  identitySessions,
-  loginWithPassword,
-  loginWithTotp,
-  mintBffSession,
-  postToRoom,
-  readMySessionRaw,
-  readSubjectMarker,
-  resetSecondFactor,
-  secondFactorCredentialsLeft,
-  subscribeToRoom,
-  type RoomSubscription,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { authenticationAuditRows, awaitLive, createPrivateRoom, createUser, credentialTypes, deleteBffSession, deleteUser, enrolTotp, errorCodes, eventually, generateRecoveryCodes, identitySessions, loginWithPassword, loginWithTotp, mintBffSession, postToRoom, readMySessionRaw, readSubjectMarker, resetSecondFactor, secondFactorCredentialsLeft, subscribeToRoom, type RoomSubscription, type ThrowawayUser } from './_support/phoenix-gap';
 import { roleTokens, secondFactorCases, userIdOf } from './_support/cases';
 import {
   NEUTRAL_ERROR_CODE,
@@ -52,7 +28,7 @@ const enrolledMember = async (tag: string) => {
 };
 
 const resetRows = async (userId: string) =>
-  (await authenticationAuditRows({ userId })).filter(r =>
+  (await authenticationAuditRows({ userId })).filter((r: any) =>
     r.outcome.startsWith('second_factor_reset_')
   );
 
@@ -97,7 +73,10 @@ const expectClosedOnNextMessage = async (
   expect(sub.messageIds).not.toContain(id);
 };
 
-describe('Second factor — support reset', () => {
+// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
+// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
+// whole file is skipped with its case titles kept.
+describe.skip('Second factor — support reset', () => {
   test('US2-AS5 Platform Support resets an enrolled member: credentials, sessions and subscriptions end; the fence; two audit rows', async () => {
     const member = await enrolledMember('reset');
     const poster = await throwawayUser('poster');
@@ -120,7 +99,7 @@ describe('Second factor — support reset', () => {
       const result = reset.body.data?.adminResetUserSecondFactor;
       expect(result, reset.raw).toBeDefined();
       expect([...result!.removedCredentialTypes].sort()).toEqual(
-        before.filter(t => SECOND_FACTOR_TYPES.includes(t))
+        before.filter((t: any) => SECOND_FACTOR_TYPES.includes(t))
       );
       expect(result!.passwordInvalidated).toBe(false);
 
@@ -147,7 +126,7 @@ describe('Second factor — support reset', () => {
       expect(await begunAt(marker + 1)).toBe(200);
 
       const rows = await resetRows(member.userId);
-      expect(rows.map(r => r.outcome)).toEqual([
+      expect(rows.map((r: any) => r.outcome)).toEqual([
         'second_factor_reset_started',
         'second_factor_reset_completed',
       ]);
@@ -161,7 +140,7 @@ describe('Second factor — support reset', () => {
         tokenRevocationFailedCount: expect.any(Number),
         passwordInvalidated: false,
       });
-      expect(JSON.stringify(rows.map(r => r.details))).not.toContain(member.email);
+      expect(JSON.stringify(rows.map((r: any) => r.details))).not.toContain(member.email);
     } finally {
       sub.dispose();
     }
@@ -187,7 +166,7 @@ describe('Second factor — support reset', () => {
     expect(allowed.body.data?.adminResetUserSecondFactor.removedCredentialTypes, allowed.raw).toContain('totp');
     expect(await credentialTypes(member.identityId)).not.toContain('totp');
     const rows = await resetRows(member.userId);
-    expect(rows.map(r => r.outcome)).toEqual([
+    expect(rows.map((r: any) => r.outcome)).toEqual([
       'second_factor_reset_started',
       'second_factor_reset_completed',
     ]);

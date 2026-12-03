@@ -1,42 +1,22 @@
-import {
-  readAboutPrivilege,
-  sorted__space_sliceB_harnessAdmin,
-  sorted__space_sliceB_platformSupport_flagOn,
-  sorted__space_sliceB_spaceAdmin,
-  sorted__space_sliceB_licenseManager_private,
-  sorted__space_sliceB_licenseManager_public,
-  readPrivilege,
-  sorted__create_read_update_delete_grant_authorizationReset_createSubspace,
-  sorted_read_readAbout_readLicense,
-  sorted_read_readAbout_readLicense_notifications,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  getSpaceData,
-  getUserRoleSpacesVisibility,
-  getPrivateSpaceData,
-  getSpacesFilteredByVisibilityWithAccess,
-  getSpacesFilteredByVisibilityNoAccess,
-  updateSpaceSettings,
-  updateSpaceVisibility,
-} from './space.request.params';
-import {
-  createOrganization,
-  deleteOrganization,
-} from '@functional-api/contributor-management/organization/organization.request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { SpacePrivacyMode, SpaceVisibility } from '@alkemio/client-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { getSpaceData, spaceNodeOf, updateSpaceSettings } from './space.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel, SpacePrivacyMode, CommunityMembershipPolicy } from '@alkemio/tests-lib/legacy/scenario';
 
-const uniqueId = UniqueIDGenerator.getID();
-
-const spaceNameId = 'space-nameid' + uniqueId;
-let organizationIdTwo = '';
-
-const organizationNameTwo = 'org2' + uniqueId;
+/**
+ * Phoenix privilege names (`Space.can.privileges`), observed on the local stack and checked against the rules
+ * (journey.md JRN-24, JRN-27, JRN-30, JRN-32, JRN-33). Legacy names differ (READ_ABOUT → READ_META, …); the rule
+ * each row proves is in its comment. The harness admin holds content-full-access, resource-admin, licence-manager
+ * and support on top of its seeded roles (client-web/docs/phoenix-porting.md).
+ */
+const sorted = (...p: string[]) => [...p].sort();
+const ADMIN_CORE = ['ASSIGN_VC_FROM_ACCOUNT', 'CONTRIBUTE', 'CREATE', 'CREATE_CALLOUT', 'CREATE_SUBSPACE', 'DELETE', 'FILE_DELETE', 'FILE_UPLOAD', 'GRANT', 'INVITE', 'READ', 'READ_LICENSE', 'READ_META', 'UPDATE', 'UPDATE_INNOVATION_FLOW'];
+// The space's own admin: everything an admin does, plus renaming the handle (JRN-03) and moving posts.
+const SPACE_ADMIN = [...ADMIN_CORE, 'MOVE', 'MOVE_POST', 'SELF_LEAVE', 'UPDATE_NAMEID'];
+// The harness admin (platform roles): the space admin's set plus licence management, content-full-access, transfers.
+const HARNESS_ADMIN = [...SPACE_ADMIN, 'ACCOUNT_LICENSE_MANAGE', 'PLATFORM_CONTENT_FULL_ACCESS', 'TRANSFER_RESOURCE_ACCEPT', 'TRANSFER_RESOURCE_OFFER'];
+// Platform Support with "allow platform support as admin" on: admin rights, but not the handle (JRN-03, JRN-27).
+const SUPPORT_FLAG_ON = ADMIN_CORE;
+const MEMBER = ['CONTRIBUTE', 'FILE_UPLOAD', 'READ', 'READ_LICENSE', 'READ_META', 'SELF_LEAVE'];
 
 let baseScenario: OrganizationWithSpaceModel;
 const scenarioConfig: TestScenarioConfig = {
@@ -89,79 +69,43 @@ describe('Update space platform settings', () => {
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
   });
 
-  afterAll(async () => {
-    await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
-    await deleteOrganization(organizationIdTwo);
-  });
-
   // Previously this was testing different host (account) for the space, to be updated after we have such mutation
   describe('Update space settings - functional', () => {
-    beforeAll(async () => {
-      const orgData = await createOrganization(
-        organizationNameTwo,
-        organizationNameTwo
-      );
-      organizationIdTwo = orgData?.data?.createOrganization.id ?? '';
-    });
-
-    afterAll(async () => {
-      await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Active
-  );
-    });
-
-    // Previously this was testing different host (account) for the space, to be updated after we have such mutation
-    test('Update space settings', async () => {
-      // Act
-      await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Demo
-  );
-
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const spaceSettings = spaceData?.data?.lookup?.space;
-
-      // Assert
-
-      expect(spaceSettings?.visibility).toEqual(SpaceVisibility.Demo);
-      expect(spaceSettings?.account.host?.id).toEqual(
-        baseScenario.organization.id
-      );
+    // PHOENIX GAP: no mutation changes a space's status (legacy adminUpdateSpaceVisibility → DEMO); the schema's
+    // SpaceStatus (ACTIVE / DEMO / INACTIVE / ARCHIVED) is read-only. Organizations (the legacy host) cannot be
+    // created either.
+    test.skip('Update space settings', async () => {
+      // Legacy: set visibility DEMO, read it back, host is the organization.
     });
   });
 
   describe('Authorization - Update space platform settings', () => {
-    beforeAll(async () => {
-      await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Active
-  );
-    });
-
     describe('DDT role access to private Space', () => {
+      beforeAll(async () => {
+        // "Allow platform support as admin" on, as the legacy row `platformSupport_flagOn` assumed.
+        const res = await updateSpaceSettings(baseScenario.space.id, {
+          privacy: { mode: SpacePrivacyMode.Private, allowPlatformSupportAsAdmin: true },
+          membership: { policy: CommunityMembershipPolicy.Applications },
+        });
+        expect(res.error).toBeUndefined();
+      });
+
       // Arrange
       test.each`
         user                             | spaceMyPrivileges
-        ${TestUser.GLOBAL_ADMIN}         | ${sorted__space_sliceB_harnessAdmin}
-        ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${sorted__space_sliceB_platformSupport_flagOn}
-        ${TestUser.GLOBAL_LICENSE_ADMIN} | ${sorted__space_sliceB_licenseManager_private}
-        ${TestUser.SPACE_ADMIN}          | ${sorted__space_sliceB_spaceAdmin}
-        ${TestUser.SPACE_MEMBER}         | ${sorted_read_readAbout_readLicense_notifications}
-        ${TestUser.NON_SPACE_MEMBER}     | ${readAboutPrivilege}
+        ${TestUser.GLOBAL_ADMIN}         | ${sorted(...HARNESS_ADMIN, 'APPLY')}
+        ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${sorted(...SUPPORT_FLAG_ON, 'APPLY')}
+        ${TestUser.GLOBAL_LICENSE_ADMIN} | ${sorted('ACCOUNT_LICENSE_MANAGE', 'APPLY', 'READ_LICENSE', 'READ_META')}
+        ${TestUser.SPACE_ADMIN}          | ${sorted(...SPACE_ADMIN, 'APPLY')}
+        ${TestUser.SPACE_MEMBER}         | ${sorted(...MEMBER, 'APPLY')}
+        ${TestUser.NON_SPACE_MEMBER}     | ${sorted('APPLY', 'READ_META')}
       `(
         'User: "$user", should have private Space privileges: "$spaceMyPrivileges"',
         async ({ user, spaceMyPrivileges }) => {
-          const request = await getPrivateSpaceData(
-            baseScenario.space.id,
-            user
-          );
-          const result = request?.data?.lookup?.space;
+          const space = spaceNodeOf(await getSpaceData(baseScenario.space.id, user));
 
-          // Assert
-          expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-            spaceMyPrivileges
-          );
+          // Assert: a private space's content is for members (and admin roles) only; others read its About (META).
+          expect([...(space?.can.privileges ?? [])].sort()).toEqual(spaceMyPrivileges);
         }
       );
     });
@@ -169,151 +113,51 @@ describe('Update space platform settings', () => {
     describe('DDT role access to public Space', () => {
       // Arrange
       beforeAll(async () => {
-        await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Active
-  );
-
-        await updateSpaceSettings(baseScenario.space.id, {
+        const res = await updateSpaceSettings(baseScenario.space.id, {
           privacy: { mode: SpacePrivacyMode.Public },
         });
+        expect(res.error).toBeUndefined();
       });
 
+      // An open public space offers JOIN instead of APPLY; content READ goes to everyone (JRN-24, JRN-30).
       test.each`
         user                             | spaceMyPrivileges
-        ${TestUser.GLOBAL_ADMIN}         | ${sorted__space_sliceB_harnessAdmin}
-        ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${sorted__space_sliceB_platformSupport_flagOn}
-        ${TestUser.GLOBAL_LICENSE_ADMIN} | ${sorted__space_sliceB_licenseManager_public}
-        ${TestUser.SPACE_ADMIN}          | ${sorted__space_sliceB_spaceAdmin}
-        ${TestUser.SPACE_MEMBER}         | ${sorted_read_readAbout_readLicense_notifications}
-        ${TestUser.NON_SPACE_MEMBER}     | ${sorted_read_readAbout_readLicense}
+        ${TestUser.GLOBAL_ADMIN}         | ${sorted(...HARNESS_ADMIN, 'JOIN')}
+        ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${sorted(...SUPPORT_FLAG_ON, 'JOIN')}
+        ${TestUser.GLOBAL_LICENSE_ADMIN} | ${sorted('ACCOUNT_LICENSE_MANAGE', 'JOIN', 'READ', 'READ_LICENSE', 'READ_META')}
+        ${TestUser.SPACE_ADMIN}          | ${sorted(...SPACE_ADMIN, 'JOIN')}
+        ${TestUser.SPACE_MEMBER}         | ${sorted(...MEMBER, 'JOIN')}
+        ${TestUser.NON_SPACE_MEMBER}     | ${sorted('JOIN', 'READ', 'READ_LICENSE', 'READ_META')}
       `(
         'User: "$user", should have private Space privileges: "$spaceMyPrivileges"',
         async ({ user, spaceMyPrivileges }) => {
-          const request = await getPrivateSpaceData(
-            baseScenario.space.id,
-            user
-          );
-          const result = request?.data?.lookup?.space;
+          const space = spaceNodeOf(await getSpaceData(baseScenario.space.id, user));
 
           // Assert
-          expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-            spaceMyPrivileges
-          );
+          expect([...(space?.can.privileges ?? [])].sort()).toEqual(spaceMyPrivileges);
         }
       );
     });
   });
 
-  // ToDo remove skipped tests
+  // PHOENIX GAP: archiving needs a status change, which no Phoenix mutation offers (see 'Update space settings').
+  // (Legacy: already skipped as "ToDo remove skipped tests".)
   describe.skip('DDT role WITH access to public archived Space', () => {
-    // Arrange
-    beforeEach(async () => {
-      await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Active
-  );
-    });
-
-    beforeAll(async () => {
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
-    });
-
     test.each`
-      user                             | communicationMyPrivileges                                                                  | subspacesCount | opportunitiesCount
-      ${TestUser.GLOBAL_ADMIN}         | ${sorted__create_read_update_delete_grant_authorizationReset_createSubspace} | ${1}           | ${1}
-      ${TestUser.GLOBAL_LICENSE_ADMIN} | ${sorted__create_read_update_delete_grant_authorizationReset_createSubspace} | ${1}           | ${1}
-      ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${readPrivilege}                                                                           | ${1}           | ${1}
-    `(
-      'User role: "$user", have access to public archived Space',
-      async ({ user, communicationMyPrivileges, subspacesCount }) => {
-        // Arrange
-        const userModel = TestUserManager.getUserModelByType(user);
-        const getUserRoleSpaceDataBeforeArchive =
-          await getUserRoleSpacesVisibility(
-            userModel.id,
-            SpaceVisibility.Active
-          );
-        const beforeVisibilityChangeAllSpaces =
-          getUserRoleSpaceDataBeforeArchive?.data?.rolesUser.spaces;
-        beforeVisibilityChangeAllSpaces?.filter((obj: { nameID: string }) => {
-          return obj.nameID.includes(spaceNameId);
-        });
-        await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Archived
-  );
-
-        const spaceDataAfterArchive =
-          await getSpacesFilteredByVisibilityWithAccess(
-            baseScenario.space.id,
-            user
-          );
-        const allSpaces = spaceDataAfterArchive?.data?.spaces;
-        const data = allSpaces?.filter((obj: { nameID: string }) => {
-          return obj.nameID.includes(spaceNameId);
-        });
-
-        // Assert
-        //expect(dataBeforeVisibilityChange).toEqual(dataAfterVisibilityChange);
-        expect(data?.[0].visibility).toEqual(SpaceVisibility.Archived);
-        expect(data?.[0].subspaces).toHaveLength(subspacesCount);
-        expect(data?.[0].authorization?.myPrivileges?.sort()).toEqual(
-          communicationMyPrivileges
-        );
-      }
-    );
+      user
+      ${TestUser.GLOBAL_ADMIN}
+      ${TestUser.GLOBAL_LICENSE_ADMIN}
+      ${TestUser.GLOBAL_SUPPORT_ADMIN}
+    `('User role: "$user", have access to public archived Space', async () => {});
   });
 
-  // ToDo remove skipped tests
+  // PHOENIX GAP: as above — a space cannot be archived through the API.
   describe.skip('DDT role WITHOUT access to public archived Space', () => {
-    // Arrange
-    beforeEach(async () => {
-      await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Active
-  );
-    });
-
-    beforeAll(async () => {
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
-    });
-
     test.each`
-      user                         | communicationMyPrivileges | subspacesCount | opportunitiesCount
-      ${TestUser.SPACE_ADMIN}      | ${[]}                     | ${null}        | ${null}
-      ${TestUser.SPACE_MEMBER}     | ${[]}                     | ${null}        | ${null}
-      ${TestUser.NON_SPACE_MEMBER} | ${[]}                     | ${null}        | ${null}
-    `(
-      'User role: "$user", have NO access to public archived Space',
-      async ({ user, communicationMyPrivileges }) => {
-        // Act
-        await updateSpaceVisibility(
-    baseScenario.space.id,
-    SpaceVisibility.Archived
-  );
-
-        const spaceDataAfterArchive =
-          await getSpacesFilteredByVisibilityNoAccess(
-            baseScenario.space.id,
-            user
-          );
-
-        const allSpaces = spaceDataAfterArchive?.data?.spaces;
-        const data = allSpaces?.filter((obj: { nameID: string }) => {
-          return obj.nameID.includes(spaceNameId);
-        });
-        // Assert
-        //expect(dataBeforeVisibilityChange).toEqual(dataAfterVisibilityChange);
-        expect(data?.[0].visibility).toEqual(SpaceVisibility.Archived);
-        expect(data?.[0].authorization?.myPrivileges?.sort()).toEqual(
-          communicationMyPrivileges
-        );
-      }
-    );
+      user
+      ${TestUser.SPACE_ADMIN}
+      ${TestUser.SPACE_MEMBER}
+      ${TestUser.NON_SPACE_MEMBER}
+    `('User role: "$user", have NO access to public archived Space', async () => {});
   });
 });

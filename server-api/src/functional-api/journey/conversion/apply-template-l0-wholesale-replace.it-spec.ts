@@ -1,153 +1,89 @@
 /**
  * Apply a Space Template to an L0 space — wholesale replacement, no fixed-phase
- * preservation (alkem-io/server#6418, R-22, product-approved)
+ * preservation (alkem-io/server#6418, R-22, product-approved; JRN-22)
  *
- * server#6418 removed the L0 "4 fixed phases" floor (`L0_FIXED_INNOVATION_FLOW_STATES`
- * dropped from 4 to 0), so applying a Space Template to an *existing* L0 now degrades to
- * the same wholesale delete-and-recreate mechanism that subspaces have always had —
- * `transfer-callout-template-flow.it-spec.ts` proves this mechanism for an L1 target; this
- * file generalizes the same assertions to an L0 target, which is the entire behavior change
- * R-22 describes.
+ * Phoenix: `applyTemplate(target, template, mode: "flow")` replaces the space's stages with the template's and keeps
+ * every post (signed TFC6: stages are reconciled by normalized name; posts of a removed stage move to the first
+ * stage). PHOENIX GAP: a template cannot be built from a donor space (no createTemplateFromSpace), so the template
+ * applied here is the platform's own SUBSPACE template (5 phases: Explore, Define, Brainstorm, Validate, Evaluate),
+ * whose phase names are all distinct from the L0 default flow (Home, Community, Subspaces, Knowledge) — the same
+ * forced full replacement the legacy custom donor names gave.
  *
  * Scenario:
- * - Callouts classified into the L0's phases 3 and 4 (precondition).
- * - A template built from a donor space with entirely custom state names is applied to the
- *   L0's collaboration.
+ * - Callouts (posts) on the L0's phases 3 and 4 (precondition).
+ * - The template is applied to the L0.
  * - None of the L0's original phase names survive — no fixed-phase preservation.
- * - Both callouts remain present in the L0's calloutsSet (not silently dropped).
- * - Both callouts land on a valid state of the new flow.
+ * - Both posts remain in the L0 (not silently dropped), each on a stage of the new flow.
  */
-import { TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib';
-import { getSpaceData } from '../space/space.request.params';
 import {
-  createCalloutOnCalloutsSet,
-  getCalloutsData,
-} from '@functional-api/callout/callouts.request.params';
-import {
-  createTemplateFromSpace,
-  updateCollaborationFromSpaceTemplate,
-} from '@functional-api/templates/space/space-template.request.params';
-import {
-  getInnovationFlowStatesWithIds,
-  updateInnovationFlowState,
-} from '@functional-api/innovation-flow/innovation-flow.request.params';
-import { TagsetReservedName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+  PostKind,
+  TestUser,
+  applyTemplate,
+  createPost,
+  execute,
+  readPlatformConfig,
+  readPost,
+  unwrap,
+} from '@alkemio/tests-lib';
+import { readStages } from '@functional-api/innovation-flow/innovation-flow.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 let targetScenario: OrganizationWithSpaceModel;
-let donorScenario: OrganizationWithSpaceModel;
 
 const targetConfig: TestScenarioConfig = {
   name: 'apply-template-l0-wholesale-target',
   space: {},
 };
-const donorConfig: TestScenarioConfig = {
-  name: 'apply-template-l0-wholesale-donor',
-  space: {},
+
+/** The platform's default template for a slot (`space_l0`, `subspace`, …). */
+const platformTemplate = async (slot: string) => {
+  const config = unwrap(await readPlatformConfig(TestUser.GLOBAL_ADMIN), 'config').config;
+  const defaults = unwrap(
+    await execute<{ templateDefaults: { slot: string; template: { id: string } | null }[] }, { scope: string }>(
+      'query($scope: UUID!) { templateDefaults(scope: $scope) { slot template { id } } }',
+      { scope: config.platformId },
+      TestUser.GLOBAL_ADMIN
+    ),
+    'platform template defaults'
+  ).templateDefaults;
+  const id = defaults.find(d => d.slot === slot)?.template?.id;
+  if (!id) throw new Error(`no platform template in slot ${slot}`);
+  return id;
 };
 
-// Custom donor state names, distinct from the L0 default template's phase names, so the
-// applied template forces a real replacement.
-const DONOR_STATES = [
-  'R22 Phase One',
-  'R22 Phase Two',
-  'R22 Phase Three',
-  'R22 Phase Four',
-];
-
-const calloutsSetIdOf = async (spaceId: string) => {
-  const res = await getSpaceData(spaceId);
-  return res.data?.lookup.space?.collaboration.calloutsSet.id ?? '';
-};
-
-const collaborationIdOf = async (spaceId: string) => {
-  const res = await getSpaceData(spaceId);
-  return res.data?.lookup.space?.collaboration.id ?? '';
-};
-
-const calloutStateInSet = async (calloutsSetId: string, calloutId: string) => {
-  const res = await getCalloutsData(calloutsSetId);
-  const callout = res.data?.lookup.calloutsSet?.callouts?.find(
-    c => c.id === calloutId
-  );
-  return {
-    found: !!callout,
-    state: callout?.classification?.flowState?.tags?.[0],
-  };
-};
+const DONOR_STATES = ['Explore', 'Define', 'Brainstorm', 'Validate', 'Evaluate'];
 
 let originalStateNames: string[];
 let calloutInPhase3Id: string;
 let calloutInPhase4Id: string;
-let statesAfterTemplate: string[];
-let calloutsSetId: string;
+let statesAfterTemplate: { id: string; name: string }[];
+let applyError: unknown;
 
 beforeAll(async () => {
   targetScenario = await TestScenarioFactory.createBaseScenario(targetConfig);
-  donorScenario = await TestScenarioFactory.createBaseScenario(donorConfig);
+  const spaceId = targetScenario.space.id;
 
   // Capture the L0's own (platform-default) states before anything changes.
-  const flowBefore = await getInnovationFlowStatesWithIds(
-    targetScenario.space.id
-  );
-  const statesBefore = (
-    flowBefore.data?.lookup.space?.collaboration.innovationFlow.states ?? []
-  )
-    .slice()
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  originalStateNames = statesBefore.map(s => s.displayName);
+  const statesBefore = await readStages(spaceId);
+  originalStateNames = statesBefore.map(s => s.name);
 
-  calloutsSetId = await calloutsSetIdOf(targetScenario.space.id);
+  // One callout on phase 3, one on phase 4 of the L0's own (pre-template) flow.
+  const post = (name: string, stage?: string) =>
+    createPost({ parent: spaceId, stage, kind: PostKind.TEXT, displayName: name, publish: true }, TestUser.GLOBAL_ADMIN);
+  calloutInPhase3Id = unwrap(await post('Callout in phase 3', statesBefore[2]?.id), 'post 3').createPost.node.id;
+  calloutInPhase4Id = unwrap(await post('Callout in phase 4', statesBefore[3]?.id), 'post 4').createPost.node.id;
 
-  // Mirrors R-22's release-checklist scenario: one callout classified into phase 3, one into
-  // phase 4 of the L0's own (pre-template) flow.
-  const phase3 = statesBefore[2]?.displayName ?? '';
-  const phase4 = statesBefore[3]?.displayName ?? '';
+  // Apply the template to the target L0 (flow only: posts are neither added nor deleted).
+  const applied = await applyTemplate(spaceId, await platformTemplate('subspace'), 'flow', TestUser.GLOBAL_ADMIN);
+  applyError = applied.error;
 
-  const callout3 = await createCalloutOnCalloutsSet(calloutsSetId, {
-    framing: { profile: { displayName: 'Callout in phase 3' } },
-    classification: { tagsets: [{ name: TagsetReservedName.FlowState, tags: [phase3] }] },
-  });
-  calloutInPhase3Id = callout3.data?.createCalloutOnCalloutsSet.id ?? '';
-
-  const callout4 = await createCalloutOnCalloutsSet(calloutsSetId, {
-    framing: { profile: { displayName: 'Callout in phase 4' } },
-    classification: { tagsets: [{ name: TagsetReservedName.FlowState, tags: [phase4] }] },
-  });
-  calloutInPhase4Id = callout4.data?.createCalloutOnCalloutsSet.id ?? '';
-
-  // Build a donor template with entirely custom state names.
-  const donorFlow = await getInnovationFlowStatesWithIds(donorScenario.space.id);
-  const donorStates = (
-    donorFlow.data?.lookup.space?.collaboration.innovationFlow.states ?? []
-  )
-    .slice()
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  for (let i = 0; i < donorStates.length; i++) {
-    const name = DONOR_STATES[i] ?? `R22 Phase ${i + 1}`;
-    await updateInnovationFlowState(donorStates[i].id, name, 'R22 custom state');
-  }
-  const template = await createTemplateFromSpace(
-    donorScenario.space.id,
-    donorScenario.space.templateSetId,
-    'R-22 wholesale-replace template'
-  );
-  const templateId = template.data?.createTemplateFromSpace.id ?? '';
-
-  // Apply the template to the target L0's own collaboration.
-  const targetCollaborationId = await collaborationIdOf(targetScenario.space.id);
-  await updateCollaborationFromSpaceTemplate(targetCollaborationId, templateId);
-
-  const flowAfter = await getInnovationFlowStatesWithIds(targetScenario.space.id);
-  statesAfterTemplate = (
-    flowAfter.data?.lookup.space?.collaboration.innovationFlow.states ?? []
-  ).map(s => s.displayName);
+  statesAfterTemplate = (await readStages(spaceId)).map(s => ({ id: s.id, name: s.name }));
 });
 
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(targetScenario);
-  await TestScenarioFactory.cleanUpBaseScenario(donorScenario);
-});
+const stageOfPost = async (id: string) => {
+  const res = await readPost(id, TestUser.GLOBAL_ADMIN);
+  return res.data?.post ? { found: true, stage: res.data.post.stage?.id } : { found: false, stage: undefined };
+};
 
 describe('Apply template to an L0 - wholesale replacement (R-22)', () => {
   test('the L0 originally has its own (platform-default) 4 phases (precondition)', () => {
@@ -160,27 +96,21 @@ describe('Apply template to an L0 - wholesale replacement (R-22)', () => {
   });
 
   test('the template state count is applied and none of the original L0 phase names remain', () => {
-    expect(statesAfterTemplate).toEqual(
-      expect.arrayContaining(DONOR_STATES)
-    );
+    expect(applyError).toBeUndefined();
+    expect(statesAfterTemplate.map(s => s.name)).toEqual(DONOR_STATES);
     originalStateNames.forEach(name => {
-      expect(statesAfterTemplate).not.toContain(name);
+      expect(statesAfterTemplate.map(s => s.name)).not.toContain(name);
     });
   });
 
   test('both callouts are still present in the L0 calloutsSet after the template apply', async () => {
-    const after3 = await calloutStateInSet(calloutsSetId, calloutInPhase3Id);
-    const after4 = await calloutStateInSet(calloutsSetId, calloutInPhase4Id);
-
-    expect(after3.found).toBe(true);
-    expect(after4.found).toBe(true);
+    expect((await stageOfPost(calloutInPhase3Id)).found).toBe(true);
+    expect((await stageOfPost(calloutInPhase4Id)).found).toBe(true);
   });
 
   test('both callouts land on a valid state of the new flow', async () => {
-    const after3 = await calloutStateInSet(calloutsSetId, calloutInPhase3Id);
-    const after4 = await calloutStateInSet(calloutsSetId, calloutInPhase4Id);
-
-    expect(statesAfterTemplate).toContain(after3.state);
-    expect(statesAfterTemplate).toContain(after4.state);
+    const ids = statesAfterTemplate.map(s => s.id);
+    expect(ids).toContain((await stageOfPost(calloutInPhase3Id)).stage);
+    expect(ids).toContain((await stageOfPost(calloutInPhase4Id)).stage);
   });
 });

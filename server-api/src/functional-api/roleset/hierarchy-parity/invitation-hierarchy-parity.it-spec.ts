@@ -30,13 +30,8 @@
  * not depend on the new full-chain walk and should hold both before and after
  * the server change.
  */
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { TestUser, type GraphqlActor } from '@alkemio/tests-lib';
+import { RoleName } from '../roles-request.params';
 import {
   deleteInvitation,
   inviteForEntryRoleOnRoleSet,
@@ -52,12 +47,18 @@ import {
   isUserMemberOfRoleSet,
   PRIVACY_COMBOS,
   PrivacyCombo,
+  freshPersona,
 } from './hierarchy-parity.fixture';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
-const INVITEE = TestUser.NON_SPACE_MEMBER;
+let INVITEE: GraphqlActor;
+let inviteeUserId = '';
 const message = 'Hello, feel free to join our community!';
 
-const inviteeId = () => TestUserManager.users.nonSpaceMember.id;
+const inviteeId = () => inviteeUserId;
+beforeEach(async () => {
+  ({ id: inviteeUserId, actor: INVITEE } = await freshPersona('invitee'));
+});
 
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, inviteeId());
@@ -72,7 +73,7 @@ const inviteAndAccept = async (roleSetId: string) => {
     TestUser.GLOBAL_ADMIN
   );
   const invitationResult = getSingleInvitationResult(invitationData);
-  const invitationId = invitationResult?.invitation?.id;
+  const invitationId = invitationResult?.request?.id;
 
   if (invitationId) {
     await eventOnRoleSetInvitation(invitationId, 'ACCEPT', INVITEE);

@@ -84,7 +84,8 @@ export const postBlueprint = (init: PostBlueprintInit): Blueprint => ({
       attributes: [],
     },
   ],
-  choiceSets: init.poll
+  choiceSets: [
+    ...(init.poll
     ? [
         {
           key: 'poll',
@@ -95,11 +96,29 @@ export const postBlueprint = (init: PostBlueprintInit): Blueprint => ({
           values: init.poll.options.map((value, sort_order) => ({ key: `o${sort_order}`, value, description: null, sort_order, settings: {} })),
         },
       ]
-    : [],
-  labels: tagLabels('post', init.tags),
+    : []),
+    // A post's tags cannot point at platform choices the way a space's do: the post copy plan resolves a label only
+    // against a choice the blueprint itself declares (`value` = choice key) or an existing global choice, so the
+    // tags are declared as the post's own open core.tags set.
+    ...(init.tags?.length
+      ? [
+          {
+            key: 'tags',
+            owner: 'post',
+            type: 'core.tags',
+            name: 'tags',
+            settings: {},
+            values: init.tags.map((value, sort_order) => ({ key: `t${sort_order}`, value, description: null, sort_order, settings: {} })),
+          },
+        ]
+      : []),
+  ],
+  labels: (init.tags ?? []).map((_, sort_order) => ({ owner: 'post', value: `t${sort_order}` })),
   references: [],
   links: (init.links ?? []).map((l, sort_order) => ({
     owner: 'post',
+    // The link-role NAME; Phoenix wants the core.link_role attribute-type id, which createPost resolves
+    // (resolveLinkRoles) because no GraphQL surface exposes it.
     role: 'item',
     uri: l.uri,
     title: l.title ?? null,

@@ -1,12 +1,7 @@
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { UniqueIDGenerator } from '@alkemio/tests-lib';
 import { TestUser } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { CalendarEventType } from '@alkemio/tests-lib/core/generated/alkemio-schema';
 import {
+  CalendarEventType,
   createCalendarEventOnCalendar,
   deleteCalendarEvent,
   downloadIcsFile,
@@ -14,6 +9,7 @@ import {
   getSpaceCalendarId,
   updateCalendarEvent,
 } from './calendar.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 /**
  * Whole-day calendar events must export on the PICKED calendar date for every

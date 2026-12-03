@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { testConfiguration } from '@alkemio/tests-lib';
+import { testConfiguration } from './legacy';
 import type { GqlError } from './outcome';
 
 /**

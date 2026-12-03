@@ -82,6 +82,7 @@ import {
   readSpaceActivity,
   readSpaceMembership,
   readSpacePosts,
+  readSpaceEvents,
   readSpaceTags,
   readSubtree,
   readTemplates,
@@ -493,7 +494,8 @@ describe('posts (legacy callouts and contributions)', () => {
     expect(unwrap(await readPost(created.id, TestUser.SPACE_ADMIN), 'read').post).toBeNull();
   });
 
-  it.skip('COULD NOT MAKE WORK: a link response (every blueprint variant → VALIDATION "malformed copy plan scalar", AKB01)', async () => {
+  // Link roles go as their core.link_role id (createPost resolves the name; no GraphQL surface exposes the ids).
+  it('creates a link response', async () => {
     const parent = unwrap(
       await createPost(
         { parent: l0.id, stage: l0.stages[0].id, displayName: 'Links', publish: true, responseKind: PostKind.LINK },
@@ -506,6 +508,15 @@ describe('posts (legacy callouts and contributions)', () => {
       TestUser.SPACE_MEMBER,
     );
     expect(res.error).toBeUndefined();
+  });
+
+  // A post's tags are declared as its own core.tags choice set (a space's resolve against platform choices).
+  it('creates a post with tags', async () => {
+    const post = unwrap(
+      await createPost({ parent: l0.id, stage: l0.stages[0].id, displayName: 'Tagged', tags: ['alpha', 'Beta'], publish: true }, TestUser.SPACE_ADMIN),
+      'tagged post',
+    ).createPost.node;
+    expect(post.tags).toEqual(['alpha', 'Beta']);
   });
 
   it('creates an event post', async () => {
@@ -521,6 +532,9 @@ describe('posts (legacy callouts and contributions)', () => {
       TestUser.SPACE_ADMIN,
     );
     expect(res.error).toBeUndefined();
+    const events = unwrap(await readSpaceEvents(l0.id, TestUser.SPACE_ADMIN), 'events').spaceEvents.edges.map(e => e.node);
+    const event = events.find(e => e.about.displayName === 'Contract event');
+    expect(event?.content).toMatchObject({ startsAt: '2030-01-01T10:00:00Z', timezone: 'Europe/Amsterdam' });
   });
 
   it('creates a poll post', async () => {

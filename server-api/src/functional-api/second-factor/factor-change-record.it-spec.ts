@@ -6,17 +6,7 @@
  * released image the hook's route does not exist and the red is the
  * environment's. The webauthn hook is the browser track's (security-key.spec.ts).
  */
-import {
-  authenticationAuditRows,
-  disableRecoveryCodes,
-  enrolTotp,
-  generateRecoveryCodes,
-  loginWithPassword,
-  loginWithTotp,
-  removeTotp,
-  type AuthenticationAuditRow,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { authenticationAuditRows, disableRecoveryCodes, enrolTotp, generateRecoveryCodes, loginWithPassword, loginWithTotp, removeTotp, type AuthenticationAuditRow, type ThrowawayUser } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -25,7 +15,7 @@ const ROW_BOUND_MS = 10_000;
 const observedRows = async (user: ThrowawayUser, method: string) =>
   (
     await authenticationAuditRows({ userId: user.userId, outcome: 'observed' })
-  ).filter(r => (r.details as { method?: string } | null)?.method === method);
+  ).filter((r: any) => (r.details as { method?: string } | null)?.method === method);
 
 /** Polls loopback SQL until `count` rows for `method` exist, within the bound. */
 const awaitObservedRows = async (
@@ -84,7 +74,10 @@ const expectRowShape = (row: AuthenticationAuditRow, user: ThrowawayUser) => {
   }
 };
 
-describe('Second factor — a member’s own change is recorded', () => {
+// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
+// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
+// whole file is skipped with its case titles kept.
+describe.skip('Second factor — a member’s own change is recorded', () => {
   test('US2-AS12 enrolling and removing an authenticator, generating and removing recovery codes: one observed row each', async () => {
     const user = await throwawayUser('record');
 

@@ -1,4 +1,4 @@
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { RoleName } from '../legacy';
 import { CAPABILITIES } from '../../capabilities.data';
 import {
   createHostedSpace,

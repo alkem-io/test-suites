@@ -163,12 +163,26 @@ query SpacePosts(
   }
 }
 
+# PostMutationFields, not PostFields: spaceEvents answers can.privileges UNAVAILABLE for every edge.
 query SpaceEvents($space: UUID!, $from: DateTime, $to: DateTime, $includeSubspaces: Boolean, $first: Int) {
   spaceEvents(space: $space, from: $from, to: $to, includeSubspaces: $includeSubspaces, first: $first) {
     totalCount
     edges {
       node {
-        ...PostFields
+        ...PostMutationFields
+        content {
+          ... on EventContent {
+            startsAt
+            endsAt
+            startsOn
+            endsOn
+            allDay
+            timezone
+            location
+            type
+            rollUp
+          }
+        }
       }
     }
   }

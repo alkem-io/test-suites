@@ -131,6 +131,26 @@ query PlatformConfig {
       maxFileSize
       allowedMime
     }
+    links {
+      key
+      url
+    }
+    iframeAllowlist
+    geo {
+      enabled
+      endpoint
+    }
+    visualConstraints {
+      name
+      minWidth
+      maxWidth
+      minHeight
+      maxHeight
+      aspectRatio
+      minAspectRatio
+      maxAspectRatio
+      allowedTypes
+    }
     choiceSets {
       id
       namespace

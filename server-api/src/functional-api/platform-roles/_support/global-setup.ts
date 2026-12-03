@@ -1,116 +1,112 @@
 import type { TestProject } from 'vitest/node';
-import { getGraphqlClient, seedPlatformRoleUsers } from '@alkemio/tests-lib';
-import { BUILT_IN_SEQUENCE, GROUPS } from './groups';
-import type { GroupFixtures, GroupModule, RunContext } from './types';
+import { execute, readPlatformConfig, registerTestUser, setPlatformRoles, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { TestScenarioFactory, SpacePrivacyMode } from '@alkemio/tests-lib/legacy/scenario';
+import { PLATFORM_ROLES } from '../capabilities.data';
+import type { PlatformRole } from '../capabilities.data';
+import { phoenixPlatformRole } from '../../platform/authorization-platform-mutation';
+import type { RunContext } from './types';
 
 /**
- * Project-level globalSetup for `platform-roles` — runs ONCE per run, in the
- * main process, AFTER the root `globalTestsSetup.ts` (vitest merges the two).
+ * Project-level globalSetup for `platform-roles` — runs ONCE per run, in the main process.
  *
- * It is deliberately a globalSetup and not a `setupFiles` entry: vitest
- * invalidates setup modules before every test file, so a module-level "already
- * seeded" flag resets per file and the seeding silently re-runs N times.
+ * Phoenix: seeds one run-unique single-role user per platform role — a throwaway Kratos registration
+ * (`registerTestUser`) granted exactly its role by the admin persona (a roles-admin) through `setPlatformRoles`.
+ * The role users sign in by email (cookie sessions); there are no bearer tokens.
  *
- * Order: seed the 14 role users (shared with the Playwright suite — register,
- * one login each, grant, and refuse to continue unless each holds exactly its
- * one role) → build each group's fixtures → provide it all to the workers.
+ * Fixtures (`fixtures.A8`, plain JSON, see `PhoenixFixtures`): two PRIVATE spaces made by the admin persona — one
+ * with a post collection (content targets for A8/A17), one with the support flag `allow_platform_support_as_admin`
+ * on (A15) — plus the platform id and the forum category discussions are created in (`other`).
+ *
+ * PHOENIX DEFECT: Platform Spaces Reader may only be granted to an account marked as a service profile. The marker
+ * exists (setting `core.service_profile`, write privilege SET_SERVICE_PROFILE, which a roles-admin's
+ * `viewer.platformPrivileges` lists), but `setSettings(<user>, "core", "service_profile", true)` answers FORBIDDEN to
+ * a fresh roles-admin and to the admin persona, so `setPlatformRoles(<user>, ["spaces-reader"])` stays VALIDATION
+ * "invalid" (reproduced 2026-12-03). That role is recorded in `unseeded` and its cases are skipped.
  */
 
-const log = (message: string): void =>
-  console.log(`[platform-roles setup] ${message}`);
+const log = (message: string): void => console.log(`[platform-roles setup] ${message}`);
 
-type Prepared = { ctx: RunContext; teardown: () => Promise<void> };
-
-/**
- * The suite runs as TWO sequential vitest projects (role files first, rule specs
- * second) that both list this file. Seeding and fixtures must still happen once,
- * so the first call prepares, later calls reuse, and teardown runs when the last
- * project is done.
- */
 const SHARED = '__alkemioPlatformRolesRun';
-type Shared = { prepared: Promise<Prepared>; users: number };
+type Shared = { prepared: Promise<RunContext>; users: number };
 
 export default async function setup(project: TestProject) {
   const globals = globalThis as unknown as Record<string, Shared | undefined>;
   const shared = (globals[SHARED] ??= { prepared: prepare(), users: 0 });
   shared.users++;
-  const { ctx, teardown } = await shared.prepared;
-  project.provide('platformRoles', ctx);
+  project.provide('platformRoles', await shared.prepared);
   return async () => {
-    if (--shared.users === 0) {
-      globals[SHARED] = undefined;
-      await teardown();
-    }
+    if (--shared.users === 0) globals[SHARED] = undefined;
   };
 }
 
-const prepare = async (): Promise<Prepared> => {
+const prepare = async (): Promise<RunContext> => {
   const started = Date.now();
-  const sdk = getGraphqlClient();
   const runId = Date.now().toString(36);
+  await TestUserManager.user(TestUser.GLOBAL_ADMIN);
 
-  // Registration, sign-in, granting and the exactly-one-role check are shared
-  // with the Playwright suite — see `seedPlatformRoleUsers` in the lib.
-  const { tokens, userIds, bootstrapToken } = await seedPlatformRoleUsers();
+  const tokens = {} as Record<PlatformRole, string>;
+  const userIds = {} as Record<PlatformRole, string>;
+  const emails: RunContext['emails'] = {};
+  const unseeded: RunContext['unseeded'] = {};
 
-  const base = { runId, tokens, userIds, bootstrapToken };
-  const fixtures: RunContext['fixtures'] = {};
-  const built: { group: GroupModule; fx: GroupFixtures }[] = [];
-  const teardownBuilt = async (): Promise<void> => {
-    for (const { group, fx } of [...built].reverse()) {
-      try {
-        await group.teardown(base, sdk, fx);
-      } catch (e) {
-        // Reported, never swallowed: residue is how a suite poisons its own next run.
-        console.error(
-          `[platform-roles teardown] ${group.group} left residue: ${(e as Error).message}`
-        );
-      }
+  // Kratos registration flows interfere when run concurrently: one at a time.
+  for (const role of PLATFORM_ROLES) {
+    const slug = phoenixPlatformRole(role);
+    const user = await registerTestUser({ prefix: `pr-${runId}-${slug}`, name: { first: 'role', last: slug } });
+    tokens[role] = '';
+    userIds[role] = user.id;
+    const granted = await setPlatformRoles(user.id, [slug], TestUser.GLOBAL_ADMIN);
+    if (granted.error) {
+      unseeded[role] = granted.error.errors.map(e => `${e.code}: ${e.message}`).join('; ');
+      log(`${role}: not seeded (${unseeded[role]})`);
+      continue;
     }
-  };
-
-  // Groups are independent by contract, so fixtures are built CONCURRENTLY —
-  // except the lane that creates organizations as Platform Support (see
-  // BUILT_IN_SEQUENCE). Kratos registration is serialized inside `users.ts`.
-  const buildOne = async (group: GroupModule): Promise<void> => {
-    const t = Date.now();
-    const fx = await group.build(base, sdk);
-    fixtures[group.group] = fx;
-    built.push({ group, fx });
-    log(`${group.group} fixtures built in ${Date.now() - t}ms`);
-  };
-  const sequential = GROUPS.filter(g => BUILT_IN_SEQUENCE.has(g.group));
-  const parallel = GROUPS.filter(g => !BUILT_IN_SEQUENCE.has(g.group));
-  const ordered = [...sequential, ...parallel];
-  const lane = (async () => {
-    const settled: PromiseSettledResult<void>[] = [];
-    for (const group of sequential) {
-      settled.push(
-        await buildOne(group).then(
-          () => ({ status: 'fulfilled', value: undefined }) as const,
-          reason => ({ status: 'rejected', reason }) as const
-        )
-      );
-    }
-    return settled;
-  })();
-  // Start BOTH lanes before awaiting either.
-  const others = Promise.allSettled(parallel.map(buildOne));
-  const results = [...(await lane), ...(await others)];
-  const failed = results.flatMap((r, i) =>
-    r.status === 'rejected'
-      ? [`${ordered[i].group}: ${(r.reason as Error)?.message ?? r.reason}`]
-      : []
-  );
-  if (failed.length > 0) {
-    // vitest only calls the returned teardown when setup SUCCEEDS — so a failed
-    // build must clean up every group that did build, right here.
-    await teardownBuilt();
-    throw new Error(
-      `platform-roles: fixture build failed —\n  ${failed.join('\n  ')}`
-    );
+    emails[role] = user.email;
   }
 
+  const fixtures = { A8: await buildFixtures(runId) };
   log(`ready in ${Math.round((Date.now() - started) / 1000)}s`);
-  return { ctx: { ...base, fixtures }, teardown: teardownBuilt };
+  return { runId, tokens, userIds, emails, unseeded, bootstrapToken: '', fixtures };
+};
+
+export type PhoenixFixtures = {
+  platformId: string;
+  spaceId: string;
+  spaceHandle: string;
+  collectionId: string;
+  flaggedSpaceId: string;
+  forumCategoryId: string;
+};
+
+/** The `other` forum category (fixed id, seeded with the platform). */
+const FORUM_CATEGORY_OTHER = '00000000-0000-0000-0000-000000000037';
+
+const buildFixtures = async (runId: string): Promise<PhoenixFixtures> => {
+  const config = await readPlatformConfig(TestUser.GLOBAL_ADMIN);
+  if (config.error) throw new Error(`set-up: config: ${JSON.stringify(config.error)}`);
+  const content = await TestScenarioFactory.createBaseScenario({
+    name: `pr-${runId}-content`,
+    space: {
+      collaboration: { addPostCollectionCallout: true, addTutorialCallouts: false },
+      settings: { privacy: { mode: SpacePrivacyMode.Private } },
+    },
+  });
+  const flagged = await TestScenarioFactory.createBaseScenario({
+    name: `pr-${runId}-support`,
+    space: { settings: { privacy: { mode: SpacePrivacyMode.Private } } },
+  });
+  const flag = await execute(
+    'mutation($id: UUID!) { updateSpace(id: $id, settings: { allow_platform_support_as_admin: true }) { id } }',
+    { id: flagged.space.id },
+    TestUser.GLOBAL_ADMIN
+  );
+  if (flag.error) throw new Error(`set-up: support flag: ${JSON.stringify(flag.error)}`);
+  return {
+    platformId: config.data.config.platformId,
+    spaceId: content.space.id,
+    spaceHandle: content.space.nameId,
+    collectionId: content.space.collaboration.calloutPostCollectionId,
+    flaggedSpaceId: flagged.space.id,
+    forumCategoryId: FORUM_CATEGORY_OTHER,
+  };
 };

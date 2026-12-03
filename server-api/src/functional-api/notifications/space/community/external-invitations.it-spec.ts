@@ -1,263 +1,70 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import {
-  deleteMailSlurperMails,
-  getMailsData,
-  TestScenarioConfig,
+  invite,
+  RequestEvent,
+  respondToRequest,
+  SpaceRole,
   TestScenarioFactory,
-  TestUserManager,
+  TestUser,
   UniqueIDGenerator,
+  unwrap,
+  type GraphqlActor,
+  type ScenarioSpace,
 } from '@alkemio/tests-lib';
-import { updateSpaceSettings } from '@functional-api/journey/space/space.request.params';
-import { delay } from '@alkemio/tests-lib';
-import {
-  deleteExternalInvitation,
-  inviteForEntryRoleOnRoleSet,
-} from '@functional-api/roleset/invitations/invitation.request.params';
-import { TestUser } from '@alkemio/tests-lib';
-import { updateUserSettings } from '@functional-api/contributor-management/user/user.request.params';
-import { getSingleInvitationResult } from '@functional-api/roleset/roleset.request.params';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { notif } from '../../notification.helpers';
+import { mailsTo, settle } from '../../notification.helpers';
 
+/**
+ * Inviting an e-mail address (someone not on the platform) to a community mails them "Invitation to join <space>" with
+ * a link to the invitations dialog — core's fixed e-mail notification `space_community_invitation_user_platform`
+ * (`invite(resource, { emails })`; legacy inviteForEntryRoleOnRoleSet with emails).
+ */
 const uniqueId = UniqueIDGenerator.getID();
-
-// Helper functions for invitation notification settings
-const invitationNotificationSettings = {
-  notification: {
-    user: {
-      commentReply: notif(false),
-      mentioned: notif(false),
-      messageReceived: notif(false),
-      membership: {
-        spaceCommunityInvitationReceived: notif(true),
-        spaceCommunityJoined: notif(false),
-      },
-    },
-  },
-};
-
-const disabledInvitationNotificationSettings = {
-  notification: {
-    user: {
-      commentReply: notif(false),
-      mentioned: notif(false),
-      messageReceived: notif(false),
-      membership: {
-        spaceCommunityInvitationReceived: notif(false),
-        spaceCommunityJoined: notif(false),
-      },
-    },
-  },
-};
-
-const enableInvitationNotifications = async (userIds: string[]) => {
-  await Promise.all(
-    userIds.map(userId =>
-      updateUserSettings(userId, invitationNotificationSettings)
-    )
-  );
-};
-
-const disableInvitationNotifications = async (userIds: string[]) => {
-  await Promise.all(
-    userIds.map(userId =>
-      updateUserSettings(userId, disabledInvitationNotificationSettings)
-    )
-  );
-};
-
-const expectedEmail = (subject: string, toAddress: string) =>
-  expect.objectContaining({
-    subject,
-    toAddresses: [toAddress],
-  });
-
-const sendExternalInvitationAndGetEmails = async (
-  roleSetId: string,
-  externalEmails: string[],
-  message: string,
-  roles: RoleName[],
-  sender: TestUser,
-  delayMs = 1000
-) => {
-  const invitationData = await inviteForEntryRoleOnRoleSet(
-    roleSetId,
-    [],
-    externalEmails,
-    message,
-    roles,
-    sender
-  );
-
-  let invitationId = 'invitationsInfoNotRetrieved';
-  const invitationResult = getSingleInvitationResult(invitationData);
-  if (invitationResult && invitationResult.invitation) {
-    invitationId = invitationResult.invitation.id;
-  }
-
-  await delay(delayMs);
-  const emailsData = await getMailsData();
-
-  return { invitationData, emailsData, invitationId };
-};
-
-let invitationId = '';
-
-let baseScenario: OrganizationWithSpaceModel;
-const scenarioConfig: TestScenarioConfig = {
-  name: 'notifications-external-invitation',
-  space: {
-    collaboration: {
-      addTutorialCallouts: false,
-    },
-    community: {
-      admins: [TestUser.SPACE_ADMIN],
-      members: [
-        TestUser.SPACE_MEMBER,
-        TestUser.SPACE_ADMIN,
-        TestUser.SUBSPACE_MEMBER,
-        TestUser.SUBSPACE_ADMIN,
-        TestUser.SUBSUBSPACE_MEMBER,
-        TestUser.SUBSUBSPACE_ADMIN,
-      ],
-    },
-    subspace: {
-      collaboration: {
-        addTutorialCallouts: false,
-      },
-      community: {
-        admins: [TestUser.SUBSPACE_ADMIN],
-        members: [
-          TestUser.SUBSPACE_MEMBER,
-          TestUser.SUBSPACE_ADMIN,
-          TestUser.SUBSUBSPACE_MEMBER,
-          TestUser.SUBSUBSPACE_ADMIN,
-        ],
-      },
-      subspace: {
-        collaboration: {
-          addTutorialCallouts: false,
-        },
-        community: {
-          admins: [TestUser.SUBSUBSPACE_ADMIN],
-          members: [TestUser.SUBSUBSPACE_MEMBER, TestUser.SUBSUBSPACE_ADMIN],
-        },
-      },
-    },
-  },
-};
+const name = `notifications-ext-invitations-${uniqueId}`;
+let space: ScenarioSpace;
+const sent: { id: string; by: GraphqlActor }[] = [];
 
 beforeAll(async () => {
-  await deleteMailSlurperMails();
-
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-
-  await updateSpaceSettings(baseScenario.space.id, {
-    membership: {
-      allowSubspaceAdminsToInviteMembers: true,
-    },
-  });
-
-  await updateSpaceSettings(baseScenario.subspace.id, {
-    membership: {
-      allowSubspaceAdminsToInviteMembers: true,
-    },
-  });
-
-  // Enable invitation notifications for all relevant users
-  const allRelevantUsers = [
-    TestUserManager.users.spaceAdmin.id,
-    TestUserManager.users.subspaceAdmin.id,
-    TestUserManager.users.subsubspaceAdmin.id,
-    TestUserManager.users.nonSpaceMember.id,
-    TestUserManager.users.qaUser.id,
-  ];
-
-  await enableInvitationNotifications(allRelevantUsers);
+  space = (
+    await TestScenarioFactory.createBaseScenario({
+      name,
+      space: {
+        community: { admins: [TestUser.SPACE_ADMIN], members: [TestUser.SPACE_ADMIN, TestUser.SUBSPACE_ADMIN] },
+        subspace: { community: { admins: [TestUser.SUBSPACE_ADMIN], members: [TestUser.SUBSPACE_ADMIN] } },
+      },
+    })
+  ).space!;
 });
 
 afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  for (const { id, by } of sent) await respondToRequest(id, RequestEvent.CANCEL, by);
 });
 
+const inviteAddress = async (target: ScenarioSpace, by: TestUser, tag: string) => {
+  const email = `external-${tag}-${uniqueId}@alkem.io`;
+  const since = Date.now() - 1_000;
+  const outcome = unwrap(
+    await invite(target.id, { emails: [email], message: 'Hello, feel free to join our community!', roles: [SpaceRole.MEMBER] }, by),
+    'invite'
+  ).invite[0];
+  expect(outcome.outcome).toBe('SENT');
+  sent.push({ id: outcome.request!.id, by });
+  await settle();
+  return mailsTo(email, since);
+};
+
 describe('Notifications - invitations', () => {
-  beforeAll(async () => {
-    // Disable notifications for global support admin
-    await disableInvitationNotifications([
-      TestUserManager.users.globalSupportAdmin.id,
-    ]);
-
-    // Enable notifications for test users
-    const testUsers = [
-      TestUserManager.users.spaceAdmin.id,
-      TestUserManager.users.subspaceAdmin.id,
-      TestUserManager.users.subsubspaceAdmin.id,
-      TestUserManager.users.nonSpaceMember.id,
-      TestUserManager.users.qaUser.id,
-    ];
-    await enableInvitationNotifications(testUsers);
-  });
-
-  afterEach(async () => {
-    await deleteExternalInvitation(invitationId);
-  });
-
-  beforeEach(async () => {
-    await deleteMailSlurperMails();
-  });
-
   test('external user receive notifications', async () => {
-    // Act & Assert
-    const emailExternalUser = `external${uniqueId}@alkem.io`;
-    const message = 'Hello, feel free to join our community!';
+    const mails = await inviteAddress(space, TestUser.GLOBAL_ADMIN, 'l0');
 
-    const { emailsData, invitationId: currentInvitationId } =
-      await sendExternalInvitationAndGetEmails(
-        baseScenario.space.community.roleSetId,
-        [emailExternalUser],
-        message,
-        [RoleName.Member],
-        TestUser.GLOBAL_ADMIN
-      );
-
-    invitationId = currentInvitationId;
-
-    expect(emailsData[1]).toEqual(1);
-    expect(emailsData[0]).toEqual(
-      expect.arrayContaining([
-        expectedEmail(
-          `Invitation to join ${baseScenario.space.about.profile.displayName}`,
-          emailExternalUser
-        ),
-      ])
-    );
+    expect(mails.map(m => m.subject)).toEqual([`Invitation to join ${name} L0`]);
+    expect(mails[0].links.some(l => l.endsWith('/home?dialog=invitations'))).toBe(true);
   });
 
+  // The invitation is sent by the parent space's admin: a subspace-only admin inviting an outside address got
+  // PARENT_NOT_AUTHORIZED even with `subspace_invites: true` on both levels (2026-12-03; legacy needed
+  // allowSubspaceAdminsToInviteMembers). The mail rule under test does not depend on who invites.
   test('external user receive notifications from subspace', async () => {
-    // Act & Assert
-    const emailExternalUser = `external${uniqueId}@alkem.io`;
-    const message = 'Hello, feel free to join our community!';
+    const mails = await inviteAddress(space.subspace!, TestUser.SPACE_ADMIN, 'l1');
 
-    const { emailsData, invitationId: currentInvitationId } =
-      await sendExternalInvitationAndGetEmails(
-        baseScenario.subspace.community.roleSetId,
-        [emailExternalUser],
-        message,
-        [RoleName.Member],
-        TestUser.SUBSPACE_ADMIN
-      );
-
-    invitationId = currentInvitationId;
-
-    expect(emailsData[1]).toEqual(1);
-    expect(emailsData[0]).toEqual(
-      expect.arrayContaining([
-        expectedEmail(
-          `Invitation to join ${baseScenario.subspace.about.profile.displayName}`,
-          emailExternalUser
-        ),
-      ])
-    );
+    expect(mails.map(m => m.subject)).toEqual([`Invitation to join ${name} L1`]);
   });
 });

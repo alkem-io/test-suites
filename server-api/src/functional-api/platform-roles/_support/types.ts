@@ -1,4 +1,4 @@
-import type { Sdk } from '@alkemio/tests-lib/core/generated/graphql';
+import type { Sdk } from './legacy';
 import type { CapabilityGroupId, PlatformRole } from '../capabilities.data';
 
 /**
@@ -8,8 +8,15 @@ import type { CapabilityGroupId, PlatformRole } from '../capabilities.data';
  */
 export type RunContext = {
   runId: string;
-  /** One login per role per RUN — never per file, never per worker. */
+  /**
+   * Legacy bearer tokens — Phoenix has no bearer login, so these are empty strings; the role users sign in with
+   * their email (`emails`) through the lib's cookie sessions.
+   */
   tokens: Record<PlatformRole, string>;
+  /** Phoenix: each role user's run-unique email (a missing role could not be seeded, see `unseeded`). */
+  emails: Partial<Record<PlatformRole, string>>;
+  /** Phoenix: roles whose single-role user could not be seeded, with the refusal. */
+  unseeded: Partial<Record<PlatformRole, string>>;
   userIds: Record<PlatformRole, string>;
   /** `admin@alkem.io` — used ONLY as the break-glass Platform Roles Admin. */
   bootstrapToken: string;

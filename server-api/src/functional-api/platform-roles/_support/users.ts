@@ -1,4 +1,5 @@
-import { getUserToken, registerTestUser } from '@alkemio/tests-lib';
+import { registerTestUser } from '@alkemio/tests-lib';
+import { getUserToken } from './legacy';
 import { rawRequest } from './raw-request';
 
 /**
@@ -58,7 +59,7 @@ export const registerUser = (userName: string): Promise<RegisteredUser> =>
     // registration 2-5 s.
     const existing = await signIn(email);
     if (existing) return existing;
-    await registerTestUser(name);
+    await registerTestUser({ email: `${name}@alkem.io` });
 
     const deadline = Date.now() + READY_TIMEOUT_MS;
     let waited = false;

@@ -1,20 +1,23 @@
+import { UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import {
+  CalloutContributionType,
+  CalloutVisibility,
   createCalloutOnCalloutsSet,
   deleteCallout,
+  getCalloutDetails,
   getCalloutsData,
   updateCallout,
   updateCalloutVisibility,
 } from './callouts.request.params';
 import { TestUser } from '@alkemio/tests-lib';
-import { getDataPerSpaceCallout } from './post/post.request.params';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { CalloutVisibility } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { CalloutContributionType } from '@alkemio/client-lib';
+
+/**
+ * Phoenix: a callout is a post in a space (`calloutsSetId` = the space id); the CRUD reads go through `post(id)` and
+ * `spacePosts(space)` (callouts.request.params.ts maps them to the legacy shapes). Comparisons drop the volatile
+ * `post` payload (it carries `updatedAt`, `can`, …) and compare the legacy fields.
+ */
+const stable = (c: any) => (c ? { id: c.id, nameID: c.nameID, framing: c.framing, settings: c.settings } : c);
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
 
@@ -92,16 +95,12 @@ describe('Callouts - CRUD', () => {
       const calloutDataCreate = res.data?.createCalloutOnCalloutsSet;
       calloutId = calloutDataCreate?.id ?? '';
 
-      const postsData = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        calloutId
-      );
-      const data =
-        postsData?.data?.lookup?.space?.collaboration?.calloutsSet
-          .callouts?.[0];
+      const postsData = await getCalloutDetails(calloutId);
+      const data = postsData?.data?.lookup?.callout;
 
       // Assert
-      expect(data).toEqual(calloutDataCreate);
+      expect(calloutId).not.toBe('');
+      expect(stable(data)).toEqual(stable(calloutDataCreate));
     });
 
     test('should update callout on space coollaboration', async () => {
@@ -124,16 +123,12 @@ describe('Callouts - CRUD', () => {
           },
         },
       });
-      const calloutReq = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        calloutId
-      );
-      const calloutData =
-        calloutReq.data?.lookup?.space?.collaboration?.calloutsSet
-          .callouts?.[0];
+      const calloutReq = await getCalloutDetails(calloutId);
+      const calloutData = calloutReq.data?.lookup?.callout;
 
       // Assert
-      expect(calloutData).toEqual(resUpdate?.data?.updateCallout);
+      expect(calloutData?.framing.profile.displayName).toBe(calloutDisplayName + 'update');
+      expect(stable(calloutData)).toEqual(stable(resUpdate?.data?.updateCallout));
     });
 
     test('should update callout visibility to Published', async () => {
@@ -145,13 +140,8 @@ describe('Callouts - CRUD', () => {
 
       await updateCalloutVisibility(calloutId, CalloutVisibility.Published);
 
-      const calloutReq = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        calloutId
-      );
-      const calloutData =
-        calloutReq.data?.lookup?.space?.collaboration?.calloutsSet
-          .callouts?.[0];
+      const calloutReq = await getCalloutDetails(calloutId);
+      const calloutData = calloutReq.data?.lookup?.callout;
       // Assert
       expect(calloutData?.settings?.visibility).toEqual(
         CalloutVisibility.Published
@@ -180,13 +170,7 @@ describe('Callouts - CRUD', () => {
 
     // Assert
     expect(calloutData.length).toEqual(calloutDataBefore.length - 1);
-    expect(calloutData).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          visibility: 'DRAFT',
-        }),
-      ])
-    );
+    expect(calloutData.map((c: any) => c.id)).not.toContain(calloutId);
   });
 
   // test.skip('should read only callout from specified group', async () => {
@@ -265,6 +249,7 @@ describe('Callouts - AUTH Space', () => {
         // Act
         const res = await createCalloutOnCalloutsSet(
           baseScenario.space.collaboration.calloutsSetId,
+          undefined,
           userRole
         );
 

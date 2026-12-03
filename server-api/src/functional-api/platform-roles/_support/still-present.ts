@@ -29,7 +29,7 @@ export const stillPresent = async (
   const { data, errors } = await rawRequest<{
     lookup: Record<string, { id: string } | null>;
   }>(
-    TestUserManager.users.globalAdmin.authToken,
+    (TestUserManager.users.globalAdmin as unknown as { authToken: string }).authToken,
     `query($id: UUID!) { lookup { ${field}(ID: $id) { id } } }`,
     { id }
   );
