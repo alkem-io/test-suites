@@ -1,0 +1,17 @@
+{
+  "name": "@alkemio/test-suite-server-api-next",
+  "version": "0.0.1",
+  "description": "Proof of concept: API tests against the rebuilt (Go) Alkemio server.",
+  "private": true,
+  "license": "EUPL-1.2",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.13.1",
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
+    "vitest": "^4.0.18"
+  }
+}
