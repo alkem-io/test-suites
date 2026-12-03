@@ -240,7 +240,7 @@ describe('direct assignment, removal and joining', () => {
     expect(await getOrganizationStanding('spaceMember', orgId)).toMatchObject({ roles: [], status: 'NONE' });
   });
 
-  // On the rebuilt server an admin removes someone by setting their roles to none; `leave` with
+  // Sheet row 65: on the rebuilt server an admin removes someone by setting their roles to none; `leave` with
   // another actor asks for GRANT on that actor itself and refuses an organisation admin.
   test('RS-17 an organisation admin removes an associate', async () => {
     await makeCandidateAssociate();
@@ -259,7 +259,7 @@ describe('direct assignment, removal and joining', () => {
     expect(await getOrganizationStanding('spaceMember', orgId)).toMatchObject({ roles: [], status: 'NONE' });
   });
   test.todo('RS-59 a user with a matching e-mail domain joins a verified organisation directly (no verification operation; settings cannot be changed — sheet row 43)');
-  test.todo('RS-60 Platform Support invites, promotes, demotes and removes associates, each audited (on dev Support is refused removing an associate; audit rows are not readable here)');
+  test.todo('RS-60 Platform Support invites, promotes, demotes and removes associates, each audited (on dev Support is refused removing an associate — sheet row 66; audit rows are not readable here)');
 });
 
 describe('invitations to associate', () => {
@@ -276,7 +276,7 @@ describe('invitations to associate', () => {
     expect((await getOrganizationStanding('spaceMember', orgId)).status).toBe('INVITED');
   });
 
-  // New finding on dev (2026-12-02), not on the walk sheet yet: an invitation that offers admin is
+  // Sheet row 64 (found on dev 2026-12-02): an invitation that offers admin is
   // answered NOT_ALLOWED and nothing is created — the organisation's role policy lists no entry
   // mode for admin (only associate is invitable), although the imported data holds accepted
   // invitations with [associate, admin]. Same answer with roles [admin] and [associate, admin].
