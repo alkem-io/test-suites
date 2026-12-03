@@ -1,7 +1,0 @@
-query GetSubspacePage($subspaceId: UUID!) {
-  lookup {
-    space(ID: $subspaceId) {
-      ...SubspaceL1Data
-    }
-  }
-}

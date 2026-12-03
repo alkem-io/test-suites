@@ -1,0 +1,583 @@
+# Templates, documents, files, actors, notifications, activity, plans and admin reads.
+
+query Templates($scope: UUID!, $kind: TemplateKind) {
+  templates(scope: $scope, kind: $kind) {
+    ...TemplateFields
+  }
+}
+
+query TemplateDefaults($scope: UUID!) {
+  templateDefaults(scope: $scope) {
+    slot
+    stage {
+      id
+    }
+    template {
+      id
+    }
+  }
+}
+
+query Library($filter: LibraryFilter!, $first: Int, $after: String) {
+  library(filter: $filter, first: $first, after: $after) {
+    totalCount
+    edges {
+      node {
+        ...NodeRef
+        ... on Template {
+          kind
+          about {
+            displayName
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment BlueprintResultFields on BlueprintResult {
+  node {
+    ...NodeRef
+    ... on Template {
+      ...TemplateMutationFields
+    }
+  }
+  omissions {
+    path
+    code
+  }
+}
+
+mutation CreateTemplate($scope: UUID!, $kind: TemplateKind!, $init: TemplateInitInput, $about: UpdateAboutInput, $handle: String) {
+  createTemplate(scope: $scope, kind: $kind, init: $init, about: $about, handle: $handle) {
+    ...BlueprintResultFields
+  }
+}
+
+mutation UpdateTemplate($id: UUID!, $about: UpdateAboutInput, $tags: [String!], $settings: JSON, $init: TemplateInitInput) {
+  updateTemplate(id: $id, about: $about, tags: $tags, settings: $settings, init: $init) {
+    ...BlueprintResultFields
+  }
+}
+
+mutation ApplyTemplate($target: UUID!, $template: UUID!, $mode: String!) {
+  applyTemplate(target: $target, template: $template, mode: $mode) {
+    ...BlueprintResultFields
+  }
+}
+
+mutation SetTemplateDefault($scope: UUID!, $slot: String!, $stage: UUID, $template: UUID) {
+  setTemplateDefault(scope: $scope, slot: $slot, stage: $stage, template: $template) {
+    slot
+    template {
+      id
+    }
+  }
+}
+
+mutation AddClassification($space: UUID!, $template: UUID!, $label: String) {
+  addClassification(space: $space, template: $template, label: $label) {
+    ...BlueprintResultFields
+  }
+}
+
+mutation UpdateClassification($id: UUID!, $label: String, $settings: JSON, $selected: [UUID!]) {
+  updateClassification(id: $id, label: $label, settings: $settings, selected: $selected) {
+    id
+  }
+}
+
+mutation RemoveClassification($id: UUID!) {
+  removeClassification(id: $id) {
+    id
+  }
+}
+
+mutation CreateDocument($input: CreateDocumentInput!) {
+  createDocument(input: $input) {
+    node {
+      ...NodeRef
+      ... on Document {
+        ...DocumentFields
+      }
+    }
+    omissions {
+      path
+      code
+    }
+  }
+}
+
+query Document($id: UUID!) {
+  node(id: $id) {
+    ...NodeRef
+    ... on Document {
+      ...DocumentFields
+    }
+  }
+}
+
+mutation OpenDocument($id: UUID!) {
+  openDocument(id: $id) {
+    kind
+    editorUrl
+    token
+    expiresAt
+    editDeniedReason
+  }
+}
+
+mutation UpdateDocument($id: UUID!, $about: UpdateAboutInput, $updatePolicy: UpdatePolicy, $settings: JSON) {
+  updateDocument(id: $id, about: $about, updatePolicy: $updatePolicy, settings: $settings) {
+    ...DocumentFields
+  }
+}
+
+mutation DeleteDocument($id: UUID!) {
+  deleteDocument(id: $id) {
+    deletedId
+  }
+}
+
+mutation ReplaceDocument($id: UUID!, $sourceDocument: UUID!) {
+  replaceDocument(id: $id, sourceDocument: $sourceDocument) {
+    ...DocumentFields
+  }
+}
+
+mutation RequestUpload(
+  $owner: UUID!
+  $mime: String!
+  $size: Long!
+  $action: String!
+  $destination: String
+  $displayName: String
+  $sortOrder: Int
+  $alt: String
+  $aspectRatio: Float
+) {
+  requestUpload(
+    owner: $owner
+    mime: $mime
+    size: $size
+    action: $action
+    destination: $destination
+    displayName: $displayName
+    sortOrder: $sortOrder
+    alt: $alt
+    aspectRatio: $aspectRatio
+  ) {
+    token
+    url
+    expiresAt
+    maxSize
+    allowedMime
+  }
+}
+
+mutation AttachFile(
+  $owner: UUID!
+  $file: UUID!
+  $destination: String!
+  $displayName: String!
+  $sortOrder: Int
+  $alt: String
+  $aspectRatio: Float
+) {
+  attachFile(
+    owner: $owner
+    file: $file
+    destination: $destination
+    displayName: $displayName
+    sortOrder: $sortOrder
+    alt: $alt
+    aspectRatio: $aspectRatio
+  ) {
+    ...NodeRef
+  }
+}
+
+mutation DetachFile($owner: UUID!, $file: UUID!, $destination: String!) {
+  detachFile(owner: $owner, file: $file, destination: $destination) {
+    ...NodeRef
+  }
+}
+
+mutation DeleteFile($id: UUID!) {
+  deleteFile(id: $id) {
+    deletedId
+  }
+}
+
+query Files($resource: UUID!, $includeSubspaces: Boolean, $first: Int, $after: String) {
+  files(resource: $resource, includeSubspaces: $includeSubspaces, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        id
+        url
+        mime
+        size
+        name
+        createdAt
+        uploadedBy {
+          id
+        }
+        folder {
+          id
+        }
+        can {
+          delete
+        }
+      }
+    }
+  }
+}
+
+query Actor($id: UUID!) {
+  node(id: $id) {
+    ...NodeRef
+    ... on User {
+      actorType
+      handle
+      url
+      about {
+        ...AboutFields
+      }
+      firstName
+      lastName
+      email
+      settings
+      notificationPrefs
+      skills
+      keywords
+      credentialTypes
+      links {
+        id
+        role
+        uri
+        title
+      }
+      organizations {
+        roles
+        organization {
+          id
+        }
+      }
+      memberships {
+        roles
+        space {
+          id
+        }
+      }
+      account {
+        id
+      }
+      can {
+        privileges
+        read
+        update
+        delete
+        message
+        invite
+      }
+    }
+    ... on Organization {
+      actorType
+      handle
+      url
+      about {
+        ...AboutFields
+      }
+      legalName
+      domain
+      website
+      contactEmail
+      verification
+      tags
+      settings
+      associateCount
+      account {
+        id
+      }
+      can {
+        privileges
+        read
+        update
+        delete
+        message
+        invite
+        join
+        apply
+      }
+    }
+    ... on Agent {
+      actorType
+      handle
+      url
+      kind
+      about {
+        ...AboutFields
+      }
+      settings
+      account {
+        id
+      }
+      can {
+        privileges
+        read
+        update
+        delete
+      }
+    }
+  }
+}
+
+query Actors($filter: ActorFilter, $first: Int, $after: String) {
+  actors(filter: $filter, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        ...ActorRef
+      }
+    }
+  }
+}
+
+mutation UpdateActor($id: UUID!, $about: UpdateAboutInput, $handle: String, $tags: [String!], $fields: JSON) {
+  updateActor(id: $id, about: $about, handle: $handle, tags: $tags, fields: $fields) {
+    ...ActorRef
+  }
+}
+
+mutation SetSettings($id: UUID!, $namespace: String!, $name: String!, $value: JSON!) {
+  setSettings(id: $id, namespace: $namespace, name: $name, value: $value) {
+    id
+    settings
+  }
+}
+
+mutation SetLabels($input: SetLabelsInput!) {
+  setLabels(input: $input) {
+    ...NodeRef
+  }
+}
+
+mutation UpsertLink(
+  $owner: UUID!
+  $id: UUID
+  $role: String!
+  $uri: String!
+  $title: String
+  $description: String
+  $file: UUID
+  $sortOrder: Int
+) {
+  upsertLink(
+    owner: $owner
+    id: $id
+    role: $role
+    uri: $uri
+    title: $title
+    description: $description
+    file: $file
+    sortOrder: $sortOrder
+  ) {
+    ...NodeRef
+  }
+}
+
+mutation DeleteLink($id: UUID!) {
+  deleteLink(id: $id) {
+    ...NodeRef
+  }
+}
+
+mutation SendContactMessage($actor: UUID!, $message: String!, $onBehalfOf: UUID) {
+  sendContactMessage(actor: $actor, message: $message, onBehalfOf: $onBehalfOf)
+}
+
+query Notifications($categories: [NotificationCategory!], $first: Int, $after: String) {
+  notifications(categories: $categories, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        id
+        type
+        category
+        payload
+        state
+        createdAt
+        readAt
+      }
+    }
+  }
+}
+
+mutation MarkNotifications($ids: [UUID!], $categories: [NotificationCategory!], $state: NotificationState!) {
+  markNotifications(ids: $ids, categories: $categories, state: $state) {
+    id
+  }
+}
+
+fragment ActivityFields on Activity {
+  id
+  type
+  payload
+  createdAt
+  actor {
+    id
+  }
+  subject {
+    ...NodeRef
+  }
+  space {
+    id
+  }
+}
+
+query Activity($space: UUID, $mine: Boolean, $roles: [String!], $types: [String!], $excludeTypes: [String!], $first: Int, $after: String) {
+  activity(space: $space, mine: $mine, roles: $roles, types: $types, excludeTypes: $excludeTypes, first: $first, after: $after) {
+    totalCount
+    edges {
+      node {
+        ...ActivityFields
+      }
+    }
+  }
+}
+
+query SpaceActivity($space: UUID!, $types: [String!], $first: Int, $after: String) {
+  spaceActivity(space: $space, types: $types, first: $first, after: $after) {
+    totalCount
+    edges {
+      node {
+        ...ActivityFields
+      }
+    }
+  }
+}
+
+mutation SubscribePush($transport: String!, $endpoint: String!, $keys: JSON, $userAgent: String) {
+  subscribePush(transport: $transport, endpoint: $endpoint, keys: $keys, userAgent: $userAgent) {
+    id
+    transport
+    status
+    userAgent
+  }
+}
+
+mutation UnsubscribePush($id: UUID!) {
+  unsubscribePush(id: $id)
+}
+
+mutation EnablePush($id: UUID!) {
+  enablePush(id: $id)
+}
+
+query Plans($scope: PlanScope) {
+  plans(scope: $scope) {
+    id
+    name
+    scope
+    tier
+    sortOrder
+    enabled
+    entitlements {
+      name
+      limit
+    }
+  }
+}
+
+mutation AssignPlan($input: PlanAssignInput!) {
+  assignPlan(input: $input) {
+    id
+    plan {
+      id
+      name
+    }
+  }
+}
+
+mutation RevokePlan($id: UUID!) {
+  revokePlan(id: $id)
+}
+
+query AuditEntries($subject: UUID, $initiator: UUID, $category: String, $from: DateTime, $to: DateTime, $first: Int, $after: String) {
+  auditEntries(subject: $subject, initiator: $initiator, category: $category, from: $from, to: $to, first: $first, after: $after) {
+    totalCount
+    edges {
+      node {
+        id
+        category
+        action
+        initiatorRole
+        subjectId
+        outcome
+        payload
+        correlationId
+        createdAt
+        initiator {
+          id
+        }
+      }
+    }
+  }
+}
+
+query Identities($verification: IdentityVerificationFilter, $first: Int, $after: String) {
+  identities(verification: $verification, first: $first, after: $after) {
+    totalCount
+    edges {
+      node {
+        id
+        email
+        firstName
+        lastName
+        createdAt
+        verificationStatus
+        isVerified
+      }
+    }
+  }
+}
+
+query Forum($id: UUID!) {
+  node(id: $id) {
+    ...NodeRef
+    ... on Forum {
+      can {
+        privileges
+      }
+      categories {
+        id
+        handle
+        archived
+        can {
+          privileges
+        }
+      }
+    }
+    ... on ForumCategory {
+      handle
+      archived
+      posts {
+        id
+        handle
+        about {
+          displayName
+        }
+      }
+    }
+  }
+}

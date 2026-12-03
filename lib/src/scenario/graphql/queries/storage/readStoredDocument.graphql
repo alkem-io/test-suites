@@ -1,7 +1,0 @@
-query ReadStoredDocument($documentId: UUID!) {
-  lookup {
-    document(ID: $documentId) {
-      ...StoredDocument
-    }
-  }
-}

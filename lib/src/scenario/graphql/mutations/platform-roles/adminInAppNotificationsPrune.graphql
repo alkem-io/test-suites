@@ -1,5 +1,0 @@
-mutation adminInAppNotificationsPrune {
-  adminInAppNotificationsPrune {
-    removedCountExceedingUserLimit
-  }
-}

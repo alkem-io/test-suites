@@ -1,0 +1,293 @@
+fragment AboutFields on About {
+  displayName
+  tagline
+  description
+}
+
+fragment PageInfoFields on PageInfo {
+  hasNextPage
+  endCursor
+}
+
+fragment ActorRef on Actor {
+  id
+  actorType
+  url
+  about {
+    displayName
+  }
+}
+
+fragment SpaceCanFields on SpaceCan {
+  privileges
+  read
+  update
+  delete
+  archive
+  createPost
+  createEvent
+  manageStages
+  createSubspace
+  createDocument
+  invite
+  manageMembers
+  manageTemplates
+  upload
+  readActivity
+  join
+  apply
+  saveAsTemplate
+}
+
+fragment StageFields on Stage {
+  id
+  name
+  description
+  sortOrder
+  settings
+}
+
+fragment SpaceFields on Space {
+  id
+  entityType
+  handle
+  url
+  kind
+  status
+  createdAt
+  about {
+    ...AboutFields
+  }
+  tags
+  parent {
+    id
+  }
+  depth
+  audience
+  isContentPublic
+  pinned
+  sortOrder
+  settings
+  memberCount
+  membership {
+    roles
+    status
+  }
+  can {
+    ...SpaceCanFields
+  }
+}
+
+fragment PostCanFields on PostCan {
+  privileges
+  read
+  update
+  delete
+  respond
+  readAllResponses
+  moderateResponses
+  comment
+  react
+  vote
+  move
+  moveTask
+  publish
+  share
+  manageColumns
+}
+
+fragment PostFields on Post {
+  id
+  entityType
+  handle
+  url
+  about {
+    ...AboutFields
+  }
+  tags
+  stage {
+    id
+    name
+  }
+  sortOrder
+  status
+  availableEvents
+  publishedAt
+  createdAt
+  updatedAt
+  contentKind
+  responseKind
+  responsePolicy
+  responseDefaults
+  responseCount
+  commentsEnabled
+  author {
+    id
+  }
+  parentPost {
+    id
+  }
+  space {
+    id
+  }
+  reactions {
+    total
+    emojis
+    myReactionEmoji
+    allowed
+  }
+  room {
+    id
+    kind
+    messageCount
+  }
+  can {
+    ...PostCanFields
+  }
+}
+
+fragment MembershipRequestFields on MembershipRequest {
+  id
+  direction
+  state
+  roles
+  email
+  message
+  answers
+  language
+  createdAt
+  updatedAt
+  availableEvents
+  expiresAt
+  offerToken
+  resource {
+    id
+    entityType
+  }
+  actor {
+    id
+    actorType
+  }
+  createdBy {
+    id
+  }
+  withheldRoles {
+    role
+    reason
+  }
+}
+
+fragment TemplateFields on Template {
+  id
+  entityType
+  handle
+  url
+  kind
+  about {
+    ...AboutFields
+  }
+  tags
+  scope {
+    id
+    entityType
+  }
+  settings
+  ready
+  body {
+    id
+    entityType
+  }
+  can {
+    privileges
+    read
+    update
+    delete
+    use
+  }
+}
+
+fragment DocumentFields on Document {
+  id
+  entityType
+  url
+  updatedAt
+  docType
+  engine
+  role
+  about {
+    ...AboutFields
+  }
+  contentVersion
+  textSnapshot
+  updatePolicy
+  draftExpiresAt
+  contentFile {
+    id
+    url
+    mime
+    size
+  }
+  can {
+    privileges
+    read
+    edit
+    rename
+    delete
+    share
+    sign
+  }
+}
+
+fragment NodeRef on Node {
+  id
+  entityType
+}
+
+# What a post mutation's result can answer: Phoenix serves Post.can.privileges and Post.space as UNAVAILABLE in a
+# createPost/updatePost result (they read fine through post(id)). Read the full post with readPost when needed.
+fragment PostMutationFields on Post {
+  id
+  entityType
+  handle
+  url
+  about {
+    ...AboutFields
+  }
+  tags
+  stage {
+    id
+    name
+  }
+  sortOrder
+  status
+  availableEvents
+  publishedAt
+  createdAt
+  updatedAt
+  contentKind
+  responseKind
+  responsePolicy
+  responseCount
+  commentsEnabled
+  author {
+    id
+  }
+  parentPost {
+    id
+  }
+}
+
+# A template mutation's result: Phoenix serves Template.scope as UNAVAILABLE there (it reads fine through templates()).
+fragment TemplateMutationFields on Template {
+  id
+  entityType
+  handle
+  url
+  kind
+  about {
+    ...AboutFields
+  }
+  tags
+  settings
+  ready
+}

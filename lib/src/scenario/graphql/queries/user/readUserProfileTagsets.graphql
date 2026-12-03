@@ -1,1 +1,0 @@
-query ReadUserProfileTagsets($userId: UUID!) { user(ID: $userId) { id profile { tagsets { id name } } } }

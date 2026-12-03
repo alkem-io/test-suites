@@ -1,8 +1,0 @@
-mutation UpdateSpaceTemplate(
-  $templateId: UUID!
-  $profile: UpdateProfileInput!
-) {
-  updateTemplate(updateData: { ID: $templateId, profile: $profile }) {
-    ...SpaceTemplateData
-  }
-}

@@ -1,0 +1,298 @@
+mutation CreatePost($input: CreatePostInput!) {
+  createPost(input: $input) {
+    node {
+      id
+      entityType
+      ... on Post {
+        ...PostMutationFields
+      }
+    }
+    omissions {
+      path
+      code
+    }
+  }
+}
+
+query Post($id: UUID!) {
+  post(id: $id) {
+    ...PostFields
+    links {
+      id
+      role
+      uri
+      title
+      description
+      sortOrder
+    }
+    content {
+      ... on DocumentContent {
+        document {
+          ...DocumentFields
+        }
+      }
+      ... on LinkContent {
+        link {
+          id
+          uri
+          title
+        }
+      }
+      ... on PollContent {
+        question
+        status
+        deadline
+        settings
+        totalVotes
+        myVotes
+        options {
+          id
+          value
+          sortOrder
+          votes
+          percentage
+          mine
+        }
+      }
+      ... on EventContent {
+        startsAt
+        endsAt
+        startsOn
+        endsOn
+        allDay
+        timezone
+        location
+        type
+        rollUp
+      }
+      ... on FormContent {
+        questions
+        responseCount
+        myResponseCount
+      }
+      ... on FormResponseContent {
+        answers
+      }
+      ... on ContributorsContent {
+        settings
+        contributors {
+          id
+          actorType
+        }
+        counts {
+          type
+          count
+        }
+      }
+      ... on SpacesContent {
+        settings
+        hasHiddenSpaces
+        spaces {
+          id
+        }
+      }
+      ... on GalleryContent {
+        images {
+          file {
+            id
+            url
+          }
+          alt
+        }
+      }
+      ... on TaskBoardContent {
+        columns {
+          id
+          name
+        }
+        tasks {
+          id
+        }
+      }
+    }
+  }
+}
+
+query PostResponses($id: UUID!, $first: Int, $after: String, $stage: UUID, $mine: Boolean, $order: PostOrder) {
+  post(id: $id) {
+    id
+    responseCount
+    responses(first: $first, after: $after, stage: $stage, mine: $mine, order: $order) {
+      totalCount
+      pageInfo {
+        ...PageInfoFields
+      }
+      edges {
+        node {
+          ...PostFields
+        }
+      }
+    }
+  }
+}
+
+query SpacePosts(
+  $space: UUID!
+  $stage: UUID
+  $kinds: [String!]
+  $responseKinds: [String!]
+  $tags: [String!]
+  $order: PostOrder
+  $first: Int
+  $after: String
+) {
+  spacePosts(
+    space: $space
+    stage: $stage
+    kinds: $kinds
+    responseKinds: $responseKinds
+    tags: $tags
+    order: $order
+    first: $first
+    after: $after
+  ) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        ...PostFields
+      }
+    }
+  }
+}
+
+query SpaceEvents($space: UUID!, $from: DateTime, $to: DateTime, $includeSubspaces: Boolean, $first: Int) {
+  spaceEvents(space: $space, from: $from, to: $to, includeSubspaces: $includeSubspaces, first: $first) {
+    totalCount
+    edges {
+      node {
+        ...PostFields
+      }
+    }
+  }
+}
+
+mutation UpdatePost(
+  $id: UUID!
+  $about: UpdateAboutInput
+  $tags: [String!]
+  $settings: JSON
+  $content: JSON
+  $responsePolicy: JSON
+  $responseDefaults: JSON
+  $commentsEnabled: Boolean
+) {
+  updatePost(
+    id: $id
+    about: $about
+    tags: $tags
+    settings: $settings
+    content: $content
+    responsePolicy: $responsePolicy
+    responseDefaults: $responseDefaults
+    commentsEnabled: $commentsEnabled
+  ) {
+    node {
+      id
+      entityType
+      ... on Post {
+        ...PostMutationFields
+      }
+    }
+    omissions {
+      path
+      code
+    }
+  }
+}
+
+mutation DeletePost($id: UUID!) {
+  deletePost(id: $id) {
+    deletedId
+    parent {
+      ...NodeRef
+    }
+  }
+}
+
+mutation MovePost($id: UUID!, $parent: UUID, $stage: UUID) {
+  movePost(id: $id, parent: $parent, stage: $stage) {
+    post {
+      id
+      stage {
+        id
+      }
+      parentPost {
+        id
+      }
+      space {
+        id
+      }
+    }
+    from {
+      id
+    }
+    to {
+      id
+    }
+    fromParent {
+      id
+    }
+  }
+}
+
+mutation ReorderPosts($input: ReorderInput!) {
+  reorderPosts(input: $input) {
+    ...NodeRef
+  }
+}
+
+mutation SetPostStatus($id: UUID!, $event: String!, $notify: Boolean) {
+  setPostStatus(id: $id, event: $event, notify: $notify) {
+    ...PostMutationFields
+  }
+}
+
+mutation SetEvent($post: UUID!, $input: EventInput!) {
+  setEvent(post: $post, input: $input) {
+    ...PostMutationFields
+  }
+}
+
+mutation React($post: UUID!, $emoji: String) {
+  react(post: $post, emoji: $emoji) {
+    id
+    reactions {
+      total
+      emojis
+      myReactionEmoji
+      allowed
+    }
+  }
+}
+
+mutation Vote($post: UUID!, $options: [UUID!]!) {
+  vote(post: $post, options: $options) {
+    id
+  }
+}
+
+mutation AddPollOption($post: UUID!, $value: String!) {
+  addPollOption(post: $post, value: $value) {
+    id
+  }
+}
+
+mutation UpdatePollOptions($post: UUID!, $options: [PollOptionInput!]!) {
+  updatePollOptions(post: $post, options: $options) {
+    id
+  }
+}
+
+mutation SetPollStatus($post: UUID!, $event: String!) {
+  setPollStatus(post: $post, event: $event) {
+    id
+  }
+}

@@ -1,5 +1,0 @@
-mutation assignRoleToUser($roleData: AssignRoleOnRoleSetInput!) {
-  assignRoleToUser(roleData: $roleData) {
-    ...UserData
-  }
-}
