@@ -1,5 +1,0 @@
-mutation AssignRoleToOrganization($roleData: AssignRoleOnRoleSetInput!) {
-  assignRoleToOrganization(roleData: $roleData) {
-    ...OrganizationData
-  }
-}

@@ -1,5 +1,0 @@
-mutation PlatformRolesMoveSpaceL1ToSpaceL0($moveData: MoveSpaceL1ToSpaceL0Input!) {
-  moveSpaceL1ToSpaceL0(moveData: $moveData) {
-    id
-  }
-}

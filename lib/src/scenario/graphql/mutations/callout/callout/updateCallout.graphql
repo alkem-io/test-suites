@@ -1,5 +1,0 @@
-mutation UpdateCallout($calloutData: UpdateCalloutEntityInput!) {
-  updateCallout(calloutData: $calloutData) {
-    ...CalloutDetails
-  }
-}

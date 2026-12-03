@@ -1,9 +1,0 @@
-fragment ContributorData on Actor {
-  id
-  profile {
-    ...ProfileData
-  }
-  authorization {
-    ...AuthorizationData
-  }
-}

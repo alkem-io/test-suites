@@ -1,0 +1,152 @@
+query Viewer {
+  viewer {
+    id
+    language
+    platformRoles
+    platformPrivileges
+    session {
+      authenticated
+      issuedAt
+      fresh
+      authMethods
+    }
+    actor {
+      ...ActorRef
+      ... on User {
+        handle
+        firstName
+        lastName
+        email
+      }
+    }
+    account {
+      id
+      canAcceptTransfer
+      externalSubscriptionLinked
+      planAssignments {
+        id
+        plan {
+          id
+          name
+          scope
+        }
+      }
+      entitlements {
+        name
+        limit
+        usage
+      }
+      canCreate {
+        kind
+        allowed
+        reason
+      }
+    }
+    homeSpace {
+      id
+    }
+  }
+}
+
+query ViewerPendingMemberships {
+  viewer {
+    id
+    pendingInvitations {
+      ...MembershipRequestFields
+      space {
+        id
+      }
+    }
+    pendingApplications {
+      ...MembershipRequestFields
+      space {
+        id
+      }
+    }
+  }
+}
+
+query ViewerUnread {
+  viewer {
+    id
+    unread {
+      notifications
+      byCategory {
+        category
+        count
+      }
+    }
+  }
+}
+
+query ViewerRecentSpaces($first: Int) {
+  viewer {
+    id
+    recentSpaces(first: $first) {
+      lastParticipatedAt
+      space {
+        id
+        handle
+      }
+    }
+  }
+}
+
+query PlatformConfig {
+  config {
+    platformId
+    languages
+    defaultLanguage
+    authProviders
+    features
+    authentication {
+      kratosPublicUrl
+    }
+    matrix {
+      homeserverUrl
+      serverName
+      sessionBaseUrl
+    }
+    pointers {
+      forumSpace
+      releasesCategory
+      guidanceVirtualContributor
+    }
+    versions {
+      server
+    }
+    storage {
+      maxFileSize
+      allowedMime
+    }
+    choiceSets {
+      id
+      namespace
+      name
+      mode
+      values {
+        id
+        value
+        sortOrder
+      }
+    }
+    postKinds {
+      kind
+      role
+      templatable
+      computed
+    }
+    notificationKinds {
+      type
+      category
+      channels
+      defaults
+      locked
+    }
+    entitlementCatalog {
+      name
+      usagePriority
+      effectiveEntitlement
+    }
+  }
+}

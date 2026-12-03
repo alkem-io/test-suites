@@ -1,0 +1,283 @@
+mutation CreateSpace($input: CreateSpaceInput!) {
+  createSpace(input: $input) {
+    node {
+      id
+      entityType
+      ... on Space {
+        ...SpaceFields
+      }
+    }
+    omissions {
+      path
+      code
+    }
+  }
+}
+
+query Space($id: UUID!) {
+  node(id: $id) {
+    id
+    entityType
+    ... on Space {
+      ...SpaceFields
+      guidelines
+      applicationForm
+      videoCallUrl
+      host {
+        ...ActorRef
+      }
+      leads {
+        ...ActorRef
+      }
+      subspaces {
+        id
+        handle
+        url
+        depth
+        pinned
+        sortOrder
+        about {
+          displayName
+        }
+      }
+      stages {
+        ...StageFields
+      }
+      currentStage {
+        id
+      }
+      stagePolicy {
+        min
+        max
+        protectedFirst
+      }
+      storage {
+        usedBytes
+        quotaBytes
+        maxFileSize
+        allowedMimeTypes
+        can {
+          upload
+        }
+      }
+      classifications {
+        id
+        label
+        settings
+        values {
+          id
+          value
+        }
+        selected {
+          id
+          value
+        }
+      }
+      entitlements {
+        name
+        limit
+        usage
+      }
+      planAssignments {
+        id
+        plan {
+          id
+          name
+        }
+      }
+    }
+  }
+}
+
+query Spaces($filter: SpaceFilter, $first: Int, $after: String) {
+  spaces(filter: $filter, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        ...SpaceFields
+      }
+    }
+  }
+}
+
+mutation UpdateSpace(
+  $id: UUID!
+  $about: UpdateAboutInput
+  $handle: String
+  $tags: [String!]
+  $guidelines: JSON
+  $settings: JSON
+  $applicationForm: JSON
+  $listed: Boolean
+  $searchVisibility: SearchVisibility
+) {
+  updateSpace(
+    id: $id
+    about: $about
+    handle: $handle
+    tags: $tags
+    guidelines: $guidelines
+    settings: $settings
+    applicationForm: $applicationForm
+    listed: $listed
+    searchVisibility: $searchVisibility
+  ) {
+    ...SpaceFields
+    guidelines
+    applicationForm
+  }
+}
+
+mutation SetSpaceAudience($id: UUID!, $audience: Audience!) {
+  setSpaceAudience(id: $id, audience: $audience) {
+    ...SpaceFields
+  }
+}
+
+mutation ReorderSubspaces($input: ReorderInput!) {
+  reorderSubspaces(input: $input) {
+    id
+    subspaces {
+      id
+      sortOrder
+    }
+  }
+}
+
+mutation PinSubspace($id: UUID!, $pinned: Boolean!) {
+  pinSubspace(id: $id, pinned: $pinned) {
+    id
+    pinned
+  }
+}
+
+mutation SetReferences($owner: UUID!, $role: String!, $targets: [UUID!]!) {
+  setReferences(owner: $owner, role: $role, targets: $targets) {
+    ...NodeRef
+  }
+}
+
+query SpaceTags($space: UUID!, $stage: UUID) {
+  spaceTags(space: $space, stage: $stage) {
+    tag
+    count
+  }
+}
+
+query Resolve($url: String!) {
+  resolve(url: $url) {
+    state
+    matchedPrefix
+    remainder
+    node {
+      ...NodeRef
+    }
+    ancestors {
+      ...NodeRef
+    }
+    closestReadable {
+      ...NodeRef
+    }
+    space {
+      id
+      handle
+    }
+  }
+}
+
+query Node($id: UUID!) {
+  node(id: $id) {
+    ...NodeRef
+  }
+}
+
+query ReadMeta($ids: [UUID!]!) {
+  readMeta(ids: $ids) {
+    id
+    meta {
+      ...AboutFields
+    }
+  }
+}
+
+query Subtree(
+  $root: UUID!
+  $maxDepth: Int!
+  $includeRoot: Boolean
+  $types: [String!]
+  $kinds: [String!]
+  $first: Int
+  $after: String
+) {
+  subtree(
+    root: $root
+    maxDepth: $maxDepth
+    includeRoot: $includeRoot
+    types: $types
+    kinds: $kinds
+    first: $first
+    after: $after
+  ) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        ...NodeRef
+      }
+    }
+  }
+}
+
+mutation UpsertStage($owner: UUID!, $input: StageInput!) {
+  upsertStage(owner: $owner, input: $input) {
+    ...NodeRef
+  }
+}
+
+mutation DeleteStage($id: UUID!) {
+  deleteStage(id: $id) {
+    ...NodeRef
+  }
+}
+
+mutation ReorderStages($input: ReorderInput!) {
+  reorderStages(input: $input) {
+    ...NodeRef
+  }
+}
+
+mutation SetCurrentStage($space: UUID!, $stage: UUID!) {
+  setCurrentStage(space: $space, stage: $stage) {
+    id
+    currentStage {
+      id
+    }
+  }
+}
+
+query DeletePreflight($id: UUID!) {
+  deletePreflight(id: $id) {
+    allowed
+    sessionFresh
+    externalSubscriptionLinked
+    truncated
+    blockers {
+      kind
+      resourceKind
+      count
+    }
+  }
+}
+
+mutation InspectAccess($actor: UUID!, $target: UUID!) {
+  inspectAccess(actor: $actor, target: $target) {
+    actor
+    target
+    privileges
+  }
+}

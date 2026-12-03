@@ -1,5 +1,0 @@
-mutation updateBaselineLicensePlanOnAccount($updateData: UpdateBaselineLicensePlanOnAccount!) {
-  updateBaselineLicensePlanOnAccount(updateData: $updateData) {
-    id
-  }
-}

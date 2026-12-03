@@ -1,1 +1,0 @@
-query ReadSpaceLevelAndVisibility($spaceId: UUID!) { lookup { space(ID: $spaceId) { id level visibility } } }

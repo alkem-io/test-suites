@@ -1,5 +1,0 @@
-mutation PlatformRolesConvertVirtualContributorToUseKnowledgeBase($conversionData: ConversionVcSpaceToVcKnowledgeBaseInput!) {
-  convertVirtualContributorToUseKnowledgeBase(conversionData: $conversionData) {
-    id
-  }
-}
