@@ -4,7 +4,10 @@ Status of the Playwright suite against **Phoenix** (the Go server rewrite) on th
 (`phoenix/deploy/local`, gateway `:3400`) with the phoenix branch of client-web. How to port a spec:
 [`phoenix-porting.md`](./phoenix-porting.md). The lib: [`../../lib/README.md`](../../lib/README.md).
 
-**Last full nightly run (2026-12-03): 342 passed · 0 failed · 572 skipped · 10 min** (2 workers, chromium).
+**Last full nightly run (2026-12-04, client `phoenix` 7a3ff3eca, Phoenix f391652, fresh database): 342 passed · 2 failed ·
+571 skipped · 18 min** (2 workers, chromium). The two failures are client-side and left red: Support navigation's Home
+link is covered by the language-offer banner on a fresh database (the banner must never block, FR-020), and Authz admin
+guard 5.2 lands on the client's "offline" error page (cause not confirmed).
 Every skip carries its reason in the code: `PHOENIX GAP` (the server does not serve it), `CLIENT GAP` (the phoenix
 client still sends legacy GraphQL or does not render it), `PHOENIX DEFECT` (reproduced server fault),
 `COULD NOT MAKE WORK` (unattributed). `grep -rn "PHOENIX GAP\|CLIENT GAP\|PHOENIX DEFECT\|COULD NOT MAKE WORK" src`

@@ -51,7 +51,9 @@ describe('Notifications - forum discussions', () => {
 
   test('Recategorising a post sends no notification (US2-AS6)', async () => {
     const { id } = await discussion(TestUser.QA_USER);
-    const since = Date.now() - 1_000;
+    // Phoenix mails "created a new post" since f391652: let that mail land before the window opens.
+    await settle();
+    const since = Date.now();
     const t0 = new Date(since).toISOString();
 
     unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'recategorise');

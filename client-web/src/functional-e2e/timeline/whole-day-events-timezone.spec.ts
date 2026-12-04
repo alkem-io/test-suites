@@ -217,9 +217,11 @@ test('UI-C1: a 23->25 July whole-day event highlights exactly 3 calendar cells',
       'a 23->25 July whole-day event must cover exactly 23, 24, 25'
     ).toHaveCount(3);
 
+    // DayPicker v9 (client 22a76cc7f) names a day cell by its full date
+    // ("Friday, July 23rd, 2027"), so the day number may carry an ordinal suffix.
     for (const day of ['23', '24', '25']) {
       await expect(
-        july.getByRole('gridcell', { name: new RegExp(`\\b${day}\\b`) }).first(),
+        july.getByRole('gridcell', { name: new RegExp(`\\b${day}(st|nd|rd|th)?\\b`) }).first(),
         `July ${day} present`
       ).toBeVisible();
     }

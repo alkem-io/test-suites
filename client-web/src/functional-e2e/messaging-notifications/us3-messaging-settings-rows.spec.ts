@@ -64,9 +64,6 @@ const directEmail = digestWindow('email', 'direct');
  * See `messaging.helpers.ts` for that rationale and the shared fixtures.
  */
 
-const PUSH_COLUMN_GAP =
-  "CLIENT GAP: the phoenix client hides the notification settings' Push column (its vapidPublicKey query is legacy GraphQL)";
-
 const adminEmail = process.env.AUTH_TEST_HARNESS_EMAIL || 'admin@alkem.io';
 
 const IN_APP_LOCKED_CAPTION =
@@ -101,8 +98,8 @@ async function getMessagingRowSwitches(
     let node: Element | null = textNode ?? null;
     for (let i = 0; i < 8 && node; i++) {
       const switches = node.querySelectorAll('[role="switch"]');
-      // In-App + Email, and Push when the column is shown (see PUSH_COLUMN_GAP).
-      if (switches.length === 3 || switches.length === 2) {
+      // In-App, Email and Push.
+      if (switches.length === 3) {
         return Array.from(switches).map(s => ({
           ariaLabel: s.getAttribute('aria-label'),
           ariaChecked: s.getAttribute('aria-checked'),
@@ -274,21 +271,16 @@ test.describe(
         // Email: default OFF.
         expect(email.ariaChecked).toBe('false');
         expect(email.disabled).toBe(false);
-        // Push: default ON. CLIENT GAP (PUSH_COLUMN_GAP): the phoenix client
-        // hides the Push column because its `vapidPublicKey` query is legacy
-        // GraphQL Phoenix does not serve (UserNotificationsTabView
-        // showPushColumn = pushAvailable || appMode). The stored default is
-        // checked through the API instead (`notificationPrefs`
-        // user_conversation_message_direct/group = { email: false, push: true }).
-        expect(
-          switches!.length,
-          `${PUSH_COLUMN_GAP} — the column is back: restore the push assertions`
-        ).toBe(2);
-        expect(push).toBeUndefined();
+        // Push: default ON (the phoenix client shows the Push column since
+        // client 7a3ff3eca).
+        expect(switches!.length).toBe(3);
+        expect(push.ariaLabel).toContain('Toggle Push notification for:');
+        expect(push.ariaChecked).toBe('true');
+        expect(push.disabled).toBe(false);
       }
 
-      // The stored defaults behind both rows, push included (the column the
-      // client hides): in-app is not a channel of these purposes at all.
+      // The stored defaults behind both rows: in-app is not a channel of these
+      // purposes at all.
       const self = await sessionActor(page);
       const selfId = (await readViewer(self)).data!.viewer.id;
       const stored = await readUserSettings(selfId, self);

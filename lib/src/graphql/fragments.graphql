@@ -214,7 +214,6 @@ fragment DocumentFields on Document {
     ...AboutFields
   }
   contentVersion
-  textSnapshot
   updatePolicy
   draftExpiresAt
   contentFile {

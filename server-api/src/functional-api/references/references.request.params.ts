@@ -21,9 +21,9 @@ const DELETE_LINK = 'mutation DeleteLink($id: UUID!) { deleteLink(id: $id) { id 
 const OWNER_LINKS = `query OwnerLinks($id: UUID!) {
   node(id: $id) {
     id
-    ... on Space { links { id role uri title description sortOrder file { id url mime size } } }
-    ... on Post { links { id role uri title description sortOrder file { id url mime size } } }
-    ... on User { links { id role uri title description sortOrder file { id url mime size } } }
+    ... on Space { spaceLinks: links { id role uri title description sortOrder file { id url mime size } } }
+    ... on Post { postLinks: links { id role uri title description sortOrder file { id url mime size } } }
+    ... on User { userLinks: links { id role uri title description sortOrder file { id url mime size } } }
   }
 }`;
 
@@ -47,7 +47,10 @@ export const deleteLink = (id: string, actor: GraphqlActor = TestUser.GLOBAL_ADM
 /** The links of `owner` as `actor` reads them (empty when unreadable). */
 export const readOwnerLinks = async (owner: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN): Promise<OwnerLink[]> => {
   const res = await execute<any, any>(OWNER_LINKS, { id: owner }, actor);
-  return ((res as any).data?.node?.links ?? []) as OwnerLink[];
+  // One alias per type: Post.links is non-null and Space.links nullable, so a shared `links` key does not validate.
+  if ('error' in res && res.error) throw new Error(`read links of ${owner}: ${JSON.stringify(res.error)}`);
+  const node = (res as any).data?.node;
+  return (node?.spaceLinks ?? node?.postLinks ?? node?.userLinks ?? []) as OwnerLink[];
 };
 
 /** Legacy createReferenceOnProfile: a `reference` link on `profileID` (the owner id on Phoenix). */

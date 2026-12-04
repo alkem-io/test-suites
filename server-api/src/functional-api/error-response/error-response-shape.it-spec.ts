@@ -28,8 +28,8 @@ import {
 
 const uniqueId = UniqueIDGenerator.getID();
 const caller = TestUser.NON_SPACE_MEMBER;
-/** The extensions a Phoenix error may carry. */
-const PUBLIC_KEYS = ['code'];
+/** The extensions a Phoenix error may carry: its code and the reference number of its log line. */
+const PUBLIC_KEYS = ['code', 'errorId'];
 
 const DELETE_POST = `
   mutation DeletePost($id: UUID!) {
@@ -123,9 +123,8 @@ describe('Error response shape', () => {
     expect(holdsNone(response.body, ['SECRET42'])).toBe(true);
   });
 
-  // PHOENIX GAP: no reference number — Phoenix's error body carries only `extensions.code`; the request id that ties
-  // an answer to its log line is not returned (errors.go ErrorPresenter builds `Extensions: {code}`).
-  test.skip('a refused mutation carries only the public extensions and a reference number', async () => {
+  // Phoenix returns `extensions.errorId` since phoenix f391652 (2026-12-04): the reference number of the log line.
+  test('a refused mutation carries only the public extensions and a reference number', async () => {
     const errors = graphqlErrors(await refusedDelete());
     expect(isUuid(errors[0].extensions?.errorId), 'a refusal carries a reference number').toBe(true);
   });

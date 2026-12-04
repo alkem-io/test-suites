@@ -5,6 +5,7 @@ import nodePath from 'node:path';
 import {
   createDocument,
   createPost,
+  DocDraftPurpose,
   DocType,
   downloadFile,
   execute,
@@ -53,7 +54,7 @@ export const grantOfficeDocuments = async (spaceId: string): Promise<void> => {
  * phoenix cmd/core/post_controls_test.go exercises: `{ type: 'document', role: 'CONTENT', adopt: <draft> }`).
  */
 const officeDocumentNode = async (space: string, displayName: string, actor: GraphqlActor) => {
-  const draft = await createDocument({ parent: space, displayName, docType: DocType.OfficeText, draft: true }, actor);
+  const draft = await createDocument({ parent: space, displayName, docType: DocType.OfficeText, draft: true, draftPurpose: DocDraftPurpose.CalloutDraft }, actor);
   const id = (draft as any).data?.createDocument?.node?.id;
   if (!id) throw new Error(`office draft ${displayName}: ${JSON.stringify((draft as any).error)}`);
   return { key: 'body', parent: 'post', type: 'document', role: 'CONTENT', adopt: id };
@@ -234,7 +235,7 @@ export const importCollaboraDocument = async (
   } catch (e) {
     return { errors: [{ message: (e as Error).message }] };
   }
-  const draft = await createDocument({ parent: space, docType: DocType.OfficeText, file: fileId, displayName, draft: true }, actor);
+  const draft = await createDocument({ parent: space, docType: DocType.OfficeText, file: fileId, displayName, draft: true, draftPurpose: DocDraftPurpose.CalloutDraft }, actor);
   if ('error' in draft && draft.error) return { errors: draft.error.errors };
   const doc = (draft as any).data.createDocument.node;
   const name = doc.about?.displayName ?? displayName ?? 'imported document';

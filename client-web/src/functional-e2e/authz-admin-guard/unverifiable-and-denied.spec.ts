@@ -116,8 +116,10 @@ const injectRoleSetAuthorizationFault = (
 test('5.1 unverifiable: a space read without the manageMembers verdict leaves no admin surface at all', async ({ page }) => {
   // Strip the verdict wherever the settings page reads it, leaving everything
   // else intact. Phoenix client behaviour: the space read is then incomplete
-  // for Apollo, so the settings page never leaves its loader — fail-closed all
-  // the way down: no Community tab, no member list, no per-member "Actions".
+  // for Apollo, and since client 7a3ff3eca the app replaces the page with its
+  // error page ("Sorry, Alkemio is offline right now", in an iframe) instead of
+  // an endless loader — fail-closed all the way down: no Community tab, no
+  // member list, no per-member "Actions".
   // (useCommunityActionPermissions' `unverifiable` reason is only reachable
   // for `undefined`; a null verdict decides `denied`, see 5.2.)
   await injectRoleSetAuthorizationFault(page, can => {
@@ -125,7 +127,9 @@ test('5.1 unverifiable: a space read without the manageMembers verdict leaves no
   });
 
   await page.goto(`${baseUrl}/${baseScenario.space.nameId}/settings`);
-  await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.frameLocator('iframe').first().getByRole('heading', { name: 'Sorry, Alkemio is offline right now' })
+  ).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('tab', { name: 'Community' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Actions' })).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: subject() })).toHaveCount(0);

@@ -1,9 +1,9 @@
 # server-api on Phoenix — port status
 
-Run 2026-12-03 on the Phoenix local stack (`phoenix/deploy/local`, gateway `:3400`), every project one at a time
+Run 2026-12-04 (Phoenix `develop` f391652, fresh database) on the Phoenix local stack (`phoenix/deploy/local`, gateway `:3400`), every project one at a time
 (`npx vitest run --project <p> --fileParallelism=false`). How to port and mark cases: `docs/phoenix-porting.md`.
 
-**Result: 2085 passed, 0 failed, 2941 skipped** (each test counted once; 28 of the skips are legacy `test.todo`),
+**Result: 2086 passed, 0 failed, 2940 skipped** (each test counted once; 28 of the skips are legacy `test.todo`),
 248 spec files. Every skip keeps its legacy title and carries a marker with evidence:
 
 | Marker | Meaning |
@@ -33,7 +33,7 @@ the case asserts the new behaviour and cites the FC id.
 | notifications (all) | 42 | 193 | most legacy notification types have no producer in core; digest windows are production-length locally |
 | calendar | 40 | 3 | event location stored but never returned |
 | pagination | 24 | 17 | backward paging refused |
-| error-response | 24 | 7 | no `errorId` |
+| error-response | 25 | 6 | |
 | visual | 24 | 0 | |
 | templates | 18 | 44 | POST/SPACE/DOCUMENT templates need a structural body; no template deletion |
 | collabora | 17 | 6 | collab sessions unavailable on the local stack |
@@ -72,7 +72,7 @@ feature, re-port from the legacy body in history, e.g.
 - `updateActor` not mounted (user profile edits, phone); `assignPlan` not mounted (harness grants plans by SQL).
 - No GraphQL search, no subscriptions, no second factor, no MCP API keys, no memo PDF route, no memo signing.
 - Credential grant/revoke surfaces, policy/licence resets, login-email change, platform operations mutations.
-- Backward pagination (`last`/`before`); no `errorId` in error bodies.
+- Backward pagination (`last`/`before`).
 - Most legacy notification kinds have no producer: inviting an existing user, reactions, form responses, …
 - Language seeding and the language-offer latch (GAP-009); ad-hoc classification entries; ENT-01 not wired.
 - Link roles have no GraphQL surface, so a client cannot put a link in a post blueprint (the lib reads the role ids
@@ -88,6 +88,8 @@ feature, re-port from the legacy body in history, e.g.
 - An event's location is stored but never returned (event read, Google link, ICS).
 - A blank office document inside a post blueprint → file ingest 500 (workaround: draft document, then attach).
 - Form "one response per member" races: 5 parallel submits stored 2.
+- The 10-subscription push cap is not enforced under concurrent registration: 15 stored (intermittent, 2 of 4 runs on
+  2026-12-04; `push-subscriptions-security.it-spec.ts` stays a running case).
 - AVIF uploads refused (422).
 - RS-32: with the parent's `subspace_invites` on, a subspace admin still gets FORBIDDEN inviting to the parent.
 - Revoke an email invitation and re-invite the address: the new invitation sends no mail.
