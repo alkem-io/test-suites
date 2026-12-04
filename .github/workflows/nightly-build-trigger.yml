@@ -177,8 +177,8 @@ jobs:
             done
             echo "$1 port-forward failed"; cat "/tmp/$1-pf.log"; exit 1
           }
-          forward kratos-admin phoenix kratos-admin 4434:80
-          forward postgres phoenix postgres 5432:5432
+          forward kratos-admin default kratos-admin 4434:80
+          forward postgres default postgres 5432:5432
           forward swarmail default swarmail 8025:8025
 
           pnpm --filter @alkemio/tests-lib run test:contract
