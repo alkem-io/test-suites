@@ -137,11 +137,13 @@ export type ActorEdge = {
 };
 
 export type ActorFilter = {
+  admin?: InputMaybe<Scalars["Boolean"]["input"]>;
   canAcceptTransfer?: InputMaybe<Scalars["Boolean"]["input"]>;
   email?: InputMaybe<Scalars["String"]["input"]>;
   hasAccount?: InputMaybe<Scalars["Boolean"]["input"]>;
   ids?: InputMaybe<Array<Scalars["UUID"]["input"]>>;
   listed?: InputMaybe<Scalars["Boolean"]["input"]>;
+  nameOrEmail?: InputMaybe<Scalars["String"]["input"]>;
   platformRole?: InputMaybe<Scalars["String"]["input"]>;
   searchVisibility?: InputMaybe<SearchVisibility>;
   status?: InputMaybe<Scalars["String"]["input"]>;
@@ -150,12 +152,34 @@ export type ActorFilter = {
   verification?: InputMaybe<VerificationState>;
 };
 
+export type AdminEmailChangeResult = {
+  status: AdminEmailChangeStatus;
+  user: Maybe<User>;
+};
+
+export enum AdminEmailChangeStatus {
+  Completed = "COMPLETED",
+  Pending = "PENDING",
+}
+
+export type AdminResetUserSecondFactorInput = {
+  invalidatePassword: Scalars["Boolean"]["input"];
+  userID: Scalars["UUID"]["input"];
+};
+
+export type AdminResetUserSecondFactorResult = {
+  passwordInvalidated: Scalars["Boolean"]["output"];
+  removedCredentialTypes: Array<Scalars["String"]["output"]>;
+  sessionsRevoked: Scalars["Int"]["output"];
+};
+
 export type Agent = Actor &
   Node & {
     about: About;
     account: Maybe<AccountSummary>;
     actorType: Scalars["String"]["output"];
     can: ActorCan;
+    config: Maybe<Scalars["JSON"]["output"]>;
     engine: Maybe<AiEngine>;
     entityType: Scalars["String"]["output"];
     handle: Scalars["String"]["output"];
@@ -166,9 +190,12 @@ export type Agent = Actor &
     knowledgeDescription: Maybe<Scalars["String"]["output"]>;
     knowledgeKind: Maybe<Scalars["String"]["output"]>;
     links: Array<Link>;
+    listed: Scalars["Boolean"]["output"];
     memberships: Array<SpaceMembership>;
     modelCard: Maybe<AgentModelCard>;
     notificationPrefs: Maybe<Scalars["JSON"]["output"]>;
+    promote: Maybe<Scalars["Boolean"]["output"]>;
+    searchVisibility: SearchVisibility;
     settings: Maybe<Scalars["JSON"]["output"]>;
     url: Maybe<Scalars["String"]["output"]>;
   };
@@ -215,17 +242,52 @@ export type AiEngine = {
   name: Scalars["String"]["output"];
 };
 
+export type ApiKey = {
+  createdAt: Scalars["DateTime"]["output"];
+  description: Maybe<Scalars["String"]["output"]>;
+  expiresAt: Maybe<Scalars["DateTime"]["output"]>;
+  id: Scalars["UUID"]["output"];
+  lastUsedAt: Maybe<Scalars["DateTime"]["output"]>;
+  lastUsedFromIp: Maybe<Scalars["String"]["output"]>;
+  name: Scalars["String"]["output"];
+  revokedAt: Maybe<Scalars["DateTime"]["output"]>;
+  scopes: Array<Scalars["String"]["output"]>;
+  status: ApiKeyStatus;
+};
+
+export enum ApiKeyStatus {
+  Active = "ACTIVE",
+  Expired = "EXPIRED",
+  Revoked = "REVOKED",
+}
+
 export type ApmConfig = {
   endpoint: Maybe<Scalars["String"]["output"]>;
   rumEnabled: Scalars["Boolean"]["output"];
 };
 
+export type ApproverInput = {
+  name: Scalars["String"]["input"];
+  organization?: InputMaybe<Scalars["String"]["input"]>;
+  role: Scalars["String"]["input"];
+};
+
 export type Attestation = {
-  claims: Scalars["JSON"]["output"];
+  claims: Maybe<Scalars["JSON"]["output"]>;
+  expiresAt: Maybe<Scalars["DateTime"]["output"]>;
   format: Scalars["String"]["output"];
   id: Scalars["UUID"]["output"];
+  issuedAt: Scalars["DateTime"]["output"];
+  issuer: Maybe<Actor>;
+  issuerExternal: Maybe<Scalars["JSON"]["output"]>;
   kind: Scalars["String"]["output"];
+  parent: Maybe<Attestation>;
+  payloadFile: Maybe<File>;
   status: Scalars["String"]["output"];
+  subject: Node;
+  subjectHash: Maybe<Scalars["String"]["output"]>;
+  verification: Maybe<Scalars["JSON"]["output"]>;
+  verifiedAt: Maybe<Scalars["DateTime"]["output"]>;
 };
 
 export enum Audience {
@@ -277,7 +339,9 @@ export type BlueprintOmission = {
 
 export enum BlueprintOmissionCode {
   DepthExceeded = "DEPTH_EXCEEDED",
+  PostUnavailable = "POST_UNAVAILABLE",
   ReferenceUnavailable = "REFERENCE_UNAVAILABLE",
+  SubspaceUnavailable = "SUBSPACE_UNAVAILABLE",
 }
 
 export type BlueprintResult = {
@@ -320,6 +384,16 @@ export enum CapabilityKind {
   WriteDestructive = "WRITE_DESTRUCTIVE",
 }
 
+export type CatalogCan = {
+  delete: Scalars["Boolean"]["output"];
+  update: Scalars["Boolean"]["output"];
+};
+
+export enum CatalogueType {
+  InnovationHub = "INNOVATION_HUB",
+  InnovationPack = "INNOVATION_PACK",
+}
+
 export type CategoryCount = {
   category: NotificationCategory;
   count: Scalars["Int"]["output"];
@@ -341,7 +415,8 @@ export type ChoiceSetRef = {
   values: Maybe<Array<Choice>>;
 };
 
-export type Classification = {
+export type Classification = Node & {
+  entityType: Scalars["String"]["output"];
   id: Scalars["UUID"]["output"];
   label: Scalars["String"]["output"];
   selected: Array<Choice>;
@@ -398,6 +473,7 @@ export type ConfigMatrix = {
 export type ConfigPointers = {
   forumSpace: Maybe<Scalars["UUID"]["output"]>;
   guidanceVirtualContributor: Maybe<Scalars["UUID"]["output"]>;
+  licensing: Scalars["UUID"]["output"];
   releasesCategory: Maybe<Scalars["UUID"]["output"]>;
 };
 
@@ -411,10 +487,29 @@ export type ConfigVersions = {
   server: Maybe<Scalars["String"]["output"]>;
 };
 
+export type ContributorDetail = {
+  actor: Actor;
+  joinedDate: Maybe<Scalars["DateTime"]["output"]>;
+  roleLabel: Scalars["String"]["output"];
+};
+
 export type ContributorsContent = {
+  contributorDetails: Maybe<Array<ContributorDetail>>;
   contributors: Maybe<Array<Actor>>;
   counts: Maybe<Array<TypeCount>>;
   settings: Maybe<Scalars["JSON"]["output"]>;
+};
+
+export type ContributorsContentContributorDetailsArgs = {
+  actorType?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type CreateCatalogueInput = {
+  account: Scalars["UUID"]["input"];
+  blueprint: Scalars["JSON"]["input"];
+  selection?: InputMaybe<HubSelectionInput>;
+  subdomain?: InputMaybe<Scalars["String"]["input"]>;
+  type: CatalogueType;
 };
 
 export type CreateDocumentInput = {
@@ -422,8 +517,10 @@ export type CreateDocumentInput = {
   displayName?: InputMaybe<Scalars["String"]["input"]>;
   docType: DocType;
   draft?: InputMaybe<Scalars["Boolean"]["input"]>;
+  draftPurpose?: InputMaybe<DocDraftPurpose>;
   file?: InputMaybe<Scalars["UUID"]["input"]>;
   handle?: InputMaybe<Scalars["String"]["input"]>;
+  initialMarkdown?: InputMaybe<Scalars["String"]["input"]>;
   parent: Scalars["UUID"]["input"];
   role?: InputMaybe<DocRole>;
   sourceDocument?: InputMaybe<Scalars["UUID"]["input"]>;
@@ -489,6 +586,11 @@ export type DeleteResult = {
   parent: Maybe<Node>;
 };
 
+export enum DocDraftPurpose {
+  CalloutDraft = "CALLOUT_DRAFT",
+  TemplateDraft = "TEMPLATE_DRAFT",
+}
+
 export enum DocRole {
   Content = "CONTENT",
   ResponseDefault = "RESPONSE_DEFAULT",
@@ -507,6 +609,7 @@ export enum DocType {
 
 export type Document = Node & {
   about: Maybe<About>;
+  attestations: Array<Attestation>;
   can: DocumentCan;
   contentFile: Maybe<File>;
   contentVersion: Scalars["Int"]["output"];
@@ -519,7 +622,6 @@ export type Document = Node & {
   preview: Maybe<File>;
   role: DocRole;
   saveServiceAvailable: Maybe<Scalars["Boolean"]["output"]>;
-  textSnapshot: Maybe<Scalars["String"]["output"]>;
   updatePolicy: UpdatePolicy;
   updatedAt: Scalars["DateTime"]["output"];
   url: Maybe<Scalars["String"]["output"]>;
@@ -704,14 +806,30 @@ export type GenericNode = Node & {
   entityType: Scalars["String"]["output"];
   id: Scalars["UUID"]["output"];
   kind: Maybe<Scalars["String"]["output"]>;
+  privileges: Array<Scalars["String"]["output"]>;
 };
 
 export type HostedResources = {
   agents: Array<Agent>;
-  homepages: Array<Space>;
-  packs: Array<Space>;
+  homepages: Array<InnovationHub>;
+  packs: Array<InnovationPack>;
   spaces: Array<Space>;
 };
+
+export type HubSelection = {
+  mode: HubSelectionMode;
+  statusFilter: Maybe<Array<SpaceStatus>>;
+};
+
+export type HubSelectionInput = {
+  mode: HubSelectionMode;
+  statusFilter?: InputMaybe<Array<SpaceStatus>>;
+};
+
+export enum HubSelectionMode {
+  List = "LIST",
+  Visibility = "VISIBILITY",
+}
 
 export enum IdentityVerificationFilter {
   All = "ALL",
@@ -719,10 +837,35 @@ export enum IdentityVerificationFilter {
   Verified = "VERIFIED",
 }
 
+export type InnovationHub = Node & {
+  about: About;
+  can: CatalogCan;
+  curated: Maybe<Array<CuratedItem>>;
+  entityType: Scalars["String"]["output"];
+  host: Maybe<Actor>;
+  id: Scalars["UUID"]["output"];
+  links: Maybe<Array<Link>>;
+  listed: Maybe<Scalars["Boolean"]["output"]>;
+  searchVisibility: Maybe<SearchVisibility>;
+  selection: Maybe<HubSelection>;
+  subdomain: Maybe<Scalars["String"]["output"]>;
+  tags: Array<Scalars["String"]["output"]>;
+  url: Maybe<Scalars["String"]["output"]>;
+};
+
 export type InnovationPack = Node & {
   about: About;
+  can: CatalogCan;
   entityType: Scalars["String"]["output"];
+  host: Maybe<Actor>;
   id: Scalars["UUID"]["output"];
+  links: Maybe<Array<Link>>;
+  listed: Maybe<Scalars["Boolean"]["output"]>;
+  promote: Maybe<Scalars["Boolean"]["output"]>;
+  searchVisibility: Maybe<SearchVisibility>;
+  tags: Array<Scalars["String"]["output"]>;
+  templateCount: Maybe<Scalars["Int"]["output"]>;
+  url: Maybe<Scalars["String"]["output"]>;
 };
 
 export type InviteInput = {
@@ -867,6 +1010,19 @@ export enum MembershipStatus {
   None = "NONE",
 }
 
+export type MintKeyInput = {
+  actor: Scalars["UUID"]["input"];
+  description?: InputMaybe<Scalars["String"]["input"]>;
+  expiresAt?: InputMaybe<Scalars["DateTime"]["input"]>;
+  name: Scalars["String"]["input"];
+  scopes: Array<Scalars["String"]["input"]>;
+};
+
+export type MintedKey = {
+  key: ApiKey;
+  plaintext: Scalars["String"]["output"];
+};
+
 export type MovePostResult = {
   from: Maybe<Stage>;
   fromParent: Maybe<Post>;
@@ -877,21 +1033,31 @@ export type MovePostResult = {
 export type Mutation = {
   addClassification: BlueprintResult;
   addPollOption: Post;
+  adminChangeEmail: AdminEmailChangeResult;
+  adminResetUserSecondFactor: AdminResetUserSecondFactorResult;
   apply: MembershipResult;
   applyTemplate: BlueprintResult;
   assignPlan: PlanAssignment;
   attachFile: Node;
+  attachInlineImage: Scalars["UUID"]["output"];
+  completeSignature: Maybe<Attestation>;
+  convertAgentKnowledge: Agent;
+  createAgent: BlueprintResult;
+  createCatalogue: Node;
   createDocument: BlueprintResult;
   createOffer: MembershipRequest;
+  createOrganization: BlueprintResult;
   createPost: BlueprintResult;
   createSpace: BlueprintResult;
   createTemplate: BlueprintResult;
+  deleteCatalogue: DeleteResult;
   deleteDocument: DeleteResult;
   deleteFile: DeleteResult;
   deleteLink: Node;
   deletePlan: Scalars["Boolean"]["output"];
   deletePost: DeleteResult;
   deleteStage: Node;
+  deleteTemplate: DeleteResult;
   detachFile: Node;
   enablePush: Scalars["Boolean"]["output"];
   inspectAccess: AccessInspection;
@@ -900,8 +1066,11 @@ export type Mutation = {
   joinSpace: MembershipResult;
   leave: MembershipResult;
   markNotifications: Viewer;
+  mintApiKey: MintedKey;
   movePost: MovePostResult;
+  moveSpace: Space;
   openDocument: DocumentSession;
+  parkActor: ParkResult;
   pinSubspace: Space;
   react: Post;
   removeClassification: Space;
@@ -909,26 +1078,40 @@ export type Mutation = {
   reorderStages: Node;
   reorderSubspaces: Space;
   replaceDocument: Document;
+  requestSignature: SignatureSession;
   requestUpload: UploadToken;
   resendInvitation: MembershipRequest;
+  /** Clear a user–VC conversation's history and agent context in place. Requires CONTRIBUTE. */
+  resetConversation: Room;
+  resetPushBadgeCount: Scalars["Boolean"]["output"];
   respondToRequest: MembershipResult;
+  restoreActor: Actor;
+  revokeApiKey: ApiKey;
   revokeOffer: MembershipResult;
   revokePlan: Scalars["Boolean"]["output"];
   sendContactMessage: Scalars["Boolean"]["output"];
   setCurrentStage: Space;
   setEvent: Post;
   setLabels: Node;
+  setOrganizationVerification: Organization;
+  /** Change one platform holding using that role's declared grant or revoke privilege. */
+  setPlatformRole: Scalars["UUID"]["output"];
   setPlatformRoles: Actor;
   setPollStatus: Post;
   setPostStatus: Post;
+  setPromotion: PromoteResult;
   setReferences: Node;
   setRoles: MembershipResult;
+  setSecondFactorRequirement: Scalars["UUID"]["output"];
   setSettings: Actor;
   setSpaceAudience: Space;
+  setSpaceStatus: Space;
   setTemplateDefault: Array<TemplateDefault>;
   subscribePush: PushSubscription;
   unsubscribePush: Scalars["Boolean"]["output"];
   updateActor: Actor;
+  updateAgent: Agent;
+  updateCatalogue: Node;
   updateClassification: Space;
   updateDocument: Document;
   updatePollOptions: Post;
@@ -938,6 +1121,7 @@ export type Mutation = {
   upsertLink: Node;
   upsertPlan: Plan;
   upsertStage: Node;
+  verifyAttestation: Attestation;
   vote: Post;
 };
 
@@ -950,6 +1134,17 @@ export type MutationAddClassificationArgs = {
 export type MutationAddPollOptionArgs = {
   post: Scalars["UUID"]["input"];
   value: Scalars["String"]["input"];
+};
+
+export type MutationAdminChangeEmailArgs = {
+  approver: ApproverInput;
+  email: Scalars["String"]["input"];
+  reason: Scalars["String"]["input"];
+  user: Scalars["UUID"]["input"];
+};
+
+export type MutationAdminResetUserSecondFactorArgs = {
+  resetData: AdminResetUserSecondFactorInput;
 };
 
 export type MutationApplyArgs = {
@@ -978,6 +1173,29 @@ export type MutationAttachFileArgs = {
   sortOrder?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
+export type MutationAttachInlineImageArgs = {
+  file: Scalars["UUID"]["input"];
+  owner: Scalars["UUID"]["input"];
+};
+
+export type MutationCompleteSignatureArgs = {
+  attestation: Scalars["UUID"]["input"];
+};
+
+export type MutationConvertAgentKnowledgeArgs = {
+  agent: Scalars["UUID"]["input"];
+};
+
+export type MutationCreateAgentArgs = {
+  account: Scalars["UUID"]["input"];
+  blueprint: Scalars["JSON"]["input"];
+  handle?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type MutationCreateCatalogueArgs = {
+  input: CreateCatalogueInput;
+};
+
 export type MutationCreateDocumentArgs = {
   input: CreateDocumentInput;
 };
@@ -987,6 +1205,11 @@ export type MutationCreateOfferArgs = {
   role: Scalars["String"]["input"];
   target: Scalars["UUID"]["input"];
   useLimit?: InputMaybe<Scalars["Int"]["input"]>;
+};
+
+export type MutationCreateOrganizationArgs = {
+  blueprint: Scalars["JSON"]["input"];
+  handle?: InputMaybe<Scalars["String"]["input"]>;
 };
 
 export type MutationCreatePostArgs = {
@@ -1002,7 +1225,13 @@ export type MutationCreateTemplateArgs = {
   handle?: InputMaybe<Scalars["String"]["input"]>;
   init?: InputMaybe<TemplateInitInput>;
   kind: TemplateKind;
+  recursive?: InputMaybe<Scalars["Boolean"]["input"]>;
   scope: Scalars["UUID"]["input"];
+  source?: InputMaybe<Scalars["UUID"]["input"]>;
+};
+
+export type MutationDeleteCatalogueArgs = {
+  id: Scalars["UUID"]["input"];
 };
 
 export type MutationDeleteDocumentArgs = {
@@ -1026,6 +1255,10 @@ export type MutationDeletePostArgs = {
 };
 
 export type MutationDeleteStageArgs = {
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationDeleteTemplateArgs = {
   id: Scalars["UUID"]["input"];
 };
 
@@ -1062,6 +1295,7 @@ export type MutationJoinSpaceArgs = {
 export type MutationLeaveArgs = {
   actor?: InputMaybe<Scalars["UUID"]["input"]>;
   resource: Scalars["UUID"]["input"];
+  role?: InputMaybe<Scalars["String"]["input"]>;
 };
 
 export type MutationMarkNotificationsArgs = {
@@ -1070,14 +1304,31 @@ export type MutationMarkNotificationsArgs = {
   state: NotificationState;
 };
 
+export type MutationMintApiKeyArgs = {
+  input: MintKeyInput;
+};
+
 export type MutationMovePostArgs = {
   id: Scalars["UUID"]["input"];
   parent?: InputMaybe<Scalars["UUID"]["input"]>;
   stage?: InputMaybe<Scalars["UUID"]["input"]>;
 };
 
+export type MutationMoveSpaceArgs = {
+  account?: InputMaybe<Scalars["UUID"]["input"]>;
+  autoInvite?: InputMaybe<Scalars["Boolean"]["input"]>;
+  id: Scalars["UUID"]["input"];
+  message?: InputMaybe<Scalars["String"]["input"]>;
+  parent: Scalars["UUID"]["input"];
+};
+
 export type MutationOpenDocumentArgs = {
   id: Scalars["UUID"]["input"];
+};
+
+export type MutationParkActorArgs = {
+  id: Scalars["UUID"]["input"];
+  mode: ParkMode;
 };
 
 export type MutationPinSubspaceArgs = {
@@ -1111,6 +1362,10 @@ export type MutationReplaceDocumentArgs = {
   sourceDocument: Scalars["UUID"]["input"];
 };
 
+export type MutationRequestSignatureArgs = {
+  subject: Scalars["UUID"]["input"];
+};
+
 export type MutationRequestUploadArgs = {
   action: Scalars["String"]["input"];
   alt?: InputMaybe<Scalars["String"]["input"]>;
@@ -1128,8 +1383,20 @@ export type MutationResendInvitationArgs = {
   id: Scalars["UUID"]["input"];
 };
 
+export type MutationResetConversationArgs = {
+  id: Scalars["UUID"]["input"];
+};
+
 export type MutationRespondToRequestArgs = {
   event: Scalars["String"]["input"];
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationRestoreActorArgs = {
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationRevokeApiKeyArgs = {
   id: Scalars["UUID"]["input"];
 };
 
@@ -1161,6 +1428,17 @@ export type MutationSetLabelsArgs = {
   input: SetLabelsInput;
 };
 
+export type MutationSetOrganizationVerificationArgs = {
+  event: Scalars["String"]["input"];
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationSetPlatformRoleArgs = {
+  actor: Scalars["UUID"]["input"];
+  held: Scalars["Boolean"]["input"];
+  role: Scalars["String"]["input"];
+};
+
 export type MutationSetPlatformRolesArgs = {
   actor: Scalars["UUID"]["input"];
   roles: Array<Scalars["String"]["input"]>;
@@ -1177,6 +1455,11 @@ export type MutationSetPostStatusArgs = {
   notify?: InputMaybe<Scalars["Boolean"]["input"]>;
 };
 
+export type MutationSetPromotionArgs = {
+  id: Scalars["UUID"]["input"];
+  promote: Scalars["Boolean"]["input"];
+};
+
 export type MutationSetReferencesArgs = {
   owner: Scalars["UUID"]["input"];
   role: Scalars["String"]["input"];
@@ -1189,6 +1472,11 @@ export type MutationSetRolesArgs = {
   roles: Array<Scalars["String"]["input"]>;
 };
 
+export type MutationSetSecondFactorRequirementArgs = {
+  id: Scalars["UUID"]["input"];
+  required: Scalars["Boolean"]["input"];
+};
+
 export type MutationSetSettingsArgs = {
   id: Scalars["UUID"]["input"];
   name: Scalars["String"]["input"];
@@ -1198,6 +1486,11 @@ export type MutationSetSettingsArgs = {
 
 export type MutationSetSpaceAudienceArgs = {
   audience: Audience;
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationSetSpaceStatusArgs = {
+  event: Scalars["String"]["input"];
   id: Scalars["UUID"]["input"];
 };
 
@@ -1225,6 +1518,18 @@ export type MutationUpdateActorArgs = {
   handle?: InputMaybe<Scalars["String"]["input"]>;
   id: Scalars["UUID"]["input"];
   tags?: InputMaybe<Array<Scalars["String"]["input"]>>;
+};
+
+export type MutationUpdateAgentArgs = {
+  config?: InputMaybe<Scalars["JSON"]["input"]>;
+  id: Scalars["UUID"]["input"];
+  knowledge?: InputMaybe<Scalars["UUID"]["input"]>;
+  listed?: InputMaybe<Scalars["Boolean"]["input"]>;
+  searchVisibility?: InputMaybe<SearchVisibility>;
+};
+
+export type MutationUpdateCatalogueArgs = {
+  input: UpdateCatalogueInput;
 };
 
 export type MutationUpdateClassificationArgs = {
@@ -1295,6 +1600,10 @@ export type MutationUpsertPlanArgs = {
 export type MutationUpsertStageArgs = {
   input: StageInput;
   owner: Scalars["UUID"]["input"];
+};
+
+export type MutationVerifyAttestationArgs = {
+  id: Scalars["UUID"]["input"];
 };
 
 export type MutationVoteArgs = {
@@ -1415,6 +1724,16 @@ export type PageInfo = {
   hasNextPage: Scalars["Boolean"]["output"];
   hasPreviousPage: Scalars["Boolean"]["output"];
   startCursor: Maybe<Scalars["String"]["output"]>;
+};
+
+export enum ParkMode {
+  Kept = "KEPT",
+  Scrub = "SCRUB",
+}
+
+export type ParkResult = {
+  id: Scalars["UUID"]["output"];
+  mode: ParkMode;
 };
 
 export type Plan = {
@@ -1550,6 +1869,7 @@ export type PostCan = {
   read: Scalars["Boolean"]["output"];
   readAllResponses: Scalars["Boolean"]["output"];
   respond: Scalars["Boolean"]["output"];
+  saveAsTemplate: Scalars["Boolean"]["output"];
   share: Scalars["Boolean"]["output"];
   update: Scalars["Boolean"]["output"];
   vote: Scalars["Boolean"]["output"];
@@ -1600,6 +1920,11 @@ export enum PostStatus {
   Published = "PUBLISHED",
 }
 
+export type PromoteResult = {
+  id: Scalars["UUID"]["output"];
+  promote: Scalars["Boolean"]["output"];
+};
+
 export type ProviderIdentity = {
   createdAt: Scalars["DateTime"]["output"];
   email: Scalars["String"]["output"];
@@ -1639,6 +1964,8 @@ export type Query = {
   identities: ProviderIdentityConnection;
   library: NodeConnection;
   members: MemberConnection;
+  /** Find actors eligible to read the room, filtered by display-name prefix. */
+  mentionCandidates: ActorConnection;
   node: Maybe<Node>;
   notifications: NotificationConnection;
   plans: Array<Plan>;
@@ -1647,6 +1974,7 @@ export type Query = {
   requests: MembershipRequestConnection;
   resolve: ResolveResult;
   rolePolicies: Array<RolePolicy>;
+  search: Array<SearchBucket>;
   spaceActivity: ActivityConnection;
   spaceEvents: PostConnection;
   spacePosts: PostConnection;
@@ -1727,6 +2055,13 @@ export type QueryMembersArgs = {
   terms?: InputMaybe<Scalars["String"]["input"]>;
 };
 
+export type QueryMentionCandidatesArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  first: Scalars["Int"]["input"];
+  prefix: Scalars["String"]["input"];
+  room: Scalars["UUID"]["input"];
+};
+
 export type QueryNodeArgs = {
   id: Scalars["UUID"]["input"];
 };
@@ -1763,6 +2098,10 @@ export type QueryResolveArgs = {
 
 export type QueryRolePoliciesArgs = {
   resource: Scalars["UUID"]["input"];
+};
+
+export type QuerySearchArgs = {
+  input: SearchInput;
 };
 
 export type QuerySpaceActivityArgs = {
@@ -1802,6 +2141,7 @@ export type QuerySpacesArgs = {
   after?: InputMaybe<Scalars["String"]["input"]>;
   filter?: InputMaybe<SpaceFilter>;
   first?: InputMaybe<Scalars["Int"]["input"]>;
+  order?: InputMaybe<SpaceOrder>;
 };
 
 export type QuerySubtreeArgs = {
@@ -1883,7 +2223,7 @@ export enum RequestState {
 export type ResolveResult = {
   ancestors: Array<Node>;
   closestReadable: Maybe<Node>;
-  homepage: Maybe<Space>;
+  homepage: Maybe<InnovationHub>;
   matchedPrefix: Maybe<Scalars["String"]["output"]>;
   node: Maybe<Node>;
   remainder: Array<Scalars["String"]["output"]>;
@@ -1929,11 +2269,50 @@ export enum RoomKind {
   Updates = "UPDATES",
 }
 
+export type SearchBucket = {
+  category: Scalars["String"]["output"];
+  cursor: Maybe<Scalars["String"]["output"]>;
+  hits: Array<SearchHit>;
+  total: Maybe<Scalars["Int"]["output"]>;
+};
+
+export type SearchHit = {
+  matched: Array<Scalars["String"]["output"]>;
+  node: Maybe<Node>;
+  parentPost: Maybe<Post>;
+  room: Maybe<Room>;
+  score: Scalars["Float"]["output"];
+  snippet: Maybe<Scalars["String"]["output"]>;
+  space: Maybe<Space>;
+};
+
+export type SearchInput = {
+  categories?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  cursors?: InputMaybe<Scalars["JSON"]["input"]>;
+  scope?: InputMaybe<Scalars["UUID"]["input"]>;
+  size?: InputMaybe<Scalars["Int"]["input"]>;
+  stage?: InputMaybe<Scalars["UUID"]["input"]>;
+  terms: Array<Scalars["String"]["input"]>;
+  types?: InputMaybe<Array<SearchResultType>>;
+};
+
+export enum SearchResultType {
+  Space = "SPACE",
+  Subspace = "SUBSPACE",
+}
+
 export enum SearchVisibility {
   Account = "ACCOUNT",
   Hidden = "HIDDEN",
   Public = "PUBLIC",
 }
+
+export type SecondFactorRequirement = {
+  covered: Scalars["Boolean"]["output"];
+  deadline: Maybe<Scalars["DateTime"]["output"]>;
+  satisfied: Scalars["Boolean"]["output"];
+  secondWayNeeded: Scalars["Boolean"]["output"];
+};
 
 export type SentryConfig = {
   enabled: Scalars["Boolean"]["output"];
@@ -1954,6 +2333,13 @@ export type SetLabelsInput = {
   entity: Scalars["UUID"]["input"];
   name?: InputMaybe<Scalars["String"]["input"]>;
   values: Array<Scalars["String"]["input"]>;
+};
+
+export type SignatureSession = {
+  attestation: Attestation;
+  expiresAt: Scalars["DateTime"]["output"];
+  preview: File;
+  redirectUrl: Maybe<Scalars["String"]["output"]>;
 };
 
 export type Space = Node & {
@@ -1982,6 +2368,7 @@ export type Space = Node & {
   parent: Maybe<Space>;
   pinned: Maybe<Scalars["Boolean"]["output"]>;
   planAssignments: Maybe<Array<PlanAssignment>>;
+  promote: Maybe<Scalars["Boolean"]["output"]>;
   settings: Maybe<Scalars["JSON"]["output"]>;
   sortOrder: Maybe<Scalars["Int"]["output"]>;
   stagePolicy: Maybe<StagePolicy>;
@@ -2062,6 +2449,11 @@ export type SpaceMembership = {
   space: Space;
 };
 
+export enum SpaceOrder {
+  Newest = "NEWEST",
+  PromotedOldest = "PROMOTED_OLDEST",
+}
+
 export enum SpaceStatus {
   Active = "ACTIVE",
   Archived = "ARCHIVED",
@@ -2112,6 +2504,31 @@ export type StorageSummary = {
   maxFileSize: Scalars["Long"]["output"];
   quotaBytes: Maybe<Scalars["Long"]["output"]>;
   usedBytes: Scalars["Long"]["output"];
+};
+
+export type Subscription = {
+  activityCreated: Activity;
+  forumDiscussionCreated: Post;
+  notificationsUnreadCount: Scalars["Int"]["output"];
+  postChanged: Post;
+  responseCreated: Post;
+};
+
+export type SubscriptionActivityCreatedArgs = {
+  scope: Scalars["UUID"]["input"];
+  types?: InputMaybe<Array<Scalars["String"]["input"]>>;
+};
+
+export type SubscriptionForumDiscussionCreatedArgs = {
+  forum: Scalars["UUID"]["input"];
+};
+
+export type SubscriptionPostChangedArgs = {
+  post: Scalars["UUID"]["input"];
+};
+
+export type SubscriptionResponseCreatedArgs = {
+  post: Scalars["UUID"]["input"];
 };
 
 export type TagCount = {
@@ -2221,6 +2638,14 @@ export type UpdateAboutInput = {
   tagline?: InputMaybe<Scalars["String"]["input"]>;
 };
 
+export type UpdateCatalogueInput = {
+  about?: InputMaybe<UpdateAboutInput>;
+  id: Scalars["UUID"]["input"];
+  listed?: InputMaybe<Scalars["Boolean"]["input"]>;
+  searchVisibility?: InputMaybe<SearchVisibility>;
+  statusFilter?: InputMaybe<Array<SpaceStatus>>;
+};
+
 export enum UpdatePolicy {
   Admins = "ADMINS",
   Contributors = "CONTRIBUTORS",
@@ -2240,6 +2665,8 @@ export type User = Actor &
     about: About;
     account: Maybe<AccountSummary>;
     actorType: Scalars["String"]["output"];
+    apiKeys: Array<ApiKey>;
+    assistantCapabilities: Maybe<Array<Scalars["String"]["output"]>>;
     can: ActorCan;
     credentialTypes: Maybe<Array<Scalars["String"]["output"]>>;
     email: Maybe<Scalars["String"]["output"]>;
@@ -2255,6 +2682,7 @@ export type User = Actor &
     notificationPrefs: Maybe<Scalars["JSON"]["output"]>;
     oidcProviders: Maybe<Array<Scalars["String"]["output"]>>;
     organizations: Array<OrganizationMembership>;
+    phone: Maybe<Scalars["String"]["output"]>;
     settings: Maybe<Scalars["JSON"]["output"]>;
     skills: Array<Scalars["String"]["output"]>;
     url: Maybe<Scalars["String"]["output"]>;
@@ -2271,6 +2699,7 @@ export enum VerificationState {
 export type Viewer = {
   account: Maybe<AccountSummary>;
   actor: Maybe<Actor>;
+  apiKeys: Array<ApiKey>;
   homeSpace: Maybe<Space>;
   id: Scalars["UUID"]["output"];
   language: Maybe<Scalars["String"]["output"]>;
@@ -2281,6 +2710,7 @@ export type Viewer = {
   platformRoles: Array<Scalars["String"]["output"]>;
   pushSubscriptions: Array<PushSubscription>;
   recentSpaces: Array<RecentSpace>;
+  secondFactorRequirement: SecondFactorRequirement;
   session: SessionInfo;
   unread: UnreadCounts;
 };
@@ -2348,6 +2778,8 @@ export type TemplatesQuery = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     can: {
       privileges: Array<string>;
@@ -2394,6 +2826,8 @@ export type LibraryQuery = {
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | {
             kind: TemplateKind;
             id: string;
@@ -2407,6 +2841,8 @@ export type LibraryQuery = {
 
 export type BlueprintResultFieldsFragment = {
   node:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -2449,6 +2885,8 @@ export type CreateTemplateMutationVariables = Exact<{
 export type CreateTemplateMutation = {
   createTemplate: {
     node:
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -2506,6 +2944,8 @@ export type UpdateTemplateMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | {
           id: string;
           entityType: string;
@@ -2535,6 +2975,8 @@ export type ApplyTemplateMutationVariables = Exact<{
 export type ApplyTemplateMutation = {
   applyTemplate: {
     node:
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -2599,6 +3041,8 @@ export type AddClassificationMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | {
           id: string;
           entityType: string;
@@ -2648,6 +3092,7 @@ export type CreateDocumentMutation = {
   createDocument: {
     node:
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | {
           id: string;
           entityType: string;
@@ -2657,7 +3102,6 @@ export type CreateDocumentMutation = {
           engine: string;
           role: DocRole;
           contentVersion: number;
-          textSnapshot: string | null;
           updatePolicy: UpdatePolicy;
           draftExpiresAt: string | null;
           about: {
@@ -2692,6 +3136,7 @@ export type CreateDocumentMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string };
     omissions: Array<{ path: string; code: BlueprintOmissionCode }>;
   };
@@ -2704,6 +3149,7 @@ export type DocumentQueryVariables = Exact<{
 export type DocumentQuery = {
   node:
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | {
         id: string;
         entityType: string;
@@ -2713,7 +3159,6 @@ export type DocumentQuery = {
         engine: string;
         role: DocRole;
         contentVersion: number;
-        textSnapshot: string | null;
         updatePolicy: UpdatePolicy;
         draftExpiresAt: string | null;
         about: {
@@ -2737,6 +3182,7 @@ export type DocumentQuery = {
           sign: boolean;
         };
       }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -2783,7 +3229,6 @@ export type UpdateDocumentMutation = {
     engine: string;
     role: DocRole;
     contentVersion: number;
-    textSnapshot: string | null;
     updatePolicy: UpdatePolicy;
     draftExpiresAt: string | null;
     about: {
@@ -2825,7 +3270,6 @@ export type ReplaceDocumentMutation = {
     engine: string;
     role: DocRole;
     contentVersion: number;
-    textSnapshot: string | null;
     updatePolicy: UpdatePolicy;
     draftExpiresAt: string | null;
     about: {
@@ -2893,6 +3337,8 @@ export type AttachFileMutation = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
 };
 
@@ -2904,6 +3350,8 @@ export type DetachFileMutationVariables = Exact<{
 
 export type DetachFileMutation = {
   detachFile:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -2966,6 +3414,8 @@ export type FilesQuery = {
           | { id: string }
           | { id: string }
           | { id: string }
+          | { id: string }
+          | { id: string }
           | null;
         can: { delete: boolean };
       };
@@ -3000,6 +3450,8 @@ export type ActorQuery = {
           delete: boolean;
         };
       }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -3197,6 +3649,8 @@ export type SetLabelsMutation = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
 };
 
@@ -3226,6 +3680,8 @@ export type UpsertLinkMutation = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
 };
 
@@ -3235,6 +3691,8 @@ export type DeleteLinkMutationVariables = Exact<{
 
 export type DeleteLinkMutation = {
   deleteLink:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -3317,6 +3775,8 @@ export type ActivityFieldsFragment = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | null;
   space: { id: string } | null;
 };
@@ -3367,6 +3827,8 @@ export type ActivityQuery = {
           | { id: string; entityType: string }
           | { id: string; entityType: string }
           | { id: string; entityType: string }
+          | { id: string; entityType: string }
+          | { id: string; entityType: string }
           | null;
         space: { id: string } | null;
       };
@@ -3399,6 +3861,8 @@ export type SpaceActivityQuery = {
           | { id: string }
           | null;
         subject:
+          | { id: string; entityType: string }
+          | { id: string; entityType: string }
           | { id: string; entityType: string }
           | { id: string; entityType: string }
           | { id: string; entityType: string }
@@ -3544,6 +4008,7 @@ export type ForumQuery = {
   node:
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | {
         id: string;
         entityType: string;
@@ -3566,6 +4031,7 @@ export type ForumQuery = {
           about: { displayName: string | null };
         }> | null;
       }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -3599,6 +4065,8 @@ export type ContributorsOfPostQueryVariables = Exact<{
 
 export type ContributorsOfPostQuery = {
   node:
+    | { id: string }
+    | { id: string }
     | { id: string }
     | { id: string }
     | { id: string }
@@ -3703,6 +4171,8 @@ export type UserSettingsQueryVariables = Exact<{
 
 export type UserSettingsQuery = {
   node:
+    | { id: string }
+    | { id: string }
     | { id: string }
     | { id: string }
     | { id: string }
@@ -3943,6 +4413,8 @@ export type MembershipRequestFieldsFragment = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
   actor:
     | { id: string; actorType: string }
@@ -3988,6 +4460,8 @@ export type TemplateFieldsFragment = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | null;
   can: {
     privileges: Array<string>;
@@ -4007,7 +4481,6 @@ export type DocumentFieldsFragment = {
   engine: string;
   role: DocRole;
   contentVersion: number;
-  textSnapshot: string | null;
   updatePolicy: UpdatePolicy;
   draftExpiresAt: string | null;
   about: {
@@ -4029,6 +4502,8 @@ export type DocumentFieldsFragment = {
 
 type NodeRef_Agent_Fragment = { id: string; entityType: string };
 
+type NodeRef_Classification_Fragment = { id: string; entityType: string };
+
 type NodeRef_Document_Fragment = { id: string; entityType: string };
 
 type NodeRef_Forum_Fragment = { id: string; entityType: string };
@@ -4038,6 +4513,8 @@ type NodeRef_ForumCategory_Fragment = { id: string; entityType: string };
 type NodeRef_GenericActor_Fragment = { id: string; entityType: string };
 
 type NodeRef_GenericNode_Fragment = { id: string; entityType: string };
+
+type NodeRef_InnovationHub_Fragment = { id: string; entityType: string };
 
 type NodeRef_InnovationPack_Fragment = { id: string; entityType: string };
 
@@ -4057,11 +4534,13 @@ type NodeRef_User_Fragment = { id: string; entityType: string };
 
 export type NodeRefFragment =
   | NodeRef_Agent_Fragment
+  | NodeRef_Classification_Fragment
   | NodeRef_Document_Fragment
   | NodeRef_Forum_Fragment
   | NodeRef_ForumCategory_Fragment
   | NodeRef_GenericActor_Fragment
   | NodeRef_GenericNode_Fragment
+  | NodeRef_InnovationHub_Fragment
   | NodeRef_InnovationPack_Fragment
   | NodeRef_Member_Fragment
   | NodeRef_Organization_Fragment
@@ -4240,6 +4719,8 @@ export type MembershipResultFieldsFragment = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | null;
   request: {
     id: string;
@@ -4256,6 +4737,8 @@ export type MembershipResultFieldsFragment = {
     expiresAt: string | null;
     offerToken: string | null;
     resource:
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -4309,6 +4792,8 @@ export type SetRolesMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4325,6 +4810,8 @@ export type SetRolesMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4378,6 +4865,8 @@ export type LeaveMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4394,6 +4883,8 @@ export type LeaveMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4447,6 +4938,8 @@ export type JoinSpaceMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4463,6 +4956,8 @@ export type JoinSpaceMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4516,6 +5011,8 @@ export type JoinOrganizationMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4532,6 +5029,8 @@ export type JoinOrganizationMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4599,6 +5098,8 @@ export type ApplyMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4615,6 +5116,8 @@ export type ApplyMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4685,6 +5188,8 @@ export type InviteMutation = {
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string };
       actor:
         | { id: string; actorType: string }
@@ -4725,6 +5230,8 @@ export type RespondToRequestMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4741,6 +5248,8 @@ export type RespondToRequestMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4792,6 +5301,8 @@ export type ResendInvitationMutation = {
     expiresAt: string | null;
     offerToken: string | null;
     resource:
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -4858,6 +5369,8 @@ export type CreateOfferMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string };
     actor:
       | { id: string; actorType: string }
@@ -4896,6 +5409,8 @@ export type RevokeOfferMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     request: {
       id: string;
@@ -4912,6 +5427,8 @@ export type RevokeOfferMutation = {
       expiresAt: string | null;
       offerToken: string | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -4984,6 +5501,8 @@ export type RequestsQuery = {
           | { id: string; entityType: string }
           | { id: string; entityType: string }
           | { id: string; entityType: string }
+          | { id: string; entityType: string }
+          | { id: string; entityType: string }
           | { id: string; entityType: string };
         actor:
           | { id: string; actorType: string }
@@ -5009,6 +5528,8 @@ export type SpaceMembershipQueryVariables = Exact<{
 
 export type SpaceMembershipQuery = {
   node:
+    | { id: string }
+    | { id: string }
     | { id: string }
     | { id: string }
     | { id: string }
@@ -5047,6 +5568,8 @@ export type CreatePostMutationVariables = Exact<{
 export type CreatePostMutation = {
   createPost: {
     node:
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -5147,7 +5670,6 @@ export type PostQuery = {
             engine: string;
             role: DocRole;
             contentVersion: number;
-            textSnapshot: string | null;
             updatePolicy: UpdatePolicy;
             draftExpiresAt: string | null;
             about: {
@@ -5507,6 +6029,8 @@ export type UpdatePostMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | {
           id: string;
           entityType: string;
@@ -5568,6 +6092,8 @@ export type DeletePostMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
   };
 };
@@ -5598,6 +6124,8 @@ export type ReorderPostsMutationVariables = Exact<{
 
 export type ReorderPostsMutation = {
   reorderPosts:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -5756,6 +6284,8 @@ export type CreateSpaceMutation = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | {
           id: string;
           entityType: string;
@@ -5812,6 +6342,8 @@ export type SpaceQueryVariables = Exact<{
 
 export type SpaceQuery = {
   node:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -6190,6 +6722,8 @@ export type SetReferencesMutation = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
 };
 
@@ -6226,8 +6760,12 @@ export type ResolveQuery = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     ancestors: Array<
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
@@ -6258,6 +6796,8 @@ export type ResolveQuery = {
       | { id: string; entityType: string }
       | { id: string; entityType: string }
       | { id: string; entityType: string }
+      | { id: string; entityType: string }
+      | { id: string; entityType: string }
       | null;
     space: { id: string; handle: string } | null;
   };
@@ -6269,6 +6809,8 @@ export type NodeQueryVariables = Exact<{
 
 export type NodeQuery = {
   node:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -6334,6 +6876,8 @@ export type SubtreeQuery = {
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string };
     }>;
   } | null;
@@ -6346,6 +6890,8 @@ export type UpsertStageMutationVariables = Exact<{
 
 export type UpsertStageMutation = {
   upsertStage:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -6381,6 +6927,8 @@ export type DeleteStageMutation = {
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string };
 };
 
@@ -6390,6 +6938,8 @@ export type ReorderStagesMutationVariables = Exact<{
 
 export type ReorderStagesMutation = {
   reorderStages:
+    | { id: string; entityType: string }
+    | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
     | { id: string; entityType: string }
@@ -6547,6 +7097,8 @@ export type ViewerPendingMembershipsQuery = {
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string };
       actor:
         | { id: string; actorType: string }
@@ -6578,6 +7130,8 @@ export type ViewerPendingMembershipsQuery = {
       offerToken: string | null;
       space: { id: string } | null;
       resource:
+        | { id: string; entityType: string }
+        | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
         | { id: string; entityType: string }
@@ -7570,7 +8124,6 @@ export const DocumentFieldsFragmentDoc = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {
@@ -9600,7 +10153,6 @@ export const CreateDocumentDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {
@@ -9764,7 +10316,6 @@ export const DocumentDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {
@@ -10003,7 +10554,6 @@ export const UpdateDocumentDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {
@@ -10203,7 +10753,6 @@ export const ReplaceDocumentDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {
@@ -17901,7 +18450,6 @@ export const PostDocument = {
             },
           },
           { kind: "Field", name: { kind: "Name", value: "contentVersion" } },
-          { kind: "Field", name: { kind: "Name", value: "textSnapshot" } },
           { kind: "Field", name: { kind: "Name", value: "updatePolicy" } },
           { kind: "Field", name: { kind: "Name", value: "draftExpiresAt" } },
           {

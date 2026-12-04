@@ -26,7 +26,7 @@ import {
  * `durationDays` = whole days of that offset, `multipleDays` = durationDays > 0.
  */
 
-/** Legacy CalendarEventType; Phoenix stores the upper-case value as the event `type` (lower case is VALIDATION). */
+/** Legacy CalendarEventType. Phoenix (since f391652) stores it as the platform's lower-case `core.event_type` choice; upper case is VALIDATION. */
 export const CalendarEventType = {
   Event: 'EVENT',
   Meeting: 'MEETING',
@@ -106,7 +106,7 @@ export const asLegacyEvent = (post: any): LegacyCalendarEvent | undefined => {
     durationMinutes,
     durationDays,
     multipleDays: durationDays > 0,
-    type: c.type ?? null,
+    type: c.type ? String(c.type).toUpperCase() : null,
     location: c.location ?? null,
     googleCalendarUrl: link('google'),
     outlookCalendarUrl: link('outlook'),
@@ -129,10 +129,13 @@ const schedule = (e: Pick<CalendarEventData, 'startDate' | 'durationMinutes' | '
   };
 };
 
+/** Phoenix's event types are the platform's `core.event_type` choices, lower case (`event`, `meeting`, …). */
+const eventType = (type?: string) => type?.toLowerCase();
+
 const eventInput = (s: ReturnType<typeof schedule>, extra: { type?: string; location?: CalendarEventLocation }) =>
   'starts_on' in s
-    ? { allDay: true, startsOn: s.starts_on, endsOn: s.ends_on, type: extra.type, location: locationText(extra.location) }
-    : { startsAt: s.starts_at, endsAt: s.ends_at, timezone: s.timezone, type: extra.type, location: locationText(extra.location) };
+    ? { allDay: true, startsOn: s.starts_on, endsOn: s.ends_on, type: eventType(extra.type), location: locationText(extra.location) }
+    : { startsAt: s.starts_at, endsAt: s.ends_at, timezone: s.timezone, type: eventType(extra.type), location: locationText(extra.location) };
 
 const locationText = (l?: CalendarEventLocation) => (l ? [l.city, l.country].filter(Boolean).join(', ') || undefined : undefined);
 

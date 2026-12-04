@@ -7,8 +7,8 @@
  * Phoenix (FC-D36, CHANGED): the shared answer is NOT_FOUND "not found" for a write, and `null` with no error for a
  * read. Legacy callouts and contributions are both posts (`deletePost`/`updatePost`/`post`), whiteboards and memos
  * are documents (`updateDocument`/`deleteDocument`/`node`), and a space's collaboration is the space itself.
- * PHOENIX GAP: no reference number (`errorId`) in an error body, so the "each answer has its own reference number"
- * checks of the legacy suite have nothing to compare.
+ * Phoenix returns a reference number (`extensions.errorId`) since phoenix f391652 (2026-12-04); the legacy "each
+ * answer has its own reference number" checks are not ported yet (`error-response-shape.it-spec.ts` covers its shape).
  */
 import { randomUUID } from 'node:crypto';
 import { createDocument, createPost, DocType, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';

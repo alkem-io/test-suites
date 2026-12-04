@@ -135,7 +135,9 @@ describe('me degradation - anonymous caller', () => {
       // The cookie is cleared so the browser can sign in again in one step.
       expect(response.setCookie.some(c => c.startsWith(`${cookieName}=;`) && /max-age=0/i.test(c))).toBe(true);
     }
-    expect(orphaned.raw).toEqual(garbage.raw);
+    // Each error carries its own reference number (errorId, unique per request); the rest must match byte for byte.
+    const withoutErrorId = (raw: string) => raw.replace(/"errorId":"[0-9a-f-]{36}"/g, '"errorId":""');
+    expect(withoutErrorId(orphaned.raw)).toEqual(withoutErrorId(garbage.raw));
     expect(orphaned.setCookie).toEqual(garbage.setCookie);
   });
 });

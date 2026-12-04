@@ -116,9 +116,10 @@ const tryToAdd = async (page: Page, name: string) => {
   const add = candidateRow(page, name).getByRole('button', { name: 'Add', exact: true });
   await expect(add).toBeEnabled({ timeout: 20_000 });
   // Wait for the server's answer before the walk moves on: a reload right after the click cancelled the
-  // in-flight `SetPlatformRoles` (core logged "setPlatformRoles context canceled") and nothing was saved.
+  // in-flight role write (core logged "setPlatformRoles context canceled") and nothing was saved. The client sends
+  // `SetPlatformRole` (one role, held true/false) since client 22a76cc7f; `SetPlatformRoles` before.
   const answered = page.waitForResponse(
-    r => r.url().includes('/api/private/graphql') && (r.request().postData() ?? '').includes('SetPlatformRoles')
+    r => r.url().includes('/api/private/graphql') && (r.request().postData() ?? '').includes('SetPlatformRole')
   );
   await add.click();
   await answered;
@@ -129,7 +130,7 @@ const remove = async (page: Page, name: string) => {
   const confirm = page.getByRole('alertdialog').filter({ hasText: `Remove ${name}?` });
   await expect(confirm).toBeVisible();
   const answered = page.waitForResponse(
-    r => r.url().includes('/api/private/graphql') && (r.request().postData() ?? '').includes('SetPlatformRoles')
+    r => r.url().includes('/api/private/graphql') && (r.request().postData() ?? '').includes('SetPlatformRole')
   );
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await answered;

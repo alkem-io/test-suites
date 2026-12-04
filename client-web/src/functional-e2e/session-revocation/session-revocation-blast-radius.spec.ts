@@ -192,9 +192,14 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
 
       expectRefused(withEndedCookie, 'the ended session');
       // Byte-identical: nothing tells a caller whether a session id ever
-      // existed.
+      // existed. Each error carries its own reference number (errorId, unique
+      // per request), so that one value is blanked before comparing.
+      const withoutErrorId = (raw: string) =>
+        raw.replace(/"errorId":"[0-9a-f-]{36}"/g, '"errorId":""');
       expect(withForgedCookie.status).toBe(withEndedCookie.status);
-      expect(withForgedCookie.raw).toBe(withEndedCookie.raw);
+      expect(withoutErrorId(withForgedCookie.raw)).toBe(
+        withoutErrorId(withEndedCookie.raw)
+      );
     } finally {
       await context.close();
     }

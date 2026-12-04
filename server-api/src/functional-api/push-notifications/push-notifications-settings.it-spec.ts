@@ -54,7 +54,13 @@ describe('Push Notification Settings - All 28 events', () => {
   describe('Space notification settings', () => {
     test('should update push for space.admin.communityApplicationReceived', pushRowTest('space.admin.communityApplicationReceived'));
     test('should update push for space.admin.communityNewMember', pushRowTest('space.admin.communityNewMember'));
-    test('should update push for space.admin.communicationMessageReceived', pushRowTest('space.admin.communicationMessageReceived'));
+    // FC-LEAD-MESSAGE-TOGGLE-DROPPED (signed CHANGED): the space lead's "community message received" choice is gone;
+    // the purpose is not offered and a write naming it is refused.
+    test('should update push for space.admin.communicationMessageReceived', async () => {
+      const purpose = LegacySettingPurpose['space.admin.communicationMessageReceived'];
+      expect(Object.keys(await readNotificationPrefs(user.id, self()))).not.toContain(purpose);
+      await expect(setPush('space.admin.communicationMessageReceived', true)).rejects.toThrow(/VALIDATION/);
+    });
     test('should update push for space.admin.collaborationCalloutContributionCreated', pushRowTest('space.admin.collaborationCalloutContributionCreated'));
     test('should update push for space.communicationUpdates', pushRowTest('space.communicationUpdates'));
     test('should update push for space.collaborationCalloutContributionCreated', pushRowTest('space.collaborationCalloutContributionCreated'));

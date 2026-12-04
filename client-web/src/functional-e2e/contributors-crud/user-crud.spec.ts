@@ -78,16 +78,16 @@ test.describe('Contributors CRUD — User', () => {
   test('1.3 the Account tab shows each resource block with used / available counts for an unlicensed user', async () => {
     const page = self!.page;
     await page.goto(userSettingsUrl(user!.nameId, 'account'));
-    // Phoenix: an account without a plan has no entitlement for any resource,
-    // so each block reads "Not available" where the legacy server showed 0/0.
+    // An account without a plan reads 0/0 for hosted spaces, virtual
+    // contributors and template packs (phoenix client 7a3ff3eca, as legacy).
     await expect(
-      accountSection(page, 'Hosted Spaces Not available')
+      accountSection(page, 'Hosted Spaces 0/0')
     ).toBeVisible();
     await expect(
-      accountSection(page, 'Virtual Contributors Not available')
+      accountSection(page, 'Virtual Contributors 0/0')
     ).toBeVisible();
     await expect(
-      accountSection(page, 'Template Packs Not available')
+      accountSection(page, 'Template Packs 0/0')
     ).toBeVisible();
     // Custom homepages need CREATE_INNOVATION_HUB, which only a platform
     // licence manager holds: an account owner reads "Not available".
@@ -95,9 +95,9 @@ test.describe('Contributors CRUD — User', () => {
       accountSection(page, 'Custom Homepages Not available')
     ).toBeVisible();
     await expectAccessibleNames(accountSectionHeadings(page), [
-      'Hosted Spaces Not available',
-      'Virtual Contributors Not available',
-      'Template Packs Not available',
+      'Hosted Spaces 0/0',
+      'Virtual Contributors 0/0',
+      'Template Packs 0/0',
       'Custom Homepages Not available',
       'Danger Zone',
     ]);
