@@ -1,15 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  readSpaceSettings,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must } from '../helpers/lib-actor.helper';
+import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { readLegacySpaceSettings } from '../helpers/scenario.helper';
 import { baseUrl, expectMutationAnswered } from '../helpers/space-access.helper';
+import { TestScenarioFactory, CommunityMembershipPolicy, SpacePrivacyMode, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * The Space settings "Settings" tab as the admin uses it, for W2 journey 4.
@@ -33,6 +26,8 @@ export const seedSettingsScenario = (area: string): Promise<OrganizationWithSpac
       settings: {
         privacy: { mode: SpacePrivacyMode.Public },
         membership: { policy: CommunityMembershipPolicy.Open },
+        // Legacy spaces started with member video calls on; Phoenix's default is off, so the seed states it.
+        collaboration: { allowMembersToVideoCall: true },
       },
     },
   });
@@ -73,6 +68,5 @@ export const saveSettings = async (page: Page): Promise<void> => {
 
 /** The space's settings as the server holds them (platform admin read). */
 export const serverSettings = async (spaceId: string) => {
-  const { lookup } = must(await readSpaceSettings(spaceId), `readSpaceSettings(${spaceId})`);
-  return lookup.space!.settings;
+  return readLegacySpaceSettings(spaceId);
 };

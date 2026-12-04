@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { expectSignedIn } from '../my-dashboard/my-dashboard-page-objects';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const test = createPersonaTest('admin@alkem.io');
 

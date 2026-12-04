@@ -1,35 +1,22 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  CommunityMembershipPolicy,
-  createCalloutWithData,
-  readCalloutsPlacement,
-  readSpaceInnovationFlowStates,
-  SpacePrivacyMode,
-  TagsetReservedName,
-  TestScenarioFactory,
-  TestUser,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { PostKind, readSpace, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
   contentFeed,
   expectMutationAnswered,
 } from '../helpers/space-access.helper';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { createCalloutPost, readSpaceCallouts } from '../callouts/callout-posts.helper';
 
 /**
  * Shared steps for W2 journey 6 (docs/qa/server-rebuild/plan.md § W2): a
  * post's phase, the order of posts, and the post a response belongs to.
  *
- * Vocabulary: a post is a callout, a response is a contribution, a phase is
- * an innovation-flow state (a page tab on an L0 Space). A post's phase is the
- * display name carried by its FLOW_STATE tag; its position is `sortOrder`,
- * ascending, top first. The server creates a new post at `min(sortOrder) - 1`.
+ * Phoenix vocabulary: a legacy callout is a post in the space, a contribution
+ * is a post under a post, a phase (innovation-flow state) is a space Stage.
+ * A post's phase is its `stage`; its position is `sortOrder`, ascending, top
+ * first. (`calloutsSetId` arguments are the space id — see scenario.helper.)
  */
 
 /** A PUBLIC + OPEN L0 Space with an admin and a member, nothing seeded in it. */
@@ -54,6 +41,14 @@ export const seedPlacementSpace = (
 
 export type Phase = { id: string; displayName: string };
 
+/** The space's stages (phases) in tab order, as the platform admin reads them. */
+const readStages = async (spaceId: string): Promise<{ id: string; name: string; sortOrder: number; settings: any }[]> => {
+  const node = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `readSpace(${spaceId})`).node as {
+    stages?: { id: string; name: string; sortOrder: number; settings: any }[];
+  };
+  return node.stages ?? [];
+};
+
 /**
  * The Space's visible phases in tab order. Call it at the start of every case:
  * FS-2 renames the last one.
@@ -61,15 +56,10 @@ export type Phase = { id: string; displayName: string };
 export const phases = async (
   spaceId: string
 ): Promise<{ first: Phase; last: Phase; all: Phase[] }> => {
-  const data = must(
-    await readSpaceInnovationFlowStates(spaceId),
-    `readSpaceInnovationFlowStates(${spaceId})`
-  );
-  const states = data.lookup.space?.collaboration.innovationFlow.states ?? [];
-  const all = states
-    .filter(state => state.settings.visible !== false)
+  const all = (await readStages(spaceId))
+    .filter(stage => stage.settings?.visible !== false)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map(({ id, displayName }) => ({ id, displayName }));
+    .map(({ id, name }) => ({ id, displayName: name }));
   expect(
     all.length,
     'the Space has at least two visible phases'
@@ -77,41 +67,27 @@ export const phases = async (
   return { first: all[0], last: all[all.length - 1], all };
 };
 
+/** Legacy contribution types the walks seed, as Phoenix response kinds. */
+export const ResponseKind = { Post: PostKind.TEXT, Link: PostKind.LINK } as const;
+export type ResponseKind = (typeof ResponseKind)[keyof typeof ResponseKind];
+
 /**
- * Creates a published post in the named phase and returns its id. Every
- * create lands on top of its phase (`min(sortOrder) - 1`). Descriptions stay
- * short: feed cards render lazily.
+ * Creates a published post in the named phase (stage) and returns its id.
+ * Descriptions stay short: feed cards render lazily.
  */
 export const seedPost = async (
-  calloutsSetID: string,
+  spaceId: string,
   displayName: string,
   phaseName: string,
-  allowedTypes: CalloutContributionType[] = [CalloutContributionType.Post]
+  responseKind: ResponseKind = ResponseKind.Post
 ): Promise<string> => {
-  const created = must(
-    await createCalloutWithData({
-      calloutsSetID,
-      framing: {
-        profile: { displayName, description: 'J6' },
-        type: CalloutFramingType.None,
-      },
-      settings: {
-        visibility: CalloutVisibility.Published,
-        contribution: {
-          enabled: true,
-          allowedTypes,
-          canAddContributions: CalloutAllowedActors.Members,
-          commentsEnabled: true,
-        },
-        framing: { commentsEnabled: true },
-      },
-      classification: {
-        tagsets: [{ name: TagsetReservedName.FlowState, tags: [phaseName] }],
-      },
-    }),
-    `createCalloutWithData(${displayName})`
+  const stage = (await readStages(spaceId)).find(s => s.name === phaseName);
+  if (!stage) throw new Error(`no stage named ${phaseName} on space ${spaceId}`);
+  const created = await createCalloutPost(
+    { parent: spaceId, stage: stage.id, displayName, description: 'J6', responseKind },
+    TestUser.GLOBAL_ADMIN
   );
-  return created.createCalloutOnCalloutsSet.id;
+  return created.id;
 };
 
 export type Placement = {
@@ -120,23 +96,19 @@ export type Placement = {
   phase: string | undefined;
 };
 
-/** Where each post of the callouts set sits, as `actor` sees it. */
+/** Where each post of the space sits, as `actor` sees it. */
 export const placement = async (
-  calloutsSetId: string,
+  spaceId: string,
   actor: GraphqlActor
 ): Promise<Map<string, Placement>> => {
-  const data = must(
-    await readCalloutsPlacement(calloutsSetId, actor),
-    `readCalloutsPlacement(${calloutsSetId})`
-  );
-  const callouts = data.lookup.calloutsSet?.callouts ?? [];
+  const callouts = await readSpaceCallouts(spaceId, actor);
   return new Map(
     callouts.map(callout => [
       callout.id,
       {
-        name: callout.framing.profile.displayName,
+        name: callout.displayName,
         sortOrder: callout.sortOrder,
-        phase: callout.classification?.flowState?.tags[0],
+        phase: callout.stage?.name,
       },
     ])
   );

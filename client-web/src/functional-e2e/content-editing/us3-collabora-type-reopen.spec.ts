@@ -21,14 +21,8 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  readCalloutCollaboraDocument,
-  readOfficeDocumentText,
-  TestUserManager,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
+import { AuthorizationPrivilege, readCalloutCollaboraDocument, readOfficeDocumentText } from './phoenix-gaps';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import {
   openPersonaPage,
@@ -42,6 +36,7 @@ import {
   teardownContent,
   type SeededContent,
 } from './content-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const AUTHOR_TEXT = `DOC ${uid}`;
@@ -52,6 +47,9 @@ let seeded: SeededContent;
 let author: PersonaPage | undefined;
 
 test.describe.configure({ mode: 'serial' });
+
+// The whole walk needs the editor session; its seed (a document post) is ported and works.
+test.skip(true, 'PHOENIX GAP: an office document cannot be created on the local stack (createDocument(OFFICE_TEXT) → ENTITLEMENT "entitlement unavailable"), and the lib has no office-text read to replace readCalloutCollaboraDocument / readOfficeDocumentText');
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('collabora', uid, s => {

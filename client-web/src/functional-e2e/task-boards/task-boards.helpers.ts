@@ -1,30 +1,18 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  CommunityMembershipPolicy,
-  createCalloutWithData,
-  createContributionOnCallout,
-  readTaskBoard,
-  SpacePrivacyMode,
-  TagsetReservedName,
-  TestScenarioFactory,
-  TestUser,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { execute, PostKind, TestUser, type GraphqlActor, readTaskBoard, type GraphqlResult } from '@alkemio/tests-lib';
+import { createCalloutPost } from '../callouts/callout-posts.helper';
 import { must } from '../helpers/lib-actor.helper';
 import { expectMutationAnswered } from '../helpers/space-access.helper';
 import { postCard } from '../callout-placement/callout-placement.helpers';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared steps for the Tasks board walks (W2 extras, test-suites#722,
- * catalogue CT-8). A Tasks board is a POSTS callout carrying the reserved
- * `task` classification tagset: its `allowedValues` are the ordered columns,
- * each task (a post contribution) carries its column as the single tag of its
- * own `task` tagset, and its position is `sortOrder`, ascending, top first.
+ * catalogue CT-8). On Phoenix a Tasks board is a post of content kind
+ * `task_board` whose fixed response kind is `task`; it owns its columns (Stages
+ * created at board creation: To Do / In Progress / Done), each task is a
+ * response post whose `stage` is its column, and its position is `sortOrder`,
+ * ascending, top first. (`calloutsSetID` arguments are the space id.)
  */
 
 export {
@@ -35,6 +23,7 @@ export {
   type PersonaPage,
 } from '../helpers/space-access.helper';
 export { phases } from '../callout-placement/callout-placement.helpers';
+import { phases } from '../callout-placement/callout-placement.helpers';
 export { chooseResponseChip } from '../helpers/callout-form.helper';
 
 /**
@@ -66,8 +55,6 @@ export const seedBoardSpace = async (
 /** The columns the server seeds when a board is created without a column list (`TASK_BOARD_DEFAULT_COLUMNS`). */
 export const DEFAULT_COLUMNS = ['To Do', 'In Progress', 'Done'];
 
-const TASK_TAGSET = 'task';
-
 export type BoardTask = {
   id: string;
   title: string;
@@ -77,12 +64,42 @@ export type BoardTask = {
 };
 
 export type Board = {
-  /** The ordered columns (the callout's `task` tagset), undefined when the callout is not a board. */
+  /** The ordered columns, undefined when the post is not a board. */
   columns: string[] | undefined;
+  /** The response kinds it collects (Phoenix: `['task']` for a board). */
   allowedTypes: string[];
   counts: Record<string, number>;
+  /** The reader's capabilities on the board (`PostCan` flags that are true). */
   privileges: string[];
   tasks: BoardTask[];
+};
+
+type TaskBoardQuery = {
+  post: {
+    id: string;
+    contentKind: string;
+    responseKind: string | null;
+    can: Record<string, boolean>;
+    content: {
+      columns?: { id: string; name: string; sortOrder: number }[];
+      tasks?: {
+        id: string;
+        sortOrder: number;
+        about: { displayName: string | null };
+        stage: { id: string; name: string } | null;
+        author: { id: string } | null;
+      }[];
+    } | null;
+  } | null;
+};
+
+/** The board's columns with their ids (a task is created into a column by its Stage id). */
+export const boardColumns = async (
+  boardId: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ id: string; name: string }[]> => {
+  const post = must((await readTaskBoard(boardId, actor)) as unknown as GraphqlResult<TaskBoardQuery>, `task board ${boardId}`).post;
+  return [...(post?.content?.columns ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
 };
 
 /** A Tasks board as `actor` reads it from the server, flattened. */
@@ -90,29 +107,23 @@ export const readBoard = async (
   calloutId: string,
   actor: GraphqlActor = TestUser.GLOBAL_ADMIN
 ): Promise<Board> => {
-  const callout = must(
-    await readTaskBoard(calloutId, actor),
-    `readTaskBoard(${calloutId})`
-  ).lookup.callout;
-  if (!callout) throw new Error(`callout ${calloutId} is not readable`);
-  const marker = callout.classification?.tagsets?.find(
-    t => t.name === TASK_TAGSET
-  );
+  const post = must((await readTaskBoard(calloutId, actor)) as unknown as GraphqlResult<TaskBoardQuery>, `task board ${calloutId}`).post;
+  if (!post) throw new Error(`post ${calloutId} is not readable`);
+  const isBoard = post.contentKind === 'task_board';
+  const columns = [...(post.content?.columns ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  const tasks = (post.content?.tasks ?? []).map(t => ({
+    id: t.id,
+    title: t.about.displayName ?? '',
+    column: t.stage?.name,
+    sortOrder: t.sortOrder,
+    authorId: t.author?.id,
+  }));
   return {
-    columns: marker?.allowedValues,
-    allowedTypes: callout.settings.contribution.allowedTypes.map(String),
-    counts: Object.fromEntries(
-      (callout.taskColumnCounts ?? []).map(c => [c.column, c.count])
-    ),
-    privileges: (callout.authorization?.myPrivileges ?? []).map(String),
-    tasks: (callout.contributions ?? []).map(c => ({
-      id: c.id,
-      title: c.post?.profile.displayName ?? '',
-      column: c.classification?.tagsets?.find(t => t.name === TASK_TAGSET)
-        ?.tags[0],
-      sortOrder: c.sortOrder,
-      authorId: c.post?.createdBy?.id,
-    })),
+    columns: isBoard ? columns.map(c => c.name) : undefined,
+    allowedTypes: post.responseKind ? [post.responseKind] : [],
+    counts: Object.fromEntries(columns.map(c => [c.name, tasks.filter(t => t.column === c.name).length])),
+    privileges: Object.entries(post.can ?? {}).filter(([, v]) => v).map(([k]) => k),
+    tasks,
   };
 };
 
@@ -134,58 +145,44 @@ export const columnOrder = (board: Board, column: string): string[] =>
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map(t => t.title);
 
-/** Seeds a published Tasks board (default columns) in the given phase; returns its callout id. */
+/** Seeds a published Tasks board (default columns) in the given phase; returns its post id. */
 export const seedBoard = async (
-  calloutsSetID: string,
+  spaceId: string,
   displayName: string,
   phaseName: string
 ): Promise<string> => {
-  const created = must(
-    await createCalloutWithData({
-      calloutsSetID,
-      framing: {
-        profile: { displayName, description: 'Tasks board' },
-        type: CalloutFramingType.None,
-      },
-      settings: {
-        visibility: CalloutVisibility.Published,
-        contribution: {
-          enabled: true,
-          allowedTypes: [CalloutContributionType.Post],
-          canAddContributions: CalloutAllowedActors.Members,
-          commentsEnabled: true,
-        },
-        framing: { commentsEnabled: true },
-      },
-      classification: {
-        tagsets: [{ name: TagsetReservedName.FlowState, tags: [phaseName] }],
-      },
-      taskBoard: {},
-    }),
-    `createCalloutWithData(${displayName})`
+  const { all } = await phases(spaceId);
+  const stage = all.find(p => p.displayName === phaseName);
+  if (!stage) throw new Error(`no phase ${phaseName}`);
+  const created = await createCalloutPost(
+    {
+      parent: spaceId,
+      stage: stage.id,
+      displayName,
+      description: 'Tasks board',
+      kind: PostKind.TASK_BOARD,
+      responseKind: PostKind.TASK,
+    },
+    TestUser.GLOBAL_ADMIN
   );
-  return created.createCalloutOnCalloutsSet.id;
+  return created.id;
 };
 
-/** Seeds a task in a column as `actor`; returns its contribution id. */
+/** Seeds a task in a column (by name) as `actor`; returns its post id. */
 export const seedTask = async (
-  calloutID: string,
+  boardId: string,
   title: string,
   column: string,
   actor: GraphqlActor
-): Promise<string> =>
-  must(
-    await createContributionOnCallout(
-      {
-        calloutID,
-        type: CalloutContributionType.Post,
-        taskColumn: column,
-        post: { profileData: { displayName: title } },
-      },
-      actor
-    ),
-    `createContributionOnCallout(${title})`
-  ).createContributionOnCallout.id;
+): Promise<string> => {
+  const target = (await boardColumns(boardId, actor)).find(c => c.name === column);
+  if (!target) throw new Error(`board ${boardId} has no column ${column}`);
+  const created = await createCalloutPost(
+    { parent: boardId, stage: target.id, displayName: title, kind: PostKind.TASK },
+    actor
+  );
+  return created.id;
+};
 
 // ------------------------------------------------------------- the board
 

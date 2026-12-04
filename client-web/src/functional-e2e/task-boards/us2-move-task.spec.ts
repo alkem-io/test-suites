@@ -15,14 +15,7 @@
 //   N "not yours" To Do  (TB-5 tries to move it; never moves)
 
 import { test, expect } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  moveTaskToColumn,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { movePost, PhoenixErrorCode, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   baseUrl,
   boardCard,
@@ -36,6 +29,7 @@ import {
   openPersonaPage,
   phases,
   readBoard,
+  boardColumns,
   seedBoard,
   seedBoardSpace,
   seedTask,
@@ -44,6 +38,7 @@ import {
   teardownScenario,
   type PersonaPage,
 } from './task-boards.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = UniqueIDGenerator.getID();
 const boardName = `TB moves ${uid}`;
@@ -96,7 +91,10 @@ const openBoard = async (page: PersonaPage['page']) => {
 };
 
 test.describe('W2 extras — moving tasks on a Tasks board', () => {
-  test('TB-3 a member drags a task into another column; the server re-tags it and the counts follow', async () => {
+  // CLIENT GAP: a drag sends legacy `moveTaskToColumn` / `updateContributionsSortOrder` (phoenix client
+  // TaskBoardConnector.tsx); Phoenix serves neither (it moves a task with `movePost(stage:)` and orders with
+  // `reorderPosts`).
+  test.skip('TB-3 (CLIENT GAP: drag sends legacy moveTaskToColumn) a member drags a task into another column; the server re-tags it and the counts follow', async () => {
     const page = member!.page;
     const before = await readBoard(boardId);
     expect(taskNamed(before, A).column).toBe('To Do');
@@ -129,7 +127,7 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
     ).toHaveCount(0);
   });
 
-  test('TB-4 a member drags a task above another in the same column; the server stores the new order and the reloaded board shows it', async () => {
+  test.skip('TB-4 (CLIENT GAP: drag sends legacy updateContributionsSortOrder) a member drags a task above another in the same column; the server stores the new order and the reloaded board shows it', async () => {
     const page = member!.page;
     const before = columnOrder(await readBoard(boardId), 'Done');
     expect(before).toHaveLength(2);
@@ -165,22 +163,15 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
   test('TB-5 a non-member sees the board but may neither add nor drag a task, and the server refuses the move', async ({
     browser,
   }) => {
-    // Positive control on the server: the member holds MOVE_TASK and
-    // CONTRIBUTE on this board, the non-member holds neither.
+    // Positive control on the server: the member may move tasks and respond
+    // (legacy MOVE_TASK / CONTRIBUTE) on this board, the non-member neither.
     const asMember = await readBoard(boardId, TestUser.SPACE_MEMBER);
     expect(asMember.privileges).toEqual(
-      expect.arrayContaining([
-        AuthorizationPrivilege.MoveTask,
-        AuthorizationPrivilege.Contribute,
-      ])
+      expect.arrayContaining(['moveTask', 'respond'])
     );
     const asNonMember = await readBoard(boardId, TestUser.NON_SPACE_MEMBER);
-    expect(asNonMember.privileges).not.toContain(
-      AuthorizationPrivilege.MoveTask
-    );
-    expect(asNonMember.privileges).not.toContain(
-      AuthorizationPrivilege.Contribute
-    );
+    expect(asNonMember.privileges).not.toContain('moveTask');
+    expect(asNonMember.privileges).not.toContain('respond');
 
     // Positive control on the page: the member is offered both.
     const memberCard = await openBoard(member!.page);
@@ -207,17 +198,19 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
     }
 
     // The server refuses the move to the non-member, and N stays put.
-    const refused = await moveTaskToColumn(
+    // Phoenix: a task's column is its stage; the move is `movePost(stage:)`.
+    const done = (await boardColumns(boardId)).find(c => c.name === 'Done')!;
+    const refused = await movePost(
       ids[N],
-      'Done',
+      { stage: done.id },
       TestUser.NON_SPACE_MEMBER
     );
-    expect(refused.data?.moveTaskToColumn).toBeFalsy();
-    // Refused for lack of MOVE_TASK, not for any other reason.
+    expect(refused.data?.movePost).toBeFalsy();
+    // Refused for lack of the move right, not for any other reason.
     expect(
       refused.error?.errors.map(e => e.code),
       'the non-member is refused'
-    ).toEqual(['FORBIDDEN_POLICY']);
+    ).toEqual([PhoenixErrorCode.FORBIDDEN]);
     expect(taskNamed(await readBoard(boardId), N).column).toBe('To Do');
   });
 });

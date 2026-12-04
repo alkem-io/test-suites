@@ -1,12 +1,6 @@
 import { test, expect, Page, Browser } from '@playwright/test';
-import { loginViaCrd } from '../helpers/login.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
-import {
-  delay,
-  digestTestTimeoutMs,
-  digestWindow,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { delay, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   baseUrl,
   markMailboxes,
@@ -14,7 +8,11 @@ import {
   newMailsOf,
   openChatPanel,
   password,
+  digestTestTimeoutMs,
+  digestWindow,
+  PUSH_COUNTER_GAP_REASON,
   pushPublishedTotal,
+  signIn,
   registerAndVerifyUser,
   sendMessage,
   SETUP_TIMEOUT_MS,
@@ -100,6 +98,9 @@ test.describe(
   'US1 - direct (1:1) message notifications',
   { tag: '@local-stack' },
   () => {
+    // PHOENIX GAP: every walk here reads the RabbitMQ push publish counter (and settles on the legacy
+    // notifications service's digest windows); Phoenix has neither — see PUSH_COUNTER_GAP_REASON.
+    test.skip(true, PUSH_COUNTER_GAP_REASON);
     test.describe.configure({ mode: 'serial' });
 
     // A run-unique suffix on every persona's first name — not just their email
@@ -148,7 +149,7 @@ test.describe(
     test('setup: A starts a 1:1 conversation with B', async ({ browser }) => {
       test.setTimeout(SETUP_TIMEOUT_MS);
       ({ context: aContext, page: aPage } = await newContextPage(browser));
-      await loginViaCrd(aPage, userAEmail, password, baseUrl);
+      await signIn(aPage, userAEmail);
       await openChatPanel(aPage);
       await aPage.getByRole('button', { name: 'New message' }).click();
       await aPage
@@ -198,7 +199,7 @@ test.describe(
       test.setTimeout(digestTestTimeoutMs(directEmail));
 
       const { context: bContext, page: bPage } = await newContextPage(browser);
-      await loginViaCrd(bPage, userBEmail, password, baseUrl);
+      await signIn(bPage, userBEmail);
       await bPage.goto(`${baseUrl}/user/me/settings/notifications`);
       // Rows sit in collapsed groups (client-web#10437); messaging is under User Notifications.
       await openSettingsSection(bPage, /^User Notifications/);
@@ -306,7 +307,7 @@ test.describe(
       // (FR-005) would still send A nothing. Push is already on for A (setup).
       const { context: aSettingsContext, page: aSettingsPage } =
         await newContextPage(browser);
-      await loginViaCrd(aSettingsPage, userAEmail, password, baseUrl);
+      await signIn(aSettingsPage, userAEmail);
       await aSettingsPage.goto(`${baseUrl}/user/me/settings/notifications`);
       await openSettingsSection(aSettingsPage, /^User Notifications/);
       const aEmailToggle = directEmailToggle(aSettingsPage);

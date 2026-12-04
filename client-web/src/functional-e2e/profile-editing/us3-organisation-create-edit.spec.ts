@@ -15,14 +15,7 @@
 // the user.
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import {
-  assignPlatformRole,
-  getUserToken,
-  readMyPlatformRoles,
-  RoleName,
-  TestUserManager,
-  updateOrganizationData,
-} from '@alkemio/tests-lib';
+import { TestUserManager } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import { grantCookieConsent } from '../helpers/cookies.helper';
 import {
@@ -42,6 +35,7 @@ import {
   orgKeywordsInput,
   organizationIdByNameId,
   orgSettingsUrl,
+  phoenixGap,
   pickCountry,
   registerDisposableUser,
   chipButtons,
@@ -67,7 +61,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   // Recorded at once, so a half-failed beforeAll is still cleaned.
   creator = await registerDisposableUser(`orgcreator ${RUN}`);
   creatorPage = await openPersonaPage(browser, creator.email);
@@ -86,13 +80,21 @@ test.afterAll(async () => {
   ]);
 });
 
-const myPlatformRoles = async (): Promise<string[]> =>
-  must(
-    await readMyPlatformRoles({
-      bearerToken: await getUserToken(creator!.email),
-    }),
-    'readMyPlatformRoles'
-  ).platform.roleSet.myRoles as string[];
+// The legacy role names the walks were written against; Phoenix's are PlatformRole (lowercase, from the lib).
+const RoleName = {
+  Admin: 'admin',
+  Associate: 'associate',
+  FeatureOrganizationCreator: 'feature-organization-creator',
+} as const;
+
+// PHOENIX GAP stubs: the walks are skipped (no createOrganization); kept so the bodies compile. When Phoenix can
+// create organisations: platform roles are `setPlatformRoles` by a roles-admin (never on yourself) and read back
+// with `readViewer(...).viewer.platformRoles`; organisation edits go through `updateActor`.
+const myPlatformRoles = async (): Promise<string[]> => phoenixGap('platform roles of the creator');
+const assignPlatformRole = async (_userId: string, _role: string): Promise<{ data: unknown }> =>
+  phoenixGap('grant feature organization creator');
+const updateOrganizationData = async (_input: { ID: string; profileData: { description: string } }): Promise<{ data: unknown }> =>
+  phoenixGap('seed organisation description');
 
 const EMPTY_STATE = "You're not associated with any organisations yet.";
 
@@ -140,6 +142,11 @@ const NAME_2 = `W2 Org Two ${RUN}`;
 const NAME_3 = `W2 Org Three ${RUN}`;
 
 test.describe('W2 journey 7 — an organisation created from User Settings', () => {
+  // PHOENIX GAP: organisations cannot be created (no `createOrganization` mutation — deferred per the phoenix
+  // schema, actors.graphql) nor deleted, so the walk has no subject. CLIENT GAP too: the Organisations tab of User
+  // Settings still reads the legacy `useUserOrganizationIds`-family hooks (userPages/settings/organizations/
+  // CrdUserOrganizationsTab.tsx), so even H1-1 (only the offer) cannot render its empty state.
+  test.skip(true, 'PHOENIX GAP: no createOrganization; CLIENT GAP: Organisations tab on legacy GraphQL');
   test('H1-1 only a user holding Feature Organization Creator is offered "Create Organisation"', async () => {
     const page = creatorPage!.page;
 

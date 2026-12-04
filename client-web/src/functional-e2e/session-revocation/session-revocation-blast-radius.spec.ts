@@ -11,6 +11,7 @@
 // never hard-coded, and no anonymous-actor id is asserted.
 
 import { expect, test } from '@playwright/test';
+import type { GraphqlActor } from '@alkemio/tests-lib';
 import {
   logoutMenuItem,
   userMenuAvatar,
@@ -19,9 +20,10 @@ import {
   baseUrl,
   closeSessions,
   credentialOf,
-  deleteUserAsGlobalAdmin,
-  deleteUserIfPresent,
   DisposableUser,
+  endAccount,
+  endAccountIfPresent,
+  waitUntilRefused,
   expectNotTheUser,
   expectRefused,
   expectResolvesTo,
@@ -44,6 +46,8 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
   let victimSession: LoggedInSession | undefined;
   let bystanderSession: LoggedInSession | undefined;
   let signedOutSession: LoggedInSession | undefined;
+  /** The victim's credential, ended in SRB-E3 — SRB-N2's "ended" sample. */
+  let victimEndedCredential: GraphqlActor | undefined;
 
   test.beforeAll(async ({ browser }) => {
     // Three registrations (verification mail each) + three SPA sign-ins.
@@ -58,14 +62,16 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
 
   test.afterAll(async () => {
     await closeSessions(victimSession, bystanderSession, signedOutSession);
-    // No-ops for the two subjects the walks deleted; fails loudly otherwise.
-    await deleteUserIfPresent(victim?.userId);
-    await deleteUserIfPresent(bystander?.userId);
-    await deleteUserIfPresent(signedOut?.userId);
+    // Idempotent for the two subjects the walks already ended.
+    // PHOENIX GAP: no user deletion — only the identities are removed.
+    await endAccountIfPresent(victim);
+    await endAccountIfPresent(bystander);
+    await endAccountIfPresent(signedOut);
   });
 
   test('SRB-E3 — blast radius: a second, unrelated user is untouched', async () => {
     const victimCredential = await credentialOf(victimSession!.context);
+    victimEndedCredential = victimCredential;
     const bystanderCredential = await credentialOf(bystanderSession!.context);
 
     // Both sessions are real before the deletion.
@@ -80,11 +86,10 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
       'bystander before'
     );
 
-    const deletion = await deleteUserAsGlobalAdmin(victim!.userId, {
-      deleteIdentity: true,
-    });
-    expect(deletion.body?.errors).toBeUndefined();
-    expect(deletion.body?.data?.deleteUser?.id).toBe(victim!.userId);
+    // PHOENIX GAP: no deleteUser — the account is ended by removing its
+    // identity (see `endAccount`).
+    await endAccount(victim!);
+    await waitUntilRefused(victimCredential);
 
     // The victim's session is refused…
     expectRefused(await whoAmI(victimCredential), 'victim after');
@@ -132,12 +137,9 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
       'browser after sign-out'
     );
 
-    const deletion = await deleteUserAsGlobalAdmin(signedOut!.userId, {
-      deleteIdentity: true,
-    });
-    expect(deletion.status).toBe(200);
-    expect(deletion.body?.errors).toBeUndefined();
-    expect(deletion.body?.data?.deleteUser?.id).toBe(signedOut!.userId);
+    // PHOENIX GAP: no deleteUser — the account is ended by removing its
+    // identity (see `endAccount`).
+    await endAccount(signedOut!);
 
     // Revoking an index entry that no longer resolves surfaces no new failure
     // mode: still not the user, and no server error.
@@ -166,7 +168,15 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
       'the genuine session cookies'
     );
 
-    // The same cookies with never-issued values, and no cookies at all.
+    // The same cookies with never-issued values, no cookies at all, and an
+    // ENDED session (the victim's, ended in SRB-E3).
+    //
+    // Phoenix behaviour: the BFF refuses every session cookie it cannot
+    // resolve with 401 UNAUTHENTICATED — never-issued and ended alike — and
+    // serves a request with no cookie as the anonymous viewer. (The legacy
+    // server answered a never-issued cookie as anonymous.) So the
+    // no-existence-oracle property is: a forged cookie and an ended one are
+    // indistinguishable; no cookie at all is plain anonymous.
     const forged = cookies
       .map(({ name }) => `${name}=forged-${crypto.randomUUID()}`)
       .join('; ');
@@ -174,16 +184,17 @@ test.describe('Session revocation — blast radius and boundaries (server#6315)'
     try {
       const withoutCookie = await whoAmI(await credentialOf(context));
       const withForgedCookie = await whoAmI({ cookieHeader: forged });
+      const withEndedCookie = await whoAmI(victimEndedCredential!);
 
       expect(withoutCookie.status).toBe(200);
       expect(withoutCookie.errors).toEqual([]);
       expect(withoutCookie.userId).toBeNull();
 
+      expectRefused(withEndedCookie, 'the ended session');
       // Byte-identical: nothing tells a caller whether a session id ever
-      // existed. Read against SRB-G1: ENDED sessions are loudly refused,
-      // UNKNOWN ones are silently anonymous. Assert both or neither.
-      expect(withForgedCookie.status).toBe(withoutCookie.status);
-      expect(withForgedCookie.raw).toBe(withoutCookie.raw);
+      // existed.
+      expect(withForgedCookie.status).toBe(withEndedCookie.status);
+      expect(withForgedCookie.raw).toBe(withEndedCookie.raw);
     } finally {
       await context.close();
     }

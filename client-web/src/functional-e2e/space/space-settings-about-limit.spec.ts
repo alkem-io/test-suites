@@ -16,14 +16,17 @@
 // `callouts/0.10callout-description-limit.spec.ts`.
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { readSpaceAbout, TestScenarioFactory, TestUser } from '@alkemio/tests-lib';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readSpace, TestUser } from '@alkemio/tests-lib';
+import {
+  TestScenarioFactory,
+  type OrganizationWithSpaceModel,
+  type TestScenarioConfig,
+} from '../helpers/scenario.helper';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const test = createPersonaTest('space.admin@alkem.io');
 
 // client-web `LONG_MARKDOWN_TEXT_LENGTH` / `SPACE_ABOUT_TEXT_LENGTH`; server `about.why`/`who` limit.
@@ -172,15 +175,16 @@ const expectTooltip = async (
 const aboutLengths = async (
   spaceId: string
 ): Promise<{ what: number; why: number; who: number }> => {
-  const data = must(
-    await readSpaceAbout(spaceId, TestUser.GLOBAL_ADMIN),
-    `read about of space ${spaceId}`
-  );
-  const a = data.lookup.space!.about;
+  const space = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `read about of space ${spaceId}`).node as {
+    about: { description: string | null };
+    aboutFacets: { facets: { name: string; value: unknown }[] };
+  };
+  // Phoenix: What is the About description; Why and Who are the About's `core.purpose` facet ({ why, who }).
+  const purpose = (space.aboutFacets.facets.find(f => f.name === 'purpose')?.value ?? {}) as { why?: string; who?: string };
   return {
-    what: a.profile.description?.length ?? 0,
-    why: a.why?.length ?? 0,
-    who: a.who?.length ?? 0,
+    what: space.about.description?.length ?? 0,
+    why: purpose.why?.length ?? 0,
+    who: purpose.who?.length ?? 0,
   };
 };
 

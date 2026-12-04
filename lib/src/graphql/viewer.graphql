@@ -17,6 +17,8 @@ query Viewer {
         firstName
         lastName
         email
+        settings
+        notificationPrefs
       }
     }
     account {
@@ -115,6 +117,16 @@ query PlatformConfig {
     versions {
       server
     }
+    telemetry {
+      environment
+      apm {
+        rumEnabled
+        endpoint
+      }
+      sentry {
+        enabled
+      }
+    }
     storage {
       maxFileSize
       allowedMime
@@ -147,6 +159,27 @@ query PlatformConfig {
       name
       usagePriority
       effectiveEntitlement
+    }
+  }
+}
+
+query ViewerHosted {
+  viewer {
+    id
+    account {
+      id
+      hosted {
+        spaces {
+          id
+          handle
+        }
+        packs {
+          id
+        }
+        agents {
+          id
+        }
+      }
     }
   }
 }

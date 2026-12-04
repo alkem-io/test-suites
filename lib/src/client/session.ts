@@ -58,11 +58,30 @@ const isRedirect = (status: number) => status >= 300 && status < 400;
 
 export class LoginError extends Error {}
 
-/** Signs `email` in through the BFF and returns its session cookie. */
+/**
+ * Signs `email` in through the BFF and returns its session cookie. A transient failure of the redirect chain
+ * (seen under load: the callback sets no cookie) is retried up to twice; a refused password or an unverified
+ * address fails at once.
+ */
 export const loginWithPassword = async (
   email: string,
   password: string = testConfig.password,
 ): Promise<Session> => {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await loginOnce(email, password);
+    } catch (e) {
+      lastError = e;
+      const message = String((e as Error)?.message ?? e);
+      if (/refused by Kratos|not verified/.test(message)) throw e;
+      await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+    }
+  }
+  throw lastError;
+};
+
+const loginOnce = async (email: string, password: string): Promise<Session> => {
   const jar = new CookieJar();
   const send = async (url: string, init: RequestInit = {}) => {
     const response = await fetch(url, {
@@ -109,8 +128,10 @@ export const loginWithPassword = async (
     },
   };
   let sessionCookie: string | undefined;
+  const hops: string[] = [];
   for (let hop = 0; hop < 20 && next; hop++) {
     const { response, set } = await send(next.url, next.init);
+    hops.push(`${response.status} ${next.url.split('?')[0]}`);
     if (new URL(next.url).pathname === '/api/auth/oidc/callback') {
       sessionCookie = set.find(name => !name.startsWith('ory_') && !name.startsWith('csrf_token'));
     }
@@ -139,7 +160,7 @@ export const loginWithPassword = async (
     next = { url: location.toString(), init: {} };
   }
   if (!sessionCookie) {
-    throw new LoginError(`login of ${email}: the BFF callback set no session cookie`);
+    throw new LoginError(`login of ${email}: the BFF callback set no session cookie (chain: ${hops.join(' → ')})`);
   }
   return {
     email,

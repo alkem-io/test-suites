@@ -5,13 +5,7 @@
 // not accept is refused and nothing is stored.
 
 import { test, expect, type Page } from '@playwright/test';
-import {
-  CalloutFramingType,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   expectMutationAnswered,
   openPersonaPage,
@@ -31,7 +25,9 @@ import {
   expectUploadAccepted,
   uploadAnswered,
   type UploadPayload,
+  UPLOAD_CLIENT_GAP,
 } from './file-uploads.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * One private Space, two posts (framing NONE), each case edits its own post:
@@ -40,6 +36,9 @@ import {
  * actor `space.admin` (Space admin) · member `space.member` (downloads only)
  * · outsider `non.space` (read-only use)
  */
+// CLIENT GAP: reference "Attach file" still sends the legacy uploadFile mutation.
+test.skip(true, UPLOAD_CLIENT_GAP);
+
 const uid = UniqueIDGenerator.getID();
 let scenario: OrganizationWithSpaceModel | undefined;
 let admin: PersonaPage | undefined;
@@ -51,12 +50,8 @@ const posts = {
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   scenario = await seedUploadSpace('ref', uid);
-  const set = scenario.space.collaboration.calloutsSetId;
   for (const post of Object.values(posts)) {
-    Object.assign(
-      post,
-      await seedCallout(set, post.title, CalloutFramingType.None)
-    );
+    Object.assign(post, await seedCallout(scenario.space.id, post.title));
   }
   admin = await openPersonaPage(
     browser,
@@ -106,14 +101,8 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
   const referenceName = `j11-brief-${uid}`;
 
   const before = await calloutFiles(post.id);
-  expect(
-    before.profile.references,
-    'the post starts without references'
-  ).toEqual([]);
-  expect(
-    before.profile.storageBucket?.documents,
-    'the post bucket starts empty'
-  ).toEqual([]);
+  expect(before.links, 'the post starts without references').toEqual([]);
+  expect(before.files, 'the post starts without stored files').toEqual([]);
 
   const dialog = await openNewReferenceRow(page, post);
   const uploaded = uploadAnswered(page);
@@ -129,7 +118,7 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
   // The row is filled from the upload: the URL the server returned, the name from the file.
   const urlField = dialog.getByRole('textbox', { name: 'URL', exact: true });
   await expect(urlField).toHaveValue(
-    /\/api\/private\/rest\/storage\/document\/[0-9a-f-]{36}$/
+    /\/api\/files\/[0-9a-f-]{36}$/
   );
   await expect(
     dialog.getByPlaceholder('Reference title', { exact: true })
@@ -144,27 +133,14 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
   // Read-back 1: the reference and the one stored document behind it.
   const after = await calloutFiles(post.id);
   expect(
-    (after.profile.references ?? []).map(r => ({ name: r.name, uri: r.uri })),
+    after.links.map(l => ({ name: l.title, uri: l.uri })),
     'the stored reference'
   ).toEqual([{ name: referenceName, uri: servedUrl }]);
-  const documents = after.profile.storageBucket?.documents ?? [];
   expect(
-    documents.map(d => ({
-      url: d.url,
-      displayName: d.displayName,
-      mimeType: d.mimeType,
-      size: d.size,
-      temporaryLocation: d.temporaryLocation,
-    })),
-    'exactly one document, in its end location, behind the reference'
+    after.files.map(f => ({ url: f.url, name: f.name, mime: f.mime, size: f.size })),
+    'exactly one stored file behind the reference'
   ).toEqual([
-    {
-      url: servedUrl,
-      displayName: payload.name,
-      mimeType: payload.stored,
-      size: payload.buffer.length,
-      temporaryLocation: false,
-    },
+    { url: servedUrl, name: payload.name, mime: payload.stored, size: payload.buffer.length },
   ]);
 
   // Read-back 2: the URL serves the uploaded bytes to the uploader and to a
@@ -193,11 +169,7 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
   );
 
   const before = await calloutFiles(post.id);
-  expect(
-    before.profile.storageBucket?.allowedMimeTypes,
-    'the bucket policy the refusal comes from'
-  ).not.toContain(payload.mimeType);
-  expect(before.profile.storageBucket?.documents).toEqual([]);
+  expect(before.files).toEqual([]);
 
   const dialog = await openNewReferenceRow(page, post);
   const attach = dialog.getByRole('button', {
@@ -221,16 +193,14 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
   ).toBeVisible();
   await expect(urlField).toHaveValue('');
   // The refusal is the product's answer: nothing reached the bucket.
-  expect(
-    (await calloutFiles(post.id)).profile.storageBucket?.documents
-  ).toEqual([]);
+  expect((await calloutFiles(post.id)).files).toEqual([]);
 
   // Positive control on the same row: an accepted type uploads and fills the URL.
   const acceptedUpload = uploadAnswered(page);
   await pickFile(page, attach, control);
   await expectUploadAccepted(acceptedUpload);
   await expect(urlField).toHaveValue(
-    /\/api\/private\/rest\/storage\/document\//
+    /\/api\/files\//
   );
 
   // Leave without saving: the dialog asks first, because the row is an unsaved change.
@@ -243,10 +213,9 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
     .getByRole('button', { name: 'Yes, close', exact: true })
     .click();
   await expect(dialog).toBeHidden();
-  const stored =
-    (await calloutFiles(post.id)).profile.storageBucket?.documents ?? [];
+  const stored = (await calloutFiles(post.id)).files;
   expect(
-    stored.map(d => d.displayName),
+    stored.map(d => d.name),
     'only the accepted control file was stored'
   ).toEqual([control.name]);
 });

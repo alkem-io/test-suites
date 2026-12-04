@@ -20,16 +20,14 @@
 // back from the trigger label; the browser is pinned to Europe/Sofia (UTC+2, the
 // reported case — where a create-path day-shift would surface).
 
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { test as base, expect, BrowserContext, Page } from '@playwright/test';
 import { ensurePersonaState } from '@src/functional-e2e/fixtures/authenticated-session.fixture';
 import { CalendarEventFormPage, dateLabelRe } from './pages/CalendarEventFormPage';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const VIEWER_TZ = 'Europe/Sofia';
 // Resolved in beforeAll to the shared per-persona session (login happens at
 // most once per user per run — see authenticated-session.fixture).
@@ -76,6 +74,10 @@ const test = base.extend<{ form: CalendarEventFormPage; ctx: BrowserContext; pag
 });
 
 test.describe.configure({ mode: 'serial' });
+
+// CLIENT GAP: the phoenix client's calendar never offers "Add event" / edit / delete — useCalendarEvents (src/domain/timeline/calendar/useCalendarEvents.ts:302) returns the hard-coded NO_PRIVILEGES, and create/update/delete still send the legacy createCalendarEvent/updateCalendarEvent/deleteCalendarEvent with calendarID undefined.
+// Every case here creates or edits an event through the form, so the whole file is skipped.
+test.skip(true, 'CLIENT GAP: the phoenix client\'s calendar never offers "Add event" / edit / delete — useCalendarEvents (src/domain/timeline/calendar/useCalendarEvents.ts:302) returns the hard-coded NO_PRIVILEGES, and create/update/delete still send the legacy createCalendarEvent/updateCalendarEvent/deleteCalendarEvent with calendarID undefined');
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);

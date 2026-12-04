@@ -7,19 +7,18 @@
 // `aspect-ratio` on the <img> would silently re-crop every real banner).
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { TestScenarioFactory, TestUserManager, createPngFixture } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
+import { TestUserManager, createPngFixture } from '@alkemio/tests-lib';
 import { SpacePage, SpaceSettingsPage } from '../space/pages';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { openSettingsSection } from '../helpers/settings-section.helper';
+import { TestScenarioFactory, OrganizationWithSpaceModel, TestScenarioConfig } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
     storageStateName: 'space-banner-crop-default.json',
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 let baseScenario: OrganizationWithSpaceModel;
 

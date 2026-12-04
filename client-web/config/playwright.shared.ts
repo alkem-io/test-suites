@@ -26,7 +26,7 @@ import path from 'path';
  *                  report, for `playwright merge-reports` to join the runs of
  *                  several lanes into one report
  *   UI_HEADLESS    "false" to watch the browser (headless otherwise)
- *   ALKEMIO_BASE_URL  the app under test (default http://localhost:3000)
+ *   ALKEMIO_BASE_URL  the app under test (default http://localhost:3400)
  *
  * A browser matrix in CI is therefore one job per PW_BROWSER value running the
  * SAME config and the same project names, which keeps reports comparable.
@@ -34,7 +34,7 @@ import path from 'path';
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 export const IS_CI = !!process.env.CI;
 
 /** Repo-relative roots. Hand-authored suites live in `src/functional-e2e`;

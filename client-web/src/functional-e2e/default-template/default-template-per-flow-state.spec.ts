@@ -3,19 +3,13 @@
 
 import { expect, Page } from '@playwright/test';
 import { acceptCookiesIfVisible } from '@src/functional-e2e/helpers/cookies.helper';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { SpacePage, SpaceSettingsPage } from '../space/pages';
+import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 // ============================================================================
 // Helper Functions
@@ -90,17 +84,20 @@ async function selectTemplateInDialog(
       response
         .request()
         .postData()
-        ?.includes(
-          '"operationName":"SetDefaultCalloutTemplateOnInnovationFlowState"'
-        ) ?? false
+        ?.includes('"operationName":"SettingsSetStageTemplateDefault"') ??
+      false
   );
   await useThisTemplate.click();
   const body = await (await assignment).json();
   expect(body.errors, 'the assignment was refused').toBeUndefined();
-  expect(
-    body.data.setDefaultCalloutTemplateOnInnovationFlowState
-      .defaultCalloutTemplate.profile.displayName
-  ).toBe(templateName);
+  // Phoenix: setTemplateDefault(scope, "stage", stage, template) answers the scope's bindings.
+  const binding = (
+    body.data.setTemplateDefault as {
+      slot: string;
+      stage?: { defaultTemplate?: { about: { displayName: string } } | null };
+    }[]
+  ).find(entry => entry.slot === 'stage' && entry.stage?.defaultTemplate);
+  expect(binding?.stage?.defaultTemplate?.about.displayName).toBe(templateName);
   await expect(dialog).toBeHidden();
 }
 
@@ -143,11 +140,15 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
+// PHOENIX GAP: the legacy scenario also published an innovation pack ("Default Template Test Pack") with two
+// CALLOUT templates. Phoenix cannot create innovation packs, and a POST template cannot be created through the
+// served API at all: `createTemplate(scope, kind: POST, …)` answers UNAVAILABLE ("this template kind needs a
+// structural body", core log) and the `source:` argument that would capture a post (surface.graphql:646, sent by
+// the phoenix client only for SPACE templates) is not in the served schema (VALIDATION 422). `templates(scope,
+// POST)` and `library({ itemType: TEMPLATE, kinds: [POST] })` are both empty on the local stack, so there is no
+// post template to pick. Cases 3.x and 4.1 are skipped for that reason; 1.1 and 2.1 still walk the Layout tab.
 const scenarioConfig: TestScenarioConfig = {
   name: 'default-template-per-flow-state',
-  organization: {
-    verification: { setVerified: true },
-  },
   space: {
     about: {
       profile: {
@@ -168,38 +169,6 @@ const scenarioConfig: TestScenarioConfig = {
         allowMembersToCreateCallouts: true,
       },
     },
-  },
-  innovationPack: {
-    useBaseOrganization: true,
-    providerOrganization: {
-      about: {
-        profile: { displayName: 'Provider Org - Default Template Test' },
-      },
-      verification: { setVerified: true },
-    },
-    pack: {
-      displayName: 'Default Template Test Pack',
-      tags: ['default-template', 'test'],
-    },
-    visibility: { listedInStore: true, searchVisibility: 'PUBLIC' },
-    templates: [
-      {
-        type: 'CALLOUT' as any,
-        profileDisplayName: 'Default Post Template - Test',
-        calloutFramingType: 'NONE',
-        calloutResponseTypes: ['POST'],
-        calloutAllowedContributors: 'MEMBERS',
-        postDefaultDescription: 'This is the default post template content',
-      },
-      {
-        type: 'CALLOUT' as any,
-        profileDisplayName: 'Alternative Post Template - Test',
-        calloutFramingType: 'MEMO',
-        calloutResponseTypes: ['POST'],
-        calloutAllowedContributors: 'MEMBERS',
-        postDefaultDescription: 'Alternative template content',
-      },
-    ],
   },
 };
 
@@ -272,7 +241,7 @@ test.describe('Default Template Per Flow State', () => {
   });
 
   test.describe('Template Selection Flow', () => {
-    test('3.1 Add new default template for a flow state', async ({ page }) => {
+    test.skip('3.1 Add new default template for a flow state (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({ page }) => {
       const spacePage = new SpacePage(page, baseUrl);
 
       await spacePage.goto(baseScenario.space.nameId + '/settings/layout');
@@ -286,7 +255,7 @@ test.describe('Default Template Per Flow State', () => {
       await selectTemplateInDialog(page, 'Alternative Post Template - Test');
     });
 
-    test('3.2 Update existing default template', async ({ page }) => {
+    test.skip('3.2 Update existing default template (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({ page }) => {
       const spacePage = new SpacePage(page, baseUrl);
 
       await spacePage.goto(baseScenario.space.nameId + '/settings/layout');
@@ -306,7 +275,7 @@ test.describe('Default Template Per Flow State', () => {
     // Recorded cause of the stale default this case once showed: the previous selection clicked
     // the first "Use template" control on the page, the first listed card's, so 3.1 and 3.2
     // assigned the same template.
-    test('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416)', async ({
+    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416) (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({
       browser,
     }) => {
       // Create new context and login as Space Member

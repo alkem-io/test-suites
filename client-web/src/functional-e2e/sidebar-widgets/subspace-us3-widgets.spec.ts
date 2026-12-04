@@ -8,8 +8,8 @@
 // such and not as a product red.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { SidebarWidget } from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { SidebarWidget } from './sidebar-widgets.helpers';
 import { L0_DEFAULT_SIDEBARS } from './sidebar-widgets.helpers';
 import {
   myPrivileges,
@@ -152,6 +152,7 @@ test.describe('086 US3 — permission gates and out-of-vocabulary values on the 
   });
 
   test('S-06 — an L0 tab list on an L1: Apply / Join is skipped on render and kept at its index on save', async () => {
+    test.skip(true, 'CLIENT GAP: the subspace Settings route is guarded by NonSpaceAdminRedirect, which reads the legacy SpacePrivileges query (worktrees/phoenix/client-web src/domain/spaceAdmin/routing/NonSpaceAdminRedirect.tsx, generated/ not generated-v2); Phoenix rejects it (422 VALIDATION), so the subspace admin (UPDATE on the subspace per readSpace can) is redirected to /restricted and Settings > Layout never renders');
     const f = fixture!;
     const first = (await readPhases(f.alpha.id)).phases[0];
     const l0Tab1 = L0_DEFAULT_SIDEBARS[0];

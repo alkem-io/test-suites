@@ -1,12 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
-import { loginViaCrd } from '../helpers/login.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
-import {
-  delay,
-  digestTestTimeoutMs,
-  digestWindow,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { delay, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   baseUrl,
   conversationNamesOf,
@@ -16,7 +10,11 @@ import {
   openChatPanel,
   openConversationByName,
   password,
+  digestTestTimeoutMs,
+  digestWindow,
+  PUSH_COUNTER_GAP_REASON,
   pushPublishedTotal,
+  signIn,
   registerAndVerifyUser,
   sendMessage,
   SETUP_TIMEOUT_MS,
@@ -100,6 +98,9 @@ test.describe(
   'US2 - group message notifications',
   { tag: '@local-stack' },
   () => {
+    // PHOENIX GAP: every walk here reads the RabbitMQ push publish counter (and settles on the legacy
+    // notifications service's digest windows); Phoenix has neither — see PUSH_COUNTER_GAP_REASON.
+    test.skip(true, PUSH_COUNTER_GAP_REASON);
     test.describe.configure({ mode: 'serial' });
 
     // A run-unique suffix on every persona's first name — not just their email
@@ -183,7 +184,7 @@ test.describe(
     }) => {
       test.setTimeout(digestTestTimeoutMs([groupPush, groupEmail]));
 
-      await loginViaCrd(page, userAEmail, password, baseUrl);
+      await signIn(page, userAEmail);
       await openChatPanel(page);
       await page.getByRole('button', { name: 'New message' }).click();
       const search = page.getByRole('textbox', { name: 'Search people…' });
@@ -241,7 +242,7 @@ test.describe(
       test.setTimeout(digestTestTimeoutMs(groupEmail));
 
       const { context: bContext, page: bPage } = await newContextPage(browser);
-      await loginViaCrd(bPage, userBEmail, password, baseUrl);
+      await signIn(bPage, userBEmail);
       await bPage.goto(`${baseUrl}/user/me/settings/notifications`);
       // Rows sit in collapsed groups (client-web#10437); messaging is under User Notifications.
       await openSettingsSection(bPage, /^User Notifications/);
@@ -253,7 +254,7 @@ test.describe(
       await bContext.close();
 
       const { context: aContext, page: aPage } = await newContextPage(browser);
-      await loginViaCrd(aPage, userAEmail, password, baseUrl);
+      await signIn(aPage, userAEmail);
       await openConversationByName(aPage, groupName);
       const mailboxes = await markMailboxes(everyone());
       await sendMessage(
@@ -306,7 +307,7 @@ test.describe(
       // D has the channel enabled too — proves absence is membership-driven,
       // not merely "D never opted in" (mirrors test-suites:T004 negative matrix).
       const { context: dContext, page: dPage } = await newContextPage(browser);
-      await loginViaCrd(dPage, userDEmail, password, baseUrl);
+      await signIn(dPage, userDEmail);
       await dPage.goto(`${baseUrl}/user/me/settings/notifications`);
       // Rows sit in collapsed groups (client-web#10437); messaging is under User Notifications.
       await openSettingsSection(dPage, /^User Notifications/);
@@ -335,7 +336,7 @@ test.describe(
       await delay(groupEmail.maxDelayGraceMs);
 
       const { context: aContext, page: aPage } = await newContextPage(browser);
-      await loginViaCrd(aPage, userAEmail, password, baseUrl);
+      await signIn(aPage, userAEmail);
       await openConversationByName(aPage, groupName);
       const mailboxes = await markMailboxes(everyone());
       await sendMessage(aPage, 'US2-AS3 D is not a member of this group');
@@ -389,7 +390,7 @@ test.describe(
       test.setTimeout(digestTestTimeoutMs(groupPush, { cycles: 3 }));
 
       const { context: aContext, page: aPage } = await newContextPage(browser);
-      await loginViaCrd(aPage, userAEmail, password, baseUrl);
+      await signIn(aPage, userAEmail);
       await openConversationByName(aPage, groupName);
 
       const baselineBeforeRemoval = await pushPublishedTotal();
@@ -484,7 +485,7 @@ test.describe(
       // an EXACT delta of 1 rather than 2) lives in the server-api negative
       // matrix, which keeps two members precisely so the comparison is real.
       const { context: bContext, page: bPage } = await newContextPage(browser);
-      await loginViaCrd(bPage, userBEmail, password, baseUrl);
+      await signIn(bPage, userBEmail);
       await bPage.goto(`${baseUrl}/user/me/settings/notifications`);
       // Rows sit in collapsed groups (client-web#10437); messaging is under User Notifications.
       await openSettingsSection(bPage, /^User Notifications/);
@@ -496,7 +497,7 @@ test.describe(
       await bContext.close();
 
       const { context: aContext, page: aPage } = await newContextPage(browser);
-      await loginViaCrd(aPage, userAEmail, password, baseUrl);
+      await signIn(aPage, userAEmail);
       await openConversationByName(aPage, groupName);
 
       const baselineBefore = await pushPublishedTotal();

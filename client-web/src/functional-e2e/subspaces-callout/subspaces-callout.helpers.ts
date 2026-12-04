@@ -1,4 +1,134 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import {
+  Audience,
+  PostKind,
+  TestUser,
+  createPost,
+  createSpace,
+  readViewer,
+  setReferences,
+  setRoles,
+  setSpaceAudience,
+  unwrap,
+  updateSpace,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
+
+/**
+ * Phoenix fixture builders for the subspaces-callout walks (the legacy
+ * createSpaceOnAccount / createSubspaceWithData / createCalloutWithData calls).
+ *
+ * - The fixture is hosted on the admin persona's own account (admin@alkem.io).
+ * - A subspace's Why / Who are the `core.purpose` About facet ({ why, who }), as
+ *   the phoenix client's About settings write them; What is the description.
+ * - A "Subspaces" callout is a post of kind `spaces`; its settings are
+ *   `{ card_variant: 'compact' | 'expanded', selection: { mode: 'auto' | 'custom' } }`
+ *   and a custom selection's targets are the post's `item` references.
+ */
+export const FIXTURE_ADMIN: GraphqlActor = TestUser.GLOBAL_ADMIN;
+
+export async function adminIdentity(): Promise<{ userId: string; accountId: string }> {
+  const viewer = unwrap(await readViewer(FIXTURE_ADMIN), 'viewer').viewer;
+  return { userId: viewer.actor!.id, accountId: viewer.account!.id };
+}
+
+export type FixtureSpaceInit = {
+  handle: string;
+  displayName: string;
+  tagline?: string;
+  /** The About "What". */
+  description?: string;
+  why?: string;
+  who?: string;
+  tags?: string[];
+  privacy?: 'PUBLIC' | 'PRIVATE';
+  /** Drop the creator's `lead` role (Phoenix makes the creator admin, lead and member). */
+  noLeads?: boolean;
+};
+
+/** Creates a top-level space (account) or a subspace (parent); returns its id and handle. */
+export async function createFixtureSpace(
+  where: { account?: string; parent?: string },
+  init: FixtureSpaceInit,
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<{ id: string; handle: string }> {
+  const created = unwrap(
+    await createSpace(
+      {
+        ...where,
+        handle: init.handle,
+        displayName: init.displayName,
+        tagline: init.tagline,
+        description: init.description,
+        tags: init.tags,
+      },
+      actor
+    ),
+    `createSpace(${init.displayName})`
+  ).createSpace.node as { id: string; handle: string };
+  if (init.why !== undefined || init.who !== undefined) {
+    unwrap(
+      await updateSpace(
+        created.id,
+        {
+          about: {
+            facets: [
+              {
+                namespace: 'core',
+                name: 'purpose',
+                value: { why: init.why ?? '', who: init.who ?? '' },
+              },
+            ],
+          },
+        },
+        actor
+      ),
+      `purpose of ${init.displayName}`
+    );
+  }
+  unwrap(
+    await setSpaceAudience(
+      created.id,
+      init.privacy === 'PRIVATE' ? Audience.Restricted : Audience.Public,
+      actor
+    ),
+    `audience of ${init.displayName}`
+  );
+  if (init.noLeads) {
+    const { userId } = await adminIdentity();
+    unwrap(await setRoles(created.id, userId, ['admin', 'member'], actor), `drop lead on ${init.displayName}`);
+  }
+  return created;
+}
+
+/** Creates a published "Subspaces" post (kind `spaces`) on a space; returns its id. */
+export async function createSpacesPost(
+  spaceId: string,
+  title: string,
+  opts: {
+    cardVariant?: 'COMPACT' | 'EXPANDED';
+    selection?: { mode: 'AUTO' | 'CUSTOM'; selectedIds?: string[] };
+  } = {},
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<string> {
+  const settings: Record<string, unknown> = {};
+  if (opts.cardVariant) settings.card_variant = opts.cardVariant.toLowerCase();
+  if (opts.selection) settings.selection = { mode: opts.selection.mode.toLowerCase() };
+  const post = unwrap(
+    await createPost(
+      { parent: spaceId, kind: PostKind.SPACES, displayName: title, settings, publish: true },
+      actor
+    ),
+    `createSpacesPost(${title})`
+  ).createPost.node as { id: string };
+  if (opts.selection?.selectedIds?.length) {
+    unwrap(
+      await setReferences(post.id, 'item', opts.selection.selectedIds, actor),
+      `select spaces of ${title}`
+    );
+  }
+  return post.id;
+}
 
 /**
  * Shared DOM helpers for the subspaces-callout walks. They encode the two facts
@@ -38,8 +168,11 @@ export function newFixtureTree(): FixtureTree {
  */
 export async function deleteFixtureTree(
   tree: FixtureTree,
-  deleteSpace: (id: string) => Promise<unknown>
+  deleteSpace?: (id: string) => Promise<unknown>
 ): Promise<void> {
+  // PHOENIX GAP: spaces cannot be deleted (no deleteSpace mutation); every
+  // fixture handle is run-unique, so the tree is left on the stack.
+  if (!deleteSpace) return;
   const failures: string[] = [];
   const attempt = async (id: string) => {
     try {
@@ -167,3 +300,43 @@ export async function readExcerptClamps(article: Locator): Promise<{
     };
   }, EXCERPT_SELECTOR);
 }
+
+/**
+ * PHOENIX GAP: a post of kind `spaces` (a legacy "Subspaces" callout) is served with `content: null` — Phoenix never
+ * assembles `SpacesContent` (phoenix internal/adapter/postgres/post_face.go `assemblePostContent` has no spaces case;
+ * resolver/posts.go's content switch has none either), so the phoenix client's SpaceCollectionConnector renders "No
+ * subspaces found" for every Subspaces post. Probe 2026-12-03: createPost(kind spaces, settings {}, {card_variant:
+ * 'expanded'}, {selection:{mode:'auto'}}) on a space with one subspace → node.content === null as the platform admin.
+ */
+export const SPACES_CONTENT_GAP =
+  'PHOENIX GAP: Post.content is null for a `spaces` post (SpacesContent not assembled), so no subspace card renders';
+
+/** The spaces a Subspaces post serves to `viewer`, each with the About fields its card reads. */
+// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no spaces-post/About read yet (listed as a wanted lib addition)
+export const SPACES_POST_ABOUT = `
+  query SpacesPostAbout($id: UUID!) {
+    node(id: $id) {
+      id
+      ... on Post {
+        content {
+          ... on SpacesContent {
+            hasHiddenSpaces
+            spaces {
+              id
+              about { displayName tagline description facets { namespace name value } }
+            }
+          }
+        }
+      }
+    }
+  }`;
+// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no spaces-post/About read yet (listed as a wanted lib addition)
+export const SPACE_ABOUT = `
+  query SpaceAboutDirect($id: UUID!) {
+    node(id: $id) {
+      id
+      ... on Space {
+        about { displayName tagline description facets { namespace name value } }
+      }
+    }
+  }`;

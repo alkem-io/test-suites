@@ -187,10 +187,6 @@ fragment TemplateFields on Template {
     ...AboutFields
   }
   tags
-  scope {
-    id
-    entityType
-  }
   settings
   ready
   body {

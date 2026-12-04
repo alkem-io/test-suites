@@ -9,31 +9,20 @@
 // cluster does not provide.
 
 import { BrowserContext, expect, Page } from '@playwright/test';
-import {
-  ingestSearchFromScratch,
-  searchIngestTimeoutMs,
-  searchSpacesAndSubspaces,
-  SpacePrivacyMode,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-  updateSpaceSettingsData,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { Audience, setSpaceAudience, TestUser, TestUserManager, UniqueIDGenerator, type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
 import {
   createAuthenticatedSessionFixture,
   ensurePersonaState,
 } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
+import { SpacePrivacyMode, TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
     storageStateName: 'explore-spaces-search-count.json',
   });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 // A run-unique word in every display name ("l0-<word>-…", "l1-<word>",
 // "l2-<word>"): the search matches this file's three spaces and nothing else.
@@ -56,12 +45,29 @@ let baseScenario: OrganizationWithSpaceModel;
 
 const setSubspacePrivacy = async (mode: SpacePrivacyMode) =>
   must(
-    await updateSpaceSettingsData({
-      spaceID: baseScenario.subspace.id,
-      settings: { privacy: { mode } },
-    }),
+    await setSpaceAudience(
+      baseScenario.subspace.id,
+      mode === SpacePrivacyMode.Public ? Audience.Public : Audience.Restricted,
+      TestUser.GLOBAL_ADMIN
+    ),
     `set the subspace ${mode}`
   );
+
+/**
+ * PHOENIX GAP: GraphQL `search` is not served (WP-SRCH1 pending) and there is no
+ * search ingest to trigger, so these stand-ins only keep the walk's shape; the
+ * describe below is skipped until Phoenix serves search.
+ */
+const searchIngestTimeoutMs = () => 120_000;
+const ingestSearchFromScratch = async (): Promise<GraphqlResult<unknown>> => {
+  throw new Error('PHOENIX GAP: no search ingest (WP-SRCH1)');
+};
+const searchSpacesAndSubspaces = async (
+  _terms: string[],
+  _actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<GraphqlResult<{ search: { spaceResults: { total: number } } }>> => {
+  throw new Error('PHOENIX GAP: GraphQL search is not served (WP-SRCH1)');
+};
 
 const searchFor = async (page: Page) => {
   await page.goto(`${baseUrl}/spaces`);
@@ -95,6 +101,9 @@ const chooseFilter = async (page: Page, option: string) => {
 };
 
 test.describe('Explore Spaces - search count', { tag: '@local-stack' }, () => {
+  // PHOENIX GAP: the Spaces explorer's server-side search (GraphQL `search`,
+  // spaceResults.total) is not served by Phoenix yet (WP-SRCH1).
+  test.skip(true, 'PHOENIX GAP: GraphQL search is not served (WP-SRCH1)');
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(120_000 + searchIngestTimeoutMs());
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);

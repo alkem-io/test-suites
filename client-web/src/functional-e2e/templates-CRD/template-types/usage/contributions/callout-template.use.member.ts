@@ -1,12 +1,5 @@
 import { Browser, expect } from '@playwright/test';
-import {
-  CalloutContributionType,
-  createContributionOnCallout,
-  readCalloutsSetCalloutResponses,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { createPost, PostKind, readPostResponses, readSpacePosts, TestUser, TestUserManager, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
 import {
   must,
   sessionActor,
@@ -14,6 +7,20 @@ import {
 import { openPersonaPage } from '@src/functional-e2e/helpers/space-access.helper';
 import { CalloutTemplateForm } from '../../forms/callout/callout-template-form.models';
 import { getCreateContributionDialog } from './callout-template.use.contributions';
+
+/**
+ * Phoenix: the callouts set is the space (calloutsSetId = space id), a callout is a top-level post and a
+ * contribution is a response post under it.
+ */
+const calloutsNamed = async (spaceId: string, title: string, actor: GraphqlActor) =>
+  must(await readSpacePosts({ space: spaceId, first: 100 }, actor), 'read back the space posts')
+    .spacePosts.edges.map(e => e.node)
+    .filter(post => post.about.displayName === title);
+
+const responsesOf = async (postId: string, actor: GraphqlActor) =>
+  must(await readPostResponses({ id: postId, first: 100 }, actor), 'read back the responses').post?.responses.edges.map(
+    e => e.node
+  ) ?? [];
 
 /**
  * The space MEMBER — not the admin who built the template and published the
@@ -73,22 +80,14 @@ export const verifyMemberAddsPost = async (
     ).toBeVisible();
 
     // Server: the post is on that callout, created by the member.
-    const set = must(
-      await readCalloutsSetCalloutResponses(
-        calloutsSetId,
-        await sessionActor(page)
-      ),
-      'read back the callouts set as the member'
-    );
-    const callouts = (set.lookup.calloutsSet?.callouts ?? []).filter(
-      c => c.framing.profile.displayName === templateData.calloutTitle
-    );
+    const memberActor = await sessionActor(page);
+    const callouts = await calloutsNamed(calloutsSetId, templateData.calloutTitle, memberActor);
     expect(callouts, 'one stored callout made from the template').toHaveLength(1);
-    const posts = callouts[0].contributions
-      .map(c => c.post)
-      .filter(p => p?.profile.displayName === memberPostTitle);
+    const posts = (await responsesOf(callouts[0].id, memberActor)).filter(
+      p => p.about.displayName === memberPostTitle
+    );
     expect(posts, 'the member post is stored once on that callout').toHaveLength(1);
-    expect(posts[0]?.createdBy?.id, 'created by the member').toBe(memberUser.id);
+    expect(posts[0]?.author?.id, 'created by the member').toBe(memberUser.id);
   } finally {
     await member.close();
   }
@@ -142,50 +141,28 @@ export const verifyMemberCannotAddPost = async (
     );
 
     const memberActor = await sessionActor(page);
-    const set = must(
-      await readCalloutsSetCalloutResponses(calloutsSetId, memberActor),
-      'read the callouts set as the member'
-    );
-    const callouts = (set.lookup.calloutsSet?.callouts ?? []).filter(
-      c => c.framing.profile.displayName === templateData.calloutTitle
-    );
+    const callouts = await calloutsNamed(calloutsSetId, templateData.calloutTitle, memberActor);
     expect(callouts, 'one stored callout made from the template').toHaveLength(1);
     const calloutID = callouts[0].id;
 
     const addPost = (displayName: string) => ({
-      calloutID,
-      type: CalloutContributionType.Post,
-      post: { profileData: { displayName } },
+      parent: calloutID,
+      kind: PostKind.TEXT,
+      displayName,
+      publish: true,
     });
     const memberTitle = `Member post ${UniqueIDGenerator.getID()}`;
-    const refused = await createContributionOnCallout(
-      addPost(memberTitle),
-      memberActor
-    );
-    expect(
-      refused.error?.errors.map(e => e.code),
-      'the member is refused'
-    ).toEqual(['CALLOUT_CLOSED']);
-    expect(refused.error?.errors[0].message).toContain(
-      'Only admins are allowed to contribute to this Callout'
-    );
+    const refused = await createPost(addPost(memberTitle), memberActor);
+    // Phoenix: a refused response is FORBIDDEN (legacy CALLOUT_CLOSED "Only admins are allowed to contribute").
+    expect(refused.error?.errors.map(e => e.code), 'the member is refused').toEqual(['FORBIDDEN']);
 
     const adminTitle = `Admin post ${UniqueIDGenerator.getID()}`;
     must(
-      await createContributionOnCallout(
-        addPost(adminTitle),
-        TestUser.SPACE_ADMIN
-      ),
+      await createPost(addPost(adminTitle), TestUser.SPACE_ADMIN),
       'the space admin adds a post to the same callout'
     );
 
-    const after = must(
-      await readCalloutsSetCalloutResponses(calloutsSetId, memberActor),
-      'read back the callouts set as the member'
-    );
-    const titles = (after.lookup.calloutsSet?.callouts ?? [])
-      .filter(c => c.id === calloutID)
-      .flatMap(c => c.contributions.map(x => x.post?.profile.displayName));
+    const titles = (await responsesOf(calloutID, memberActor)).map(p => p.about.displayName);
     expect(titles, "the admin's post is stored").toContain(adminTitle);
     expect(titles, "the member's post is not").not.toContain(memberTitle);
   } finally {

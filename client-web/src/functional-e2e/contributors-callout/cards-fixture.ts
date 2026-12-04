@@ -8,43 +8,18 @@
 // only ever *shown* on cards. Walks that need a signed-in viewer use the
 // harness personas, which are never modified here.
 
-import {
-  ActorType,
-  CalloutFramingType,
-  ContributorCollectionView,
-  assignRoleToOrganization,
-  assignRoleToUser,
-  assignRoleToVirtualContributor,
-  createCalloutWithData,
-  createOrganization,
-  deleteOrganization,
-  deleteUser,
-  findUsersPaginated,
-  getOrganizationIdByNameId,
-  readCalloutFramingContributors,
-  readOrganizationProfileTagsets,
-  readUserProfileTagsets,
-  readVirtualContributorProfileTagsets,
-  registerInAlkemioOrFail,
-  registerInKratosOrFail,
-  removeRoleFromUser,
-  TestUser,
-  updateOrganizationData,
-  updateSpaceSettingsData,
-  updateUserProfile,
-  updateVirtualContributorData,
-  verifyInKratosOrFail,
-  type SpacePrivacyMode,
-  type UpdateSpaceSettingsInput,
-  type UserInformationVisibility,
-} from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
+import { addToSpaceByInvitation, addToSubspace, Audience, createPost, execute, PostKind, readSpace, setSpaceAudience, SpaceRole, TestUser, readContributorsOfPost, type GraphqlResult } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
+import { deleteFixtureUser, fixtureAccount, registerFixtureUser } from '../helpers/users.helper';
 
-export type ContributorTypeName =
-  | 'USER'
-  | 'ORGANIZATION'
-  | 'VIRTUAL_CONTRIBUTOR';
+// Phoenix port notes:
+// - a Contributors callout is a `contributors` post whose settings are `{ types, default_type, view }`;
+// - PHOENIX GAP: its ContributorsContent serves only `settings` — `contributors` and `counts` are always null
+//   (phoenix internal/app/post_content.go, resolver/posts.go:351), so `apiCards` reads [] and no card renders;
+// - PHOENIX GAP: profile seeding (tagline, tags, location) is impossible — updateActor and setLabels answer
+//   UNAVAILABLE; organizations and virtual contributors cannot be created.
+
+export type ContributorTypeName = 'USER' | 'ORGANIZATION' | 'VIRTUAL_CONTRIBUTOR';
 
 /** The enrichment fields as the API delivers them — the oracle for the UI. */
 export type ApiCard = {
@@ -65,322 +40,118 @@ export type ProfileSeed = {
   location?: { city?: string; country?: string };
 };
 
-/**
- * A throwaway user WITH a Kratos identity, registered through the same
- * self-service path a real person takes (sign-up, e-mail verification, first
- * sign-in). An identity is what lets the user JOIN a Space: since
- * workspace#027 Slice B no actor can assign MEMBER on an L0 space, so the
- * lib's `assignRoleToUser` falls back to signing the user in and joining —
- * impossible for a `createUser`-made record, which has no identity unless the
- * Kratos admin API is reachable (it is not from the Playwright nightly).
- *
- * The display name is derived exactly as the registration derives it
- * (`first` = first word, `last` = the rest), so the card shows `displayName`
- * verbatim. The e-mail is the slug of the name, unique through the run token.
- */
-export const registerFixtureUser = async (
-  displayName: string
-): Promise<{ id: string; email: string }> => {
-  const [first, ...rest] = displayName.trim().split(/\s+/);
-  const last = rest.join(' ') || 'User';
-  const email = `${displayName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')}@alkem.io`;
-  const { verificationFlowId } = await registerInKratosOrFail(first, last, email);
-  await verifyInKratosOrFail(email, verificationFlowId);
-  const id = await registerInAlkemioOrFail(first, last, email);
-  return { id, email };
+/** Throwaway users with a real Kratos identity (registered + verified through self-service). */
+export { registerFixtureUser, deleteFixtureUser };
+
+const PHOENIX_TYPE: Record<ContributorTypeName, string> = {
+  USER: 'user',
+  ORGANIZATION: 'organization',
+  VIRTUAL_CONTRIBUTOR: 'virtual_contributor',
 };
 
-/** Removes a `registerFixtureUser` user together with its Kratos identity. */
-export const deleteFixtureUser = async (id: string): Promise<void> => {
-  const { deleteUser: deleted } = must(
-    await deleteUser(id, TestUser.GLOBAL_ADMIN, true),
-    `deleteUser(${id})`
-  );
-  if (deleted.id !== id) throw new Error(`deleted ${deleted.id} instead of ${id}`);
-};
-
-export const createContributorsCalloutViaApi = async (
-  calloutsSetID: string,
-  displayName: string
-): Promise<string> =>
+/** Creates a published Contributors post (all three types, users first, list view) on a space. */
+export const createContributorsCalloutViaApi = async (spaceId: string, displayName: string): Promise<string> =>
   must(
-    await createCalloutWithData({
-      calloutsSetID,
-      framing: { profile: { displayName }, type: CalloutFramingType.Contributors },
-      settings: {
-        framing: {
-          contributors: {
-            contributorTypes: [
-              ActorType.User,
-              ActorType.Organization,
-              ActorType.VirtualContributor,
-            ],
-            defaultContributorType: ActorType.User,
-            defaultView: ContributorCollectionView.List,
-          },
-        },
+    await createPost(
+      {
+        parent: spaceId,
+        kind: PostKind.CONTRIBUTORS,
+        displayName,
+        settings: { types: ['user', 'organization', 'virtual_contributor'], default_type: 'user', view: 'list' },
+        publish: true,
       },
-    }),
+      TestUser.GLOBAL_ADMIN
+    ),
     `createContributorsCallout(${displayName})`
-  ).createCalloutOnCalloutsSet.id;
+  ).createPost.node.id;
 
-/** Only the privacy block is sent — the other settings blocks are left as they are. */
-export const setSpacePrivacy = async (
-  spaceID: string,
-  privacy: {
-    mode?: 'PUBLIC' | 'PRIVATE';
-    userInformationVisibility?: 'FOLLOW_SPACE_VISIBILITY' | 'MEMBERS_ONLY';
-  }
-) => {
-  const settingsData: UpdateSpaceSettingsInput = {
-    spaceID,
-    settings: {
-      privacy: {
-        mode: privacy.mode as SpacePrivacyMode | undefined,
-        userInformationVisibility: privacy.userInformationVisibility as
-          | UserInformationVisibility
-          | undefined,
-      },
-    },
-  };
-  return must(
-    await updateSpaceSettingsData(settingsData),
-    `setSpacePrivacy(${spaceID})`
+/** Public (PUBLIC) or restricted (PRIVATE) audience. PHOENIX GAP: `userInformationVisibility` has no setting. */
+export const setSpacePrivacy = async (spaceId: string, privacy: { mode?: 'PUBLIC' | 'PRIVATE' }) => {
+  if (!privacy.mode) return;
+  must(
+    await setSpaceAudience(spaceId, privacy.mode === 'PUBLIC' ? Audience.Public : Audience.Restricted, TestUser.GLOBAL_ADMIN),
+    `setSpacePrivacy(${spaceId})`
   );
 };
 
-/** The enriched cards of one type, read as admin — the API-side oracle. */
-export const apiCards = async (
-  calloutID: string,
-  type: ContributorTypeName
-): Promise<ApiCard[]> =>
-  // The generated type labels the DateTime scalar as `Date` and absent fields
-  // as `undefined`; on the wire `joinedDate` is an ISO string and absent
-  // fields are `null` — the shape `ApiCard` records.
-  must(
-    await readCalloutFramingContributors(calloutID, type as ActorType),
-    `contributors(${type}) of ${calloutID}`
-  ).lookup.callout!.framing.contributors as unknown as ApiCard[];
-
-type Tagsets = { id: string; name: string }[];
-
-const PROFILE_OWNERS = {
-  user: {
-    tagsets: async (id: string): Promise<Tagsets> =>
-      must(await readUserProfileTagsets(id), `user ${id} tagsets`).user!.profile!
-        .tagsets!,
-    update: async (ID: string, profileData: ProfileData) =>
-      must(await updateUserProfile({ ID, profileData }), `updateUser ${ID}`),
-  },
-  organization: {
-    tagsets: async (id: string): Promise<Tagsets> =>
-      must(
-        await readOrganizationProfileTagsets(id),
-        `organization ${id} tagsets`
-      ).organization!.profile!.tagsets!,
-    update: async (ID: string, profileData: ProfileData) =>
-      must(
-        await updateOrganizationData({ ID, profileData }),
-        `updateOrganization ${ID}`
-      ),
-  },
-  virtualContributor: {
-    tagsets: async (id: string): Promise<Tagsets> =>
-      must(
-        await readVirtualContributorProfileTagsets(id),
-        `virtualContributor ${id} tagsets`
-      ).lookup.virtualContributor!.profile!.tagsets!,
-    update: async (ID: string, profileData: ProfileData) =>
-      must(
-        await updateVirtualContributorData({ ID, profileData }),
-        `updateVirtualContributor ${ID}`
-      ),
-  },
-} as const;
-
-/** The profile update the three owners share (`UpdateProfileInput` shape). */
-type ProfileData = {
-  tagline?: string;
-  location?: { city?: string; country?: string };
-  tagsets?: { ID: string; tags: string[] }[];
+/**
+ * The cards of one type, read as the platform admin — the API-side oracle. PHOENIX GAP: `contributors` is always
+ * null today, so this answers []. Role label, tags, joined date, website and associates count are not on the
+ * Phoenix card (null here).
+ */
+export const apiCards = async (calloutID: string, type: ContributorTypeName): Promise<ApiCard[]> => {
+  const data = must(
+    (await readContributorsOfPost(calloutID, TestUser.GLOBAL_ADMIN)) as unknown as GraphqlResult<{
+      node: { content?: { contributors?: { id: string; actorType: string; about: { displayName: string | null; tagline: string | null } | null }[] | null } | null } | null;
+    }>,
+    `contributors of ${calloutID}`
+  );
+  return (data.node?.content?.contributors ?? [])
+    .filter(c => c.actorType === PHOENIX_TYPE[type])
+    .map(c => ({
+      id: c.id,
+      displayName: c.about?.displayName ?? '',
+      roleLabel: null,
+      tagline: c.about?.tagline ?? null,
+      tags: null,
+      joinedDate: null,
+      website: null,
+      associatesCount: null,
+    }));
 };
 
-/** Set tagline / tagsets / location on a user, organization or VC profile. */
-export const setProfile = async (
-  owner: keyof typeof PROFILE_OWNERS,
-  id: string,
-  seed: ProfileSeed
-) => {
-  const def = PROFILE_OWNERS[owner];
-  const tagsets = await def.tagsets(id);
-  const profileData: ProfileData = {};
-  if (seed.tagline !== undefined) profileData.tagline = seed.tagline;
-  if (seed.location) profileData.location = seed.location;
-  if (seed.tags) {
-    profileData.tagsets = Object.entries(seed.tags).map(([name, tags]) => {
-      const tagset = tagsets.find(t => t.name === name);
-      if (!tagset) throw new Error(`${owner} ${id} has no '${name}' tagset`);
-      return { ID: tagset.id, tags };
-    });
-  }
-  await def.update(id, profileData);
+/** PHOENIX GAP: profile seeding answers UNAVAILABLE (updateActor / setLabels). */
+export const setProfile = async (owner: string, id: string, _seed: ProfileSeed): Promise<never> => {
+  throw new Error(`PHOENIX GAP: cannot seed the ${owner} profile ${id} (updateActor / setLabels UNAVAILABLE)`);
 };
 
 /**
- * Owns every entity a walk creates beyond its `TestScenarioFactory` scenario
- * and removes them children-first. Failures are collected and reported, never
- * swallowed.
+ * Owns the throwaway users a walk creates beyond its scenario. Users join a top-level space by invitation +
+ * acceptance (Phoenix admits no direct grant) and a subspace by a direct grant; organizations and VCs are a
+ * PHOENIX GAP.
  */
 export class CardsFixture {
   private readonly users: string[] = [];
-  private readonly organizations: string[] = [];
 
-  /**
-   * @param runToken unique per run and part of every display name this
-   * fixture creates. `graphqlErrorWrapper` retries a mutation after a
-   * connection reset even if the server already committed it, and
-   * `createUser` generates a fresh nameID per attempt — so a retried create
-   * leaves an untracked twin. `cleanUp` sweeps those by this token.
-   */
   constructor(private readonly runToken: string) {}
 
-  async user(
-    displayName: string,
-    roleSetID: string,
-    seed?: ProfileSeed,
-    roles: RoleName[] = [RoleName.Member]
-  ): Promise<string> {
+  async user(displayName: string, spaceId: string, seed?: ProfileSeed, roles: string[] = [SpaceRole.MEMBER]): Promise<string> {
     if (!displayName.includes(this.runToken)) {
-      throw new Error(
-        `"${displayName}" must contain the run token ${this.runToken}`
-      );
+      throw new Error(`"${displayName}" must contain the run token ${this.runToken}`);
     }
     const { id } = await registerFixtureUser(displayName);
     this.users.push(id);
-    for (const role of roles) {
-      const assigned = await assignRoleToUser(id, roleSetID, role);
-      if (assigned.error) {
-        throw new Error(
-          `assign ${role} to ${displayName}: ${JSON.stringify(assigned.error)}`
-        );
-      }
+    const space = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `space ${spaceId}`).node as { depth?: number } | null;
+    if ((space?.depth ?? 0) === 0) {
+      await addToSpaceByInvitation(spaceId, { id, actor: { session: fixtureAccount(id)!.session } }, roles, TestUser.GLOBAL_ADMIN);
+    } else {
+      await addToSubspace(spaceId, id, roles, TestUser.GLOBAL_ADMIN);
     }
     if (seed) await setProfile('user', id, seed);
     return id;
   }
 
-  /**
-   * An organization that is a member of `spaceRoleSetID`, with exactly
-   * `associates` associates platform-wide: the creating admin's automatic
-   * ASSOCIATE role is removed and `associates` throwaway users are added.
-   */
-  async organization(
-    displayName: string,
-    nameID: string,
-    spaceRoleSetID: string,
-    options: { associates: number; website?: string; seed?: ProfileSeed },
-    adminUserId: string
-  ): Promise<string> {
-    if (!displayName.includes(this.runToken)) {
-      throw new Error(
-        `"${displayName}" must contain the run token ${this.runToken}`
-      );
-    }
-    const orgNameID = nameID.toLowerCase().slice(0, 24);
-    const res = await createOrganization(
-      displayName,
-      orgNameID,
-      undefined,
-      undefined,
-      options.website
-    );
-    if (res.error || !res.data?.createOrganization) {
-      // A retried create re-fails on the fixed nameID ("already taken") even
-      // though the first attempt was committed. Track that twin so `cleanUp`
-      // removes it, then report the failure.
-      await this.trackOrganizationByNameID(orgNameID);
-      throw new Error(
-        `createOrganization(${displayName}): ${JSON.stringify(res.error)}`
-      );
-    }
-    const { id, roleSet } = res.data.createOrganization;
-    this.organizations.push(id);
-    await assignRoleToOrganization(id, spaceRoleSetID, RoleName.Member);
-    const removed = await removeRoleFromUser(
-      adminUserId,
-      roleSet.id,
-      RoleName.Associate
-    );
-    if (removed.error) {
-      throw new Error(
-        `remove creator ASSOCIATE on ${displayName}: ${JSON.stringify(removed.error)}`
-      );
-    }
-    for (let i = 0; i < options.associates; i++) {
-      await this.user(`${displayName} associate ${i}`, roleSet.id, undefined, [
-        RoleName.Associate,
-      ]);
-    }
-    if (options.seed) await setProfile('organization', id, options.seed);
-    return id;
+  /** PHOENIX GAP: organizations cannot be created (no createOrganization). */
+  async organization(displayName: string): Promise<string> {
+    throw new Error(`PHOENIX GAP: cannot create organization ${displayName}`);
   }
 
-  /** Track an organization that exists under `nameID` although its create reported a failure. */
-  private async trackOrganizationByNameID(nameID: string): Promise<void> {
-    // `lookupByName.organization` is the id itself; an error or a null
-    // answer means nothing was committed under that nameID — the create
-    // error stands.
-    const lookup = await getOrganizationIdByNameId(nameID);
-    const id = lookup.data?.lookupByName.organization ?? undefined;
-    if (id && !this.organizations.includes(id)) this.organizations.push(id);
+  /** PHOENIX GAP: virtual contributors cannot be created or made members. */
+  async virtualContributorMember(vcId: string): Promise<void> {
+    throw new Error(`PHOENIX GAP: cannot add virtual contributor ${vcId}`);
   }
 
-  async virtualContributorMember(
-    vcId: string,
-    roleSetID: string,
-    seed?: ProfileSeed
-  ) {
-    const assigned = await assignRoleToVirtualContributor(
-      vcId,
-      roleSetID,
-      RoleName.Member
-    );
-    if (assigned.error) {
-      throw new Error(`assign VC ${vcId}: ${JSON.stringify(assigned.error)}`);
-    }
-    if (seed) await setProfile('virtualContributor', vcId, seed);
-  }
-
-  /** Delete organizations, then users. Throws listing every failure. */
+  /** Removes the users' Kratos identities (PHOENIX GAP: the Alkemio users stay). */
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
-    for (const id of this.organizations.splice(0)) {
-      const res = await deleteOrganization(id);
-      if (res.error)
-        failures.push(`organization ${id}: ${JSON.stringify(res.error)}`);
-    }
-    // Retry twins: users carrying this run's token that were never tracked.
-    const { usersPaginated } = must(
-      await findUsersPaginated({ displayName: this.runToken }, 200),
-      `usersPaginated(${this.runToken})`
-    );
-    const twins = usersPaginated.users
-      .filter(u => u.profile!.displayName.includes(this.runToken))
-      .map(u => u.id)
-      .filter(id => !this.users.includes(id));
-    for (const id of [...this.users.splice(0), ...twins]) {
+    for (const id of this.users.splice(0)) {
       try {
         await deleteFixtureUser(id);
       } catch (e) {
         failures.push(`user ${id}: ${String(e)}`);
       }
     }
-    if (failures.length) {
-      throw new Error(`Cards fixture cleanup failed:\n${failures.join('\n')}`);
-    }
+    if (failures.length) throw new Error(`Cards fixture cleanup failed:\n${failures.join('\n')}`);
   }
 }
 

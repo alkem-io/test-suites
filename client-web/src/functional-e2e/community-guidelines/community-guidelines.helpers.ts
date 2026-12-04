@@ -1,16 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CommunityMembershipPolicy,
-  readSpaceCommunityGuidelines,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readSpace, TestUser, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import { baseUrl } from '../helpers/space-access.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared steps for the community-guidelines walks (W2 extras,
@@ -29,7 +22,6 @@ export {
   teardownScenario,
   type PersonaPage,
 } from '../helpers/space-access.helper';
-export { openTab } from '../sidebar-widgets/sidebar-widgets.helpers';
 
 /**
  * A PRIVATE, application-only Space with `space.admin` (admin, member) and
@@ -70,25 +62,39 @@ export type StoredGuidelines = {
   references: { id: string; name: string; uri: string }[];
 };
 
-/** The guidelines as `actor` reads them from the server. */
+type GuidelinesLink = { id: string; uri: string; title?: string | null };
+
+/**
+ * The guidelines as `actor` reads them from the server. Phoenix: `Space.guidelines` is a JSON
+ * `{ displayName, description }` and the related links are the About's `core/link_role.guidelines` facet.
+ */
 export const serverGuidelines = async (
   spaceId: string,
   actor: GraphqlActor = TestUser.GLOBAL_ADMIN
 ): Promise<StoredGuidelines> => {
-  const guidelines = must(
-    await readSpaceCommunityGuidelines(spaceId, actor),
-    `readSpaceCommunityGuidelines(${spaceId})`
-  ).lookup.space?.about.guidelines;
-  if (!guidelines) throw new Error(`space ${spaceId} has no guidelines`);
+  const node = must(await readSpace(spaceId, actor), `readSpace(${spaceId})`).node as unknown as {
+    guidelines?: { displayName?: string; description?: string } | null;
+    aboutFacets?: { facets?: { namespace: string; name: string; value: unknown }[] };
+  } | null;
+  if (!node) throw new Error(`space ${spaceId} is not readable`);
+  const links = (node.aboutFacets?.facets ?? [])
+    .filter(f => f.namespace === 'core' && f.name === 'link_role.guidelines')
+    .flatMap(f => (Array.isArray(f.value) ? f.value : [f.value]))
+    .filter((l): l is GuidelinesLink => !!l && typeof (l as GuidelinesLink).uri === 'string');
   return {
-    id: guidelines.id,
-    title: guidelines.profile.displayName,
-    body: (guidelines.profile.description ?? '').trim(),
-    references: (guidelines.profile.references ?? []).map(
-      ({ id, name, uri }) => ({ id, name, uri })
-    ),
+    id: spaceId,
+    title: node.guidelines?.displayName ?? '',
+    body: (node.guidelines?.description ?? '').trim(),
+    references: links.map(({ id, title, uri }) => ({ id, name: title ?? '', uri })),
   };
 };
+
+/** Writes the guidelines text as `actor` (the space admin by default). */
+export const writeGuidelines = async (
+  spaceId: string,
+  guidelines: { displayName: string; description: string },
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => must(await updateSpace(spaceId, { guidelines }, actor), `updateSpace(${spaceId}, guidelines)`);
 
 /** Space Settings → Community, with the "Community Guidelines" section open. */
 export const openGuidelinesSettings = async (page: Page, nameId: string) => {
@@ -135,3 +141,16 @@ export const referenceUrlFields = (dialog: Locator): Locator =>
  */
 export const previewTitle = (page: Page, title: string): Locator =>
   page.getByRole('heading', { level: 4, name: title, exact: true });
+
+/** Opens a tab of the Space page's navigation (a local copy of the sidebar-widgets helper, to keep the areas apart). */
+export async function openTab(page: Page, spaceUrl: string, tabName: string) {
+  const onSpacePage = new RegExp(
+    `^${spaceUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?(\\?tab=\\d+)?$`
+  ).test(page.url());
+  if (!onSpacePage) await page.goto(spaceUrl);
+  const tab = page
+    .getByRole('navigation', { name: 'Space navigation tabs' })
+    .getByRole('tab', { name: tabName, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}

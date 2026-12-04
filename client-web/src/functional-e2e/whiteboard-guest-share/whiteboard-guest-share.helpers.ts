@@ -4,11 +4,17 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  readWhiteboardGuestAccess,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
+import { type GraphqlActor } from '@alkemio/tests-lib';
+import { phoenixGap, type LegacyAny } from './phoenix-gap';
+
+/** PHOENIX GAP: Phoenix has no guest access (no guest share / allow_guests whiteboard rule, no public whiteboard route resolver in the schema) and whiteboards are COLLAB documents whose session is UNAVAILABLE on this stack. */
+export const GUEST_SHARE_GAP = 'PHOENIX GAP: Phoenix has no guest access (no guest share / allow_guests whiteboard rule, no public whiteboard route resolver in the schema) and whiteboards are COLLAB documents whose session is UNAVAILABLE on this stack';
+const AuthorizationPrivilege = { PublicShare: 'PUBLIC_SHARE', UpdateContent: 'UPDATE_CONTENT' } as const;
+const readWhiteboardGuestAccess: (
+  whiteboardId: string,
+  actor: GraphqlActor,
+  guestName?: string
+) => Promise<LegacyAny> = phoenixGap('readWhiteboardGuestAccess', 'Phoenix serves no whiteboard guest access');
 import {
   baseUrl,
   expectMutationAnswered,
@@ -58,7 +64,7 @@ export const openAnonymousPage = async (
 /** The board as `actor` may see it, unwrapped to the facts the gate turns on. Never throws: a refusal is `refused`. */
 export const guestAccessAs = async (
   whiteboardId: string,
-  actor: GraphqlActor,
+  actor: GraphqlActor | LegacyAny,
   guestName?: string
 ): Promise<
   | {
@@ -78,7 +84,7 @@ export const guestAccessAs = async (
   if (!whiteboard) {
     return {
       refused: true,
-      errors: (result.error?.errors ?? []).map(e => `${e.code}: ${e.message}`),
+      errors: (result.error?.errors ?? []).map((e: LegacyAny) => `${e.code}: ${e.message}`),
     };
   }
   const privileges = whiteboard.authorization?.myPrivileges ?? [];

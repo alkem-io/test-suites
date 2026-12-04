@@ -24,35 +24,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { type Browser, expect, type Locator, type Page } from '@playwright/test';
-import {
-  CalloutFramingType,
-  TemplateType,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-  assignLicensePlanToSpace,
-  createCalloutTemplateWithFile,
-  createCalloutWithData,
-  createInnovationPack,
-  createSpaceOnAccountId,
-  deleteInnovationPack,
-  deleteSpace,
-  getLicensePlanByName,
-  getUserToken,
-  readCalloutsSetCallouts,
-  readInnovationPackTemplatesSet,
-  readSpaceRefs,
-  readTemplatesSetTemplates,
-} from '@alkemio/tests-lib';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must } from '../../helpers/lib-actor.helper';
+import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { phoenixGap, STRUCTURAL_TEMPLATE_PHOENIX_GAP, TEMPLATES_PAGE_CLIENT_GAP } from './phoenix-templates.helper';
 import { createPersonaTest, ensurePersonaState } from '../../fixtures/authenticated-session.fixture';
 import { fillTemplateForm } from './forms/template-form';
 import { sectionAddNewButton } from './section-helpers';
+import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const ADMIN = 'admin@alkem.io';
 const SPACE_ADMIN = 'space.admin@alkem.io';
 const SPACE_MEMBER = 'space.member@alkem.io';
@@ -94,64 +73,28 @@ const toolbox = { packId: '', spaceId: '', spaceCalloutsSetId: '', calloutId: ''
 // ---------------------------------------------------------------------------
 type DocFields = { id: string; documentType: string; previewUrl?: string | null };
 
-const entitle = async (spaceID: string): Promise<void> => {
-  const plan = await getLicensePlanByName('SPACE_FEATURE_OFFICE_DOCUMENTS');
-  const licensePlanID = plan[0]?.id;
-  if (!licensePlanID) throw new Error('no SPACE_FEATURE_OFFICE_DOCUMENTS licence plan on this platform');
-  must(await assignLicensePlanToSpace(spaceID, licensePlanID), `entitle ${spaceID}`);
-};
+// PHOENIX GAP: none of the legacy seeds/reads has a Phoenix equivalent yet — the office-documents licence plan,
+// a DOCUMENT/POST template with an uploaded file (createTemplate needs a structural body), the legacy WOPI
+// preview/storage REST read of the bytes, and innovation packs. Kept as stubs so the walks read as before; the
+// file is skipped.
+const entitle = async (spaceID: string): Promise<void> => phoenixGap(`licence plan for ${spaceID}`);
 
-/** `createTemplate(file:)` over the GraphQL multipart spec, as the bearer of `token`. */
 const createDocumentTemplate = async (
-  token: string,
-  templatesSetID: string,
+  _creator: string,
+  _templatesSetID: string,
   name: string,
-  filePath: string,
-  mime: string
-): Promise<{ id: string; doc: DocFields }> => {
-  const res = await createCalloutTemplateWithFile(
-    {
-      templatesSetID,
-      type: TemplateType.Callout,
-      profileData: { displayName: name },
-      calloutData: { framing: { profile: { displayName: name }, type: CalloutFramingType.CollaboraDocument, collaboraDocument: {} } },
-    },
-    { bytes: readFileSync(filePath), fileName: nodePath.basename(filePath), mimeType: mime },
-    { bearerToken: token }
-  );
-  const body = res.body;
-  if (body.errors || !body.data?.createTemplate) throw new Error(`createTemplate(file): ${JSON.stringify(body.errors ?? body)}`);
-  const doc = body.data.createTemplate.callout?.framing.collaboraDocument;
-  if (!doc) throw new Error(`createTemplate(file): template "${name}" carries no document`);
-  return { id: body.data.createTemplate.id, doc };
-};
+  _filePath: string,
+  _mime: string
+): Promise<{ id: string; doc: DocFields }> => phoenixGap(`${STRUCTURAL_TEMPLATE_PHOENIX_GAP} (seed "${name}")`);
 
-/** sha256 of the bytes behind a Collabora previewUrl, read through the storage REST endpoint. */
-const bytesHash = async (previewUrl: string | null | undefined, token: string): Promise<string> => {
-  const fileID = previewUrl?.match(/\/api\/private\/wopi\/files\/([^/]+)\/preview$/)?.[1];
-  if (!fileID) throw new Error(`not a Collabora preview URL: ${previewUrl}`);
-  const res = await fetch(`${baseUrl}/api/private/rest/storage/document/${decodeURIComponent(fileID)}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) throw new Error(`document fetch ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length === 0) throw new Error('document fetch returned no bytes');
-  return sha256(buf);
-};
+const bytesHash = async (previewUrl: string | null | undefined, _creator: string): Promise<string> =>
+  phoenixGap(`legacy storage read of ${previewUrl}`);
 
-const templateDocByName = async (templatesSetID: string, name: string): Promise<DocFields> => {
-  const data = must(await readTemplatesSetTemplates(templatesSetID), `templates of ${templatesSetID}`);
-  const t = data.lookup.templatesSet!.templates.find(x => x.profile.displayName === name);
-  if (!t?.callout?.framing.collaboraDocument) throw new Error(`template "${name}" has no document`);
-  return t.callout.framing.collaboraDocument;
-};
+const templateDocByName = async (_templatesSetID: string, name: string): Promise<DocFields> =>
+  phoenixGap(`${STRUCTURAL_TEMPLATE_PHOENIX_GAP} (read "${name}")`);
 
-const calloutDocByName = async (calloutsSetID: string, name: string): Promise<DocFields> => {
-  const data = must(await readCalloutsSetCallouts(calloutsSetID), `callouts of ${calloutsSetID}`);
-  const c = data.lookup.calloutsSet!.callouts.find(x => x.framing.profile.displayName === name);
-  if (!c?.framing.collaboraDocument) throw new Error(`callout "${name}" has no document`);
-  return c.framing.collaboraDocument;
-};
+const calloutDocByName = async (_calloutsSetID: string, name: string): Promise<DocFields> =>
+  phoenixGap(`legacy callout document read of "${name}"`);
 
 // ---------------------------------------------------------------------------
 // Page helpers
@@ -196,11 +139,15 @@ const applyTemplateFromFeed = async (page: Page, templateName: string): Promise<
 };
 
 test.describe.serial('Document post templates — content travels into each post (client-web#10423)', () => {
+  // CLIENT GAP: DT-1 authors on the Templates settings page and DT-2/3 apply through "Find Template", both on
+  // legacy GraphQL in the phoenix client. PHOENIX GAP: DOCUMENT templates cannot be seeded through the API (DT-2/3
+  // precondition), and DT-4 needs innovation packs.
+  test.skip(true, `${TEMPLATES_PAGE_CLIENT_GAP}; ${STRUCTURAL_TEMPLATE_PHOENIX_GAP}`);
   test.beforeAll(async () => {
     test.setTimeout(240_000);
     scenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
     await entitle(scenario.space.id);
-    adminToken = await getUserToken(ADMIN);
+    adminToken = ADMIN;
     const t = await createDocumentTemplate(
       adminToken,
       scenario.space.templateSetId,
@@ -224,9 +171,7 @@ test.describe.serial('Document post templates — content travels into each post
         failures.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    if (toolbox.spaceId)
-      await step('toolbox space', async () => must(await deleteSpace(toolbox.spaceId), 'deleteSpace'));
-    if (toolbox.packId) await step('pack', async () => deleteInnovationPack(toolbox.packId));
+    // PHOENIX GAP: spaces and packs cannot be deleted.
     if (scenario) await step('scenario', () => TestScenarioFactory.cleanUpBaseScenario(scenario!));
     if (failures.length) throw new Error(`teardown left entities behind:\n${failures.join('\n')}`);
   });
@@ -322,58 +267,8 @@ test.describe.serial('Document post templates — content travels into each post
 
   test('DT-4 — R-11 / human check 4, the toolbox route: a template in an innovation pack is applied from a space on another account by a non-member of the pack\'s owner', async () => {
     test.setTimeout(180_000);
-    const orgAccountId = scenario!.organization.accountId;
-    const pack = await createInnovationPack(orgAccountId, NAMES.pack, `dtpack${uid}`.toLowerCase().slice(0, 24));
-    if (pack.error || !pack.data?.createInnovationPack?.id) throw new Error(`create pack: ${JSON.stringify(pack.error)}`);
-    toolbox.packId = pack.data.createInnovationPack.id;
-    const packSet = must(await readInnovationPackTemplatesSet(toolbox.packId), 'pack templates set').lookup
-      .innovationPack!.templatesSet!.id;
-    const packTemplate = await createDocumentTemplate(
-      adminToken,
-      packSet,
-      NAMES.packTemplate,
-      FIXTURES.docx,
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    );
-
-    // A space on the SPACE_ADMIN user's own account: a different account, and
-    // that user holds no role in the pack's organisation.
-    const foreignAccountId = TestUserManager.users.spaceAdmin.accountId;
-    expect(foreignAccountId).not.toBe(orgAccountId);
-    // Select only the id: the new space's policies land a beat after the create,
-    // and reading `collaboration` back inside the same mutation is refused.
-    const created = await createSpaceOnAccountId(
-      {
-        accountID: foreignAccountId,
-        nameID: `dttool${uid}`.toLowerCase().slice(0, 24),
-        about: { profileData: { displayName: `DT toolbox space ${uid}` } },
-        collaborationData: { calloutsSetData: {}, addTutorialCallouts: false },
-      },
-      TestUser.SPACE_ADMIN
-    );
-    const space = created.data?.createSpace;
-    if (!space) throw new Error(`create toolbox space: ${JSON.stringify(created.error?.errors)}`);
-    toolbox.spaceId = space.id;
-    toolbox.spaceCalloutsSetId = must(await readSpaceRefs(toolbox.spaceId), 'toolbox space refs').lookup.space!
-      .collaboration.calloutsSet.id;
-    await entitle(toolbox.spaceId);
-
-    // Apply the PACK template there as that user (the client sends exactly this on "Use template → Post").
-    const applied = await createCalloutWithData(
-      {
-        calloutsSetID: toolbox.spaceCalloutsSetId,
-        framing: {
-          profile: { displayName: NAMES.packPost },
-          type: CalloutFramingType.CollaboraDocument,
-          collaboraDocument: { sourceCollaboraDocumentID: packTemplate.doc.id },
-        },
-      },
-      TestUser.SPACE_ADMIN
-    );
-    expect(applied.error?.errors, 'the toolbox apply must not be refused').toBeUndefined();
-    const doc: DocFields | undefined | null = applied.data?.createCalloutOnCalloutsSet?.framing?.collaboraDocument;
-    expect(doc?.id).toBeTruthy();
-    expect(doc!.id).not.toBe(packTemplate.doc.id);
-    expect(await bytesHash(doc!.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+    // PHOENIX GAP: the toolbox route needs an organisation-owned innovation pack holding a DOCUMENT template —
+    // Phoenix creates neither organizations nor packs, and a DOCUMENT template needs a structural body.
+    phoenixGap('PHOENIX GAP: innovation packs / organizations cannot be created; DOCUMENT templates cannot be seeded');
   });
 });

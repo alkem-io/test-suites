@@ -5,7 +5,7 @@ export class SpacePage {
   constructor(
     private page: Page,
     private baseUrl: string = process.env.ALKEMIO_BASE_URL ||
-      'http://localhost:3000'
+      'http://localhost:3400'
   ) {}
 
   // Navigation tabs
