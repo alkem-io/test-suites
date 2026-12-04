@@ -1,22 +1,14 @@
+// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
+// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
+// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
+// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // Security keys as a second factor, and the passkey sign-in beside them, with
 // a CDP virtual authenticator standing in for the hardware (Chromium only).
 // A real hardware key is walked by a person on acceptance.
 import { expect, test, type Page } from '@playwright/test';
-import {
-  authenticationAuditRows,
-  clearAddressCounters,
-  createThrowawayUser,
-  credentialTypes,
-  deleteThrowawayUsers,
-  errorCodes,
-  readSecondFactorRequirement,
-  resetSecondFactor,
-  secondFactorCredentialsLeft,
-  totpCode,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { authenticationAuditRows, clearAddressCounters, createThrowawayUser, credentialTypes, deleteThrowawayUsers, errorCodes, readSecondFactorRequirement, resetSecondFactor, secondFactorCredentialsLeft, totpCode, type ThrowawayUser } from '@alkemio/tests-lib';
 import { navigateToLoginPageFromMenu } from '../authentication/login-page-objects';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import {
@@ -80,6 +72,7 @@ const expectOneWaySecondFactorSession = async (page: Page) => {
 const ROW_BOUND = { timeout: 10_000, message: 'webauthn: settings hook did not run' };
 
 test.describe('US3 — security keys', () => {
+  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.skip(
     ({ browserName }) => browserName !== 'chromium',
     'the virtual authenticator is a Chromium DevTools Protocol feature'

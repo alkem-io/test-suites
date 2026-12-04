@@ -6,7 +6,7 @@
 // Layout dialog) is covered by us2-admin-config.spec.ts › US2-AS1.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { SidebarWidget } from '@alkemio/tests-lib';
+import { SidebarWidget } from './sidebar-widgets.helpers';
 import { L0_DEFAULT_SIDEBARS, spaceSidebar } from './sidebar-widgets.helpers';
 import {
   DESKTOP_VIEWPORT,
@@ -107,7 +107,7 @@ test.describe('086 US5 — Community and Recent Activity on an L0 tab', () => {
         'control: GraphQL requests must be captured'
       ).toBeGreaterThan(0);
       expect(
-        graphqlBodies.filter(b => /activityLogOnCollaboration/i.test(b))
+        graphqlBodies.filter(b => /activityLogOnCollaboration|SpaceRecentActivity/i.test(b))
       ).toEqual([]);
     } finally {
       await context.close();

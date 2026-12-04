@@ -12,44 +12,7 @@
  */
 import { randomUUID } from 'crypto';
 import axios from 'axios';
-import {
-  ageRuleSince,
-  assignOrganizationAssociate,
-  authenticationAuditRows,
-  awaitLive,
-  createPrivateRoom,
-  disableRecoveryCodes,
-  enrolTotp,
-  errorCodes,
-  eventually,
-  generateRecoveryCodes,
-  getUserToken,
-  loginWithPassword,
-  loginWithTotp,
-  mintBffSession,
-  mintBffSessionForUser,
-  platformConfigurationRowsNamingSecurity,
-  platformRoleEmail,
-  platformRuleOn,
-  postGraphqlRawAs,
-  postToRoom,
-  readOrganizationSecondFactorRequired,
-  readPlatformSecurity,
-  readSecondFactorRequirement,
-  readServedUser,
-  readSubjectMarker,
-  resetSecondFactor,
-  restorePlatformRule,
-  savePlatformRule,
-  secondFactorCredentialsLeft,
-  setOrganizationRule,
-  setPlatformRule,
-  subscribeToRoom,
-  testConfiguration,
-  withThrowawayOrganization,
-  type GraphqlActor,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { ageRuleSince, assignOrganizationAssociate, authenticationAuditRows, awaitLive, createPrivateRoom, disableRecoveryCodes, enrolTotp, errorCodes, eventually, generateRecoveryCodes, getUserToken, loginWithPassword, loginWithTotp, mintBffSession, mintBffSessionForUser, platformConfigurationRowsNamingSecurity, platformRoleEmail, platformRuleOn, postGraphqlRawAs, postToRoom, readOrganizationSecondFactorRequired, readPlatformSecurity, readSecondFactorRequirement, readServedUser, readSubjectMarker, resetSecondFactor, restorePlatformRule, savePlatformRule, secondFactorCredentialsLeft, setOrganizationRule, setPlatformRule, subscribeToRoom, testConfiguration, withThrowawayOrganization, type GraphqlActor, type ThrowawayUser } from './_support/phoenix-gap';
 import { roleTokens, secondFactorCases, userIdOf } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -142,7 +105,10 @@ const REFUSAL_BODY = { statusCode: 403, error_code: 'second_factor_required' };
 const PLATFORM_ONLY =
   'query { platform { authorization { myPrivileges } configuration { defaultVisualTypeConstraints(type: BANNER) { minWidth maxWidth } } } }';
 
-describe('Second factor — the requirement', () => {
+// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
+// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
+// whole file is skipped with its case titles kept.
+describe.skip('Second factor — the requirement', () => {
   test('US4-AS1 D25 D35 the platform rule, switched on in grace: audit rows, the read gate, a role holder covered', async () => {
     const saved = await savePlatformRule();
     let restoredBySql = false;
@@ -241,7 +207,7 @@ describe('Second factor — the requirement', () => {
   test('US4-AS2 D25 the organisation rule covers owner, admin and associate; only its admin switches it; off uncovers; each transition is one row', async () => {
     const admin = await throwawayUser('orgadmin');
     const associate = await throwawayUser('associate');
-    await withThrowawayOrganization({ admin, associates: [associate] }, async org => {
+    await withThrowawayOrganization({ admin, associates: [associate] }, async (org: any) => {
       const asAdmin = { bearerToken: admin.token };
       const startedAt = Date.now();
       const on = await setOrganizationRule(org.id, true, asAdmin);
@@ -291,7 +257,7 @@ describe('Second factor — the requirement', () => {
     await enrolTotp((await loginWithPassword(member.email)).sessionToken);
     await enrolTotp((await loginWithPassword(uncoveredEnrolled.email)).sessionToken);
 
-    await withThrowawayOrganization({ admin, associates: [member] }, async org => {
+    await withThrowawayOrganization({ admin, associates: [member] }, async (org: any) => {
       const asAdmin = { bearerToken: admin.token };
       expect((await setOrganizationRule(org.id, true, asAdmin)).body.errors).toBeUndefined();
 
@@ -429,7 +395,7 @@ describe('Second factor — the requirement', () => {
       ]);
     }
 
-    await withThrowawayOrganization({ admin, associates: [member] }, async org => {
+    await withThrowawayOrganization({ admin, associates: [member] }, async (org: any) => {
       const asAdmin = { bearerToken: admin.token };
       expect((await setOrganizationRule(org.id, true, asAdmin)).body.errors).toBeUndefined();
 
@@ -490,7 +456,7 @@ describe('Second factor — the requirement', () => {
       'totp',
     ]);
 
-    await withThrowawayOrganization({ admin, associates: [member] }, async org => {
+    await withThrowawayOrganization({ admin, associates: [member] }, async (org: any) => {
       const asAdmin = { bearerToken: admin.token };
       expect((await setOrganizationRule(org.id, true, asAdmin)).body.errors).toBeUndefined();
 
@@ -521,7 +487,7 @@ describe('Second factor — the requirement', () => {
       'totp',
     ]);
 
-    await withThrowawayOrganization({ admin, associates: [member] }, async org => {
+    await withThrowawayOrganization({ admin, associates: [member] }, async (org: any) => {
       const asAdmin = { bearerToken: admin.token };
       expect((await setOrganizationRule(org.id, true, asAdmin)).body.errors).toBeUndefined();
 

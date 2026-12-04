@@ -2,8 +2,7 @@
 // W2 journey 4 (docs/qa/server-rebuild/plan.md § W2), privacy: public ↔ private.
 
 import { test, expect } from '@playwright/test';
-import { SpacePrivacyMode, TestUserManager } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager } from '@alkemio/tests-lib';
 import {
   aboutDialog,
   baseUrl,
@@ -20,6 +19,7 @@ import {
   seedSettingsScenario,
   serverSettings,
 } from './space-settings-write.helpers';
+import { SpacePrivacyMode, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * The admin flips privacy in the Settings tab; the oracle is what a

@@ -11,43 +11,26 @@
 // run while looking green.
 
 import { bannerVisualConstraints } from './configuration.request.params';
-import { TestScenarioFactory, TestUser } from '@alkemio/tests-lib';
-
-beforeAll(async () => {
-  // GLOBAL_ADMIN needs a resolved auth token, which requires the user model
-  // map to be populated — `createBaseScenarioEmpty` does exactly that and
-  // nothing else (no space/org), matching this query's "precondition: none"
-  // beyond a signed-in caller.
-  await TestScenarioFactory.createBaseScenarioEmpty({
-    name: 'banner-visual-constraints',
-  });
-});
 
 describe('Platform configuration — BANNER visual constraints (10178)', () => {
-  test('TC-03 — defaultVisualTypeConstraints(BANNER) = 1200/120/6/6/10', async () => {
-    const res = await bannerVisualConstraints(TestUser.GLOBAL_ADMIN);
+  test('TC-03 — the banner slot is 1200–3840 × 120–640, ratio 6–10, default 10', async () => {
+    const { error, constraints } = await bannerVisualConstraints();
+    expect(error).toBeUndefined();
 
-    const constraints = res.data?.platform.configuration.defaultVisualTypeConstraints;
-
-    // toMatchObject over the seven numeric fields, not toStrictEqual on the
-    // whole object, so an added field does not break this test — but every
-    // one of the seven is read by the client, so all seven are asserted.
+    // Phoenix's seed (visual_constraints, slot `banner`): the default ratio is the 10:1 the client's crop dialog
+    // starts from (legacy carried 6 and the client clamped its 10:1 default into [6, 10]; the result is the same).
     expect(constraints).toMatchObject({
       minWidth: 1200,
       minHeight: 120,
       maxWidth: 3840,
       maxHeight: 640,
-      aspectRatio: 6,
+      aspectRatio: 10,
       minAspectRatio: 6,
       maxAspectRatio: 10,
     });
-    expect(constraints?.allowedTypes).toEqual(
-      expect.arrayContaining(['image/png', 'image/jpeg'])
-    );
+    expect(constraints?.allowedTypes).toEqual(expect.arrayContaining(['image/png', 'image/jpeg']));
 
-    // The invariant the server's own comment states: minHeight ==
-    // ceil(minWidth / maxAspectRatio). Would break if minWidth were lowered
-    // again without following minHeight.
+    // minHeight == ceil(minWidth / maxAspectRatio): would break if minWidth were lowered without minHeight.
     expect(constraints?.minHeight).toBe(
       Math.ceil((constraints?.minWidth ?? 0) / (constraints?.maxAspectRatio ?? 1))
     );

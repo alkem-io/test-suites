@@ -16,7 +16,7 @@ import { expectSignedIn } from '../my-dashboard/my-dashboard-page-objects';
 import { TestUser } from '@alkemio/tests-lib';
 
 const password = process.env.AUTH_TEST_HARNESS_PASSWORD ?? '';
-const baseUrl = process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3400';
 
 test.describe('Authentication - Restricted Access', () => {
   test('unauthenticated user accessing admin area sees restricted page', async ({

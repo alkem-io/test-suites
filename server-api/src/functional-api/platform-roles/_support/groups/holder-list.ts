@@ -1,4 +1,4 @@
-import type { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import type { RoleName } from '../legacy';
 import { rawRead } from '../raw-request';
 
 /**

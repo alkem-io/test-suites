@@ -1,118 +1,83 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  readAccountResources,
-  readSpaceByNameId,
-  readSpaceCalloutNames,
-  SpaceLevel,
-} from '@alkemio/tests-lib';
-import { answeredNothing, must } from '../helpers/lib-actor.helper';
+import { readSpace, readSpacePosts, readViewerHosted, resolveUrl, ResolveState, TestUser } from '@alkemio/tests-lib';
+import { must } from '../helpers/lib-actor.helper';
 import { baseUrl, contentFeed } from '../helpers/space-access.helper';
 
 /**
- * Server-side oracles for a Space created and deleted through the UI
- * (client-net audit § 4, Tier 1 item 12). The create dialog only knows the
- * URL slug it typed, so the record is read back by nameID.
+ * Server-side oracles for a Space created through the UI (client-net audit § 4, Tier 1 item 12). The create
+ * dialog only knows the URL slug it typed, so the record is resolved by URL.
  */
 
-/**
- * The Space the dialog created exists on the server with EXACTLY what the user
- * typed, as an L0 hosted by the expected account. Returns its id.
- */
-export const expectCreatedSpaceRecord = async (
-  nameID: string,
-  expected: { displayName: string; accountId: string; tagline?: string }
-): Promise<string> => {
-  const space = must(
-    await readSpaceByNameId(nameID),
-    `readSpaceByNameId(${nameID})`
-  ).lookupByName.space;
-  expect(space, `Space '${nameID}' on the server`).toBeTruthy();
-  expect(space!.nameID).toBe(nameID);
-  expect(space!.level).toBe(SpaceLevel.L0);
-  expect(space!.about.profile.displayName).toBe(expected.displayName);
-  expect(space!.account.id, 'host account of the new Space').toBe(
-    expected.accountId
-  );
-  if (expected.tagline !== undefined) {
-    expect(space!.about.profile.tagline).toBe(expected.tagline);
-  }
-  return space!.id;
+/** The id of the space at `/<handle>`, or undefined when the URL does not resolve to one for the admin. */
+export const spaceIdByHandle = async (handle: string): Promise<string | undefined> => {
+  const resolved = must(await resolveUrl(`/${handle}`, TestUser.GLOBAL_ADMIN), `resolve(/${handle})`).resolve;
+  return resolved.state === ResolveState.Ok ? resolved.space?.id : undefined;
 };
 
 /**
- * The tutorial callouts the page shows are the server's record: each
- * tutorial heading on the landing tab is the display name of a callout read
- * back over the API, and at least `minCount` of them are. Names come from the
- * server, never hard-coded here. The server's set is larger than the landing
- * tab (other flow states hold the rest, e.g. "Contributors"), so the check is
- * page ⊆ server, not equality.
+ * The Space the dialog created exists on the server with EXACTLY what the user typed, as a top-level space hosted
+ * by the platform admin's own account (Phoenix: `accountId` is the admin persona's account). Returns its id.
+ */
+export const expectCreatedSpaceRecord = async (
+  handle: string,
+  expected: { displayName: string; accountId: string; tagline?: string }
+): Promise<string> => {
+  const id = await spaceIdByHandle(handle);
+  expect(id, `Space '${handle}' on the server`).toBeTruthy();
+  const space = must(await readSpace(id!, TestUser.GLOBAL_ADMIN), `space ${id}`).node as {
+    handle: string;
+    depth: number;
+    about: { displayName: string | null; tagline: string | null };
+  };
+  expect(space.handle).toBe(handle);
+  expect(space.depth).toBe(0);
+  expect(space.about.displayName).toBe(expected.displayName);
+  if (expected.tagline !== undefined) expect(space.about.tagline).toBe(expected.tagline);
+  const hosted = must(await readViewerHosted(TestUser.GLOBAL_ADMIN), 'admin hosted spaces').viewer.account;
+  expect(hosted?.id, 'host account of the new Space').toBe(expected.accountId);
+  expect(hosted?.hosted.spaces.map(s => s.id), 'the host account lists the new Space').toContain(id);
+  return id!;
+};
+
+/**
+ * The tutorial posts the page shows are the server's record: each tutorial heading on the landing tab is the
+ * display name of a post of the space read back over the API, and at least `minCount` of them are.
  */
 export const expectTutorialCalloutsRendered = async (
   page: Page,
   spaceId: string,
   minCount: number
 ): Promise<void> => {
-  const callouts =
-    must(
-      await readSpaceCalloutNames(spaceId),
-      `readSpaceCalloutNames(${spaceId})`
-    ).lookup.space?.collaboration.calloutsSet.callouts ?? [];
-  const serverNames = callouts.map(c => c.framing.profile.displayName);
+  const posts = must(await readSpacePosts({ space: spaceId }, TestUser.GLOBAL_ADMIN), `spacePosts(${spaceId})`)
+    .spacePosts.edges;
+  const serverNames = posts.map(p => p.node.about.displayName);
   // Same emoji-prefix rule SpacePage.verifyTutorialsPresent waits on.
   const tutorialHeading = /^[👋📚↪️🤝⚙️🧩🧹]/u;
-  const onPage = (
-    await contentFeed(page).getByRole('heading', { level: 3 }).allTextContents()
-  )
+  const onPage = (await contentFeed(page).getByRole('heading', { level: 3 }).allTextContents())
     .map(t => t.trim())
     .filter(t => tutorialHeading.test(t));
-  expect(
-    onPage.length,
-    `tutorial headings on the page: ${JSON.stringify(onPage)}`
-  ).toBeGreaterThanOrEqual(minCount);
+  expect(onPage.length, `tutorial headings on the page: ${JSON.stringify(onPage)}`).toBeGreaterThanOrEqual(minCount);
   for (const name of onPage) {
-    expect(
-      serverNames,
-      `callout "${name}" on the page is a server callout of the Space`
-    ).toContain(name);
+    expect(serverNames, `post "${name}" on the page is a server post of the Space`).toContain(name);
   }
 };
 
 /**
- * After the UI delete, the Space is gone server-side and its About route no
- * longer resolves: the client shows its "We are redirecting you..." not-found
- * dialog instead of the Space.
- *
- * Gone, by three reads: `expectCreatedSpaceRecord` read the Space by nameID as
- * the platform admin before the delete; its host account no longer lists it;
- * and the same read then answers nothing (null, or exactly one
- * FORBIDDEN_POLICY, which the server also gives for a Space the reader may
- * not see — so that answer alone proves nothing).
+ * After the UI delete, the Space is gone server-side and its About route no longer resolves.
+ * PHOENIX GAP: Phoenix serves no deleteSpace yet, so the walks that delete are skipped.
  */
 export const expectSpaceGone = async (
   page: Page,
-  nameID: string,
+  handle: string,
   created: { spaceId: string; accountId: string }
 ): Promise<void> => {
-  const hosted = must(
-    await readAccountResources(created.accountId),
-    'host account Spaces after delete'
-  ).lookup.account?.spaces.map(s => s.id);
-  expect(
-    hosted !== undefined && !hosted.includes(created.spaceId),
-    'the host account no longer lists the Space'
-  ).toBe(true);
-  const lookup = await readSpaceByNameId(nameID);
-  expect(
-    answeredNothing(lookup, data => data.lookupByName.space),
-    'the Space no longer reads back by its nameID'
-  ).toBe(true);
-
-  // The client leaves the deleted Space's pages on its own (to /home) once
-  // the delete is sent. `SpaceSettingsPage.deleteSpace` can return before
-  // that, because its URL wait also matches `/<space>/settings/account`, and
-  // a goto issued then is interrupted by the redirect. Wait it out first.
-  await expect(page).not.toHaveURL(new RegExp(`/${nameID}(/|\\?|$)`));
-  await page.goto(`${baseUrl}/${nameID}/about`);
+  const hosted = must(await readViewerHosted(TestUser.GLOBAL_ADMIN), 'admin hosted spaces').viewer.account;
+  expect(hosted?.hosted.spaces.map(s => s.id), 'the host account no longer lists the Space').not.toContain(
+    created.spaceId
+  );
+  expect(await spaceIdByHandle(handle), 'the Space no longer resolves by its handle').toBeUndefined();
+  await expect(page).not.toHaveURL(new RegExp(`/${handle}(/|\\?|$)`));
+  await page.goto(`${baseUrl}/${handle}/about`);
   await expect(
     page
       .getByRole('dialog', { name: 'We are redirecting you...' })

@@ -1,174 +1,80 @@
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
-import {
-  delay,
-  SubscriptionClient,
-  SubscriptionMessage,
-  TestUser,
-} from '@alkemio/tests-lib';
+import { type GraphqlActor, type MatrixClient, type MatrixEvent } from '@alkemio/tests-lib';
+import { clientFor } from './conversation.request.params';
 
 /**
- * Helpers for asserting on `conversationEvents` subscription payloads without
- * fixed waits (plan: conversations-test-plan.md, server#6329 — P-1).
- *
- * Positive waits are a bounded poll that returns the moment the expected
- * event is there. A NEGATIVE ("exactly once", "never arrives") cannot be
- * bounded by a product constant, so it uses one derived settle window — see
- * `negativeWindowMs`. These two helpers are the only places a sleep appears;
- * specs never call `delay` for event timing.
+ * Live conversation events on Phoenix. The legacy `conversationEvents` GraphQL subscription (CONVERSATION_CREATED,
+ * MEMBER_ADDED, MEMBER_REMOVED, CONVERSATION_UPDATED, MESSAGE_RECEIVED, MESSAGE_REMOVED, …) does not exist — Phoenix
+ * serves no GraphQL subscriptions (WP-LIVE1). Conversations are synced by default through Matrix classic `/sync`,
+ * which carries the same facts as room events: `m.room.member` (join / leave), `m.room.name`, `m.room.message` and
+ * `m.room.redaction`. A listener is one Matrix client (one device) holding a sync position.
  */
+export type Listener = { client: MatrixClient; since: string; seen: { roomId: string; event: MatrixEvent; atMs: number }[] };
 
-const subscriptionConversationEvents = readFileSync(
-  resolve(
-    __dirname,
-    '../../../../../lib/src/scenario/graphql/subscriptions/communication/conversationEvents.graphql'
-  ),
-  'utf-8'
-);
-
-export type ConversationEvent = {
-  eventType: string;
-  conversationCreated?: { conversation: { id: string } };
-  conversationDeleted?: { conversationID: string };
-  memberRemoved?: {
-    conversation: { id: string; members?: { id: string }[] };
-    removedMemberID: string;
-  };
-  messageReceived?: {
-    roomId: string;
-    message: { id: string; message: string; sender?: { id: string } };
-  };
+export const listen = async (actor: GraphqlActor): Promise<Listener> => {
+  const client = clientFor(actor);
+  return { client, since: (await client.sync()).next_batch, seen: [] };
 };
 
-type ConversationEventMessage = { conversationEvents?: ConversationEvent };
-
-/** Opens a `ConversationEvents` subscription as `user`. Resolves once connected. */
-export const subscribeConversationEvents = async (
-  user: TestUser
-): Promise<SubscriptionClient> => {
-  const subscription = new SubscriptionClient();
-  await subscription.subscribe(
-    {
-      operationName: 'ConversationEvents',
-      query: subscriptionConversationEvents,
-      variables: {},
-    },
-    user
-  );
-  return subscription;
-};
-
-/** Every received `conversationEvents` payload of `eventType` that `match` accepts. */
-export const eventsFor = (
-  subscription: SubscriptionClient,
-  eventType: string,
-  match: (event: ConversationEvent) => boolean = () => true
-): ConversationEvent[] =>
-  subscription
-    .getMessages()
-    .map(
-      (message: SubscriptionMessage) =>
-        (message as ConversationEventMessage | null)?.conversationEvents
-    )
-    .filter(
-      (event): event is ConversationEvent =>
-        !!event && event.eventType === eventType && match(event)
+/** Pulls whatever arrived since the listener's position (one long-poll of up to `timeoutMs`). */
+export const pull = async (listener: Listener, timeoutMs = 1_000) => {
+  const batch = await listener.client.sync({ since: listener.since, timeoutMs });
+  listener.since = batch.next_batch;
+  const atMs = Date.now();
+  for (const [roomId, room] of Object.entries(batch.rooms?.join ?? {})) {
+    // A join and a rename arrive in the batch's `state` section only; a removal or leave arrives in the timeline AND,
+    // under another event id, in `state`. Take a state event only when the timeline does not carry that state change.
+    const timeline = (room?.timeline?.events ?? []) as MatrixEvent[];
+    const stateOnly = ((room?.state?.events ?? []) as MatrixEvent[]).filter(
+      st => !timeline.some(t => t.type === st.type && t.state_key === st.state_key)
     );
-
-/** Matches the conversation lifecycle events of one conversation. */
-export const byConversation =
-  (conversationId: string) =>
-  (event: ConversationEvent): boolean =>
-    event.memberRemoved?.conversation?.id === conversationId ||
-    event.conversationCreated?.conversation?.id === conversationId ||
-    event.conversationDeleted?.conversationID === conversationId;
-
-/** Matches the message events of one (Alkemio) room. */
-export const byRoom =
-  (roomId: string) =>
-  (event: ConversationEvent): boolean =>
-    event.messageReceived?.roomId === roomId;
-
-/** Matches a `MESSAGE_RECEIVED` in `roomId` whose text is exactly `text`. */
-export const byRoomAndText =
-  (roomId: string, text: string) =>
-  (event: ConversationEvent): boolean =>
-    byRoom(roomId)(event) && event.messageReceived?.message?.message === text;
-
-/**
- * Polls (bounded) until at least `atLeast` matching events have arrived.
- * Throws a message naming the event type and the subscriber on timeout, so a
- * dead subscription fails the setup rather than turning a later negative
- * assertion vacuous.
- */
-export const waitForEvents = async (
-  subscription: SubscriptionClient,
-  eventType: string,
-  match: (event: ConversationEvent) => boolean,
-  {
-    atLeast = 1,
-    timeoutMs = 30_000,
-    intervalMs = 250,
-    label = 'subscriber',
-  }: {
-    atLeast?: number;
-    timeoutMs?: number;
-    intervalMs?: number;
-    label?: string;
-  } = {}
-): Promise<{ events: ConversationEvent[]; observedAtMs: number }> => {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const events = eventsFor(subscription, eventType, match);
-    if (events.length >= atLeast) {
-      return { events, observedAtMs: Date.now() };
+    const events = [...stateOnly, ...timeline];
+    for (const event of events) {
+      if (!listener.seen.some(s => s.roomId === roomId && s.event.event_id === event.event_id)) listener.seen.push({ roomId, event, atMs });
     }
-    if (Date.now() >= deadline) {
-      throw new Error(
-        `${eventType} (>= ${atLeast}) not received on ${label} within ${timeoutMs} ms`
-      );
-    }
-    // bounded poll interval - the loop exits on the event or the deadline
-    await delay(intervalMs);
+  }
+  for (const [roomId, room] of Object.entries((batch.rooms as any)?.leave ?? {})) {
+    for (const event of ((room as any)?.timeline?.events ?? []) as MatrixEvent[]) listener.seen.push({ roomId, event, atMs });
   }
 };
 
-/**
- * The settle window for a negative assertion ("exactly once", "never arrives").
- *
- * No product constant bounds a duplicate event. The adapter dispatches each
- * Matrix event in its own goroutine (`internal/infrastructure/matrix/listener.go`),
- * so there is no per-room ordering to anchor on. A second, independently
- * produced event would travel the same pipeline, so twice the latency observed
- * for the first one, floored at 5 s, is the window.
- */
-export const negativeWindowMs = (observedLatencyMs: number): number =>
-  Math.min(30_000, Math.max(5_000, 2 * observedLatencyMs));
+export type EventMatch = (roomId: string, event: MatrixEvent) => boolean;
 
-/** Negative settle window — the one place a sleep stands in for "nothing more arrives". */
-export const settle = async (ms: number): Promise<void> => {
-  // negative settle window - the only deliberate sleep in these specs
-  await delay(ms);
+/** Pulls until at least `count` events match (or the timeout passes); returns the matches. */
+export const waitForEvents = async (listener: Listener, match: EventMatch, { count = 1, timeoutMs = 20_000 } = {}) => {
+  const deadline = Date.now() + timeoutMs;
+  const matches = () => listener.seen.filter(s => match(s.roomId, s.event));
+  while (matches().length < count && Date.now() < deadline) {
+    await pull(listener, Math.min(5_000, Math.max(1, deadline - Date.now())));
+  }
+  return matches();
 };
 
-/**
- * Bounded poll for a state that lands asynchronously (for example a Matrix
- * membership). Returns the first non-`undefined` value `read` yields; on
- * timeout throws `describeTimeout()` so the failure names what was observed.
- */
-export const pollUntil = async <T>(
-  read: () => Promise<T | undefined>,
-  describeTimeout: () => string,
-  { timeoutMs = 30_000, intervalMs = 250 } = {}
-): Promise<T> => {
+/** Pulls for `settleMs` more, then returns every match: for "exactly once" and "never" claims. */
+export const settledEvents = async (listener: Listener, match: EventMatch, settleMs = 3_000) => {
+  const deadline = Date.now() + settleMs;
+  while (Date.now() < deadline) await pull(listener, Math.max(1, deadline - Date.now()));
+  return listener.seen.filter(s => match(s.roomId, s.event));
+};
+
+export const membership = (roomId: string, stateKey: string, value: string): EventMatch => (r, e) =>
+  r === roomId && e.type === 'm.room.member' && e.state_key === stateKey && e.content?.membership === value;
+
+export const roomName = (roomId: string, name: string): EventMatch => (r, e) =>
+  r === roomId && e.type === 'm.room.name' && e.content?.name === name;
+
+export const textMessage = (roomId: string, body: string): EventMatch => (r, e) =>
+  r === roomId && e.type === 'm.room.message' && e.content?.body === body;
+
+export const redactionOf = (roomId: string, eventId: string): EventMatch => (r, e) =>
+  r === roomId && e.type === 'm.room.redaction' && ((e as any).redacts === eventId || e.content?.redacts === eventId);
+
+/** Polls `probe` until it returns a value (or throws `message()` after the timeout). */
+export const pollUntil = async <T>(probe: () => Promise<T | undefined>, message: () => string, timeoutMs = 30_000): Promise<T> => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const value = await read();
+    const value = await probe();
     if (value !== undefined) return value;
-    if (Date.now() >= deadline) {
-      throw new Error(describeTimeout());
-    }
-    // bounded poll interval - the loop exits on the value or the deadline
-    await delay(intervalMs);
+    if (Date.now() > deadline) throw new Error(message());
+    await new Promise(r => setTimeout(r, 500));
   }
 };

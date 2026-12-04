@@ -1,14 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CommunityMembershipPolicy,
-  readOrganization,
-  readSpaceAbout,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { deleteIdentity, registerTestUser, TestUser, UniqueIDGenerator, type GraphqlActor, readSpace, updateSpace } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
@@ -16,17 +7,7 @@ import {
   openPersonaPage,
 } from '../helpers/space-access.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
-import {
-  deleteDisposableUser,
-  deleteOrganizationIfPresent,
-  organizationIdByNameId,
-  orgSettingsUrl,
-  registerDisposableUser,
-  runCleanup,
-  unsavedChangesBar,
-  userSettingsUrl,
-  type DisposableUser,
-} from '../contributors-crud/contributors-crud.helpers';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared set-up, locators and read-back wrappers for the profile-editing
@@ -37,31 +18,89 @@ import {
  * through what a DIFFERENT viewer is shown.
  */
 
-export {
-  baseUrl,
-  deleteDisposableUser,
-  deleteOrganizationIfPresent,
-  expectMutationAnswered,
-  openPersonaPage,
-  openSettingsSection,
-  organizationIdByNameId,
-  orgSettingsUrl,
-  registerDisposableUser,
-  runCleanup,
-  unsavedChangesBar,
-  type DisposableUser,
-};
+export { baseUrl, expectMutationAnswered, openPersonaPage, openSettingsSection };
 export {
   aboutDialog,
   teardownScenario,
   type PersonaPage,
 } from '../helpers/space-access.helper';
-export { usersInOrgRole } from '../contributors-crud/contributors-crud.helpers';
 export {
   cityCombobox,
   countryCombobox,
   pickCountry,
 } from '../user-profile/user-profile-settings.page';
+
+// ------------------------------------------------- local (Phoenix) helpers
+// Local copies of what the walks used from contributors-crud.helpers (another area, not yet ported): disposable
+// users through Kratos self-service (`registerTestUser`), and the settings shell's locators.
+
+export type DisposableUser = {
+  id: string;
+  email: string;
+  /** The user's handle (legacy nameID): `/user/<nameId>`. */
+  nameId: string;
+  displayName: string;
+  identityId: string;
+};
+
+/** A verified Kratos identity + Phoenix user that signs in with the harness password; never a shared persona. */
+export const registerDisposableUser = async (label: string): Promise<DisposableUser> => {
+  const token = label.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const account = await registerTestUser({ prefix: `pe-${token}`, name: { first: 'Profile', last: token } });
+  return {
+    id: account.id,
+    email: account.email,
+    nameId: account.handle ?? '',
+    displayName: `Profile ${token}`,
+    identityId: account.identityId,
+  };
+};
+
+/**
+ * PHOENIX GAP: there is no user deletion; only the Kratos identity is removed (the Phoenix user stays).
+ */
+export const deleteDisposableUser = async (user: DisposableUser | undefined): Promise<void> => {
+  if (user) await deleteIdentity(user.identityId);
+};
+
+/** Runs cleanup steps in order, never skipping one because an earlier one threw; re-throws them together. */
+export const runCleanup = async (steps: Array<[what: string, step: () => Promise<unknown>]>): Promise<void> => {
+  const failures: string[] = [];
+  for (const [what, step] of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(`${what}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`cleanup: ${failures.length} of ${steps.length} steps failed\n${failures.join('\n')}`);
+  }
+};
+
+/** The tab-wide "Unsaved changes" bar every CRD settings tab commits through. */
+export const unsavedChangesBar = (page: Page): Locator => page.getByRole('region', { name: 'Unsaved changes' });
+
+export const orgSettingsUrl = (nameId: string, tab: string) => `${baseUrl}/organization/${nameId}/settings/${tab}`;
+export const userSettingsUrl = (nameId: string, tab: string) => `${baseUrl}/user/${nameId}/settings/${tab}`;
+
+/** Fails a step Phoenix cannot serve; used by the skipped organisation walks so they still compile. */
+export const phoenixGap = (what: string): never => {
+  throw new Error(`PHOENIX GAP: ${what}`);
+};
+
+/** PHOENIX GAP: organisations cannot be created (createOrganization deferred), so none is ever looked up. */
+export const organizationIdByNameId = async (nameId: string): Promise<string | null> =>
+  phoenixGap(`organizationIdByNameId(${nameId})`);
+
+/** PHOENIX GAP: organisations cannot be deleted. */
+export const deleteOrganizationIfPresent = async (nameId: string | undefined): Promise<void> => {
+  if (nameId) phoenixGap(`deleteOrganization(${nameId})`);
+};
+
+/** PHOENIX GAP: organisation roles of a created organisation (none can be created). */
+export const usersInOrgRole = async (organizationId: string, role: string): Promise<string[]> =>
+  phoenixGap(`usersInOrgRole(${organizationId}, ${role})`);
 
 /** A fresh run id. Each spec takes one at module scope, so every name and nameID of a file run carries it. */
 export const uid = (): string => UniqueIDGenerator.getID();
@@ -190,10 +229,57 @@ export const seedAboutSpace = async (
   return scenario;
 };
 
-/** The Space's About as the server holds it (platform admin read). */
-export const serverAbout = async (spaceId: string) =>
-  must(await readSpaceAbout(spaceId), `readSpaceAbout(${spaceId})`).lookup
-    .space!.about;
+/** The About fields the walks read back: text, the core.purpose facet (why/who) and the space's tags. */
+export type ServerAbout = {
+  displayName: string;
+  tagline: string | null;
+  description: string | null;
+  why: string | null;
+  who: string | null;
+  tags: string[];
+};
+
+type SpaceAboutNode = {
+  id: string;
+  tags?: string[];
+  about?: { displayName: string | null; tagline: string | null; description: string | null };
+  aboutFacets?: { facets: { namespace: string; name: string; value: { why?: string | null; who?: string | null } | null }[] };
+} | null;
+
+/**
+ * The Space's About as the server holds it (platform admin read). Phoenix keeps the Space's why/who as the About's
+ * `core.purpose` facet and its tags on the Space itself (no tagset); the phoenix client's About tab reads and
+ * writes the same (SpaceSettingsAbout.v2.graphql).
+ */
+export const serverAbout = async (spaceId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN): Promise<ServerAbout> => {
+  const node = must(await readSpace(spaceId, actor), `space about ${spaceId}`).node as SpaceAboutNode;
+  if (!node?.about) throw new Error(`space about ${spaceId}: no Space answered`);
+  const purpose = node.aboutFacets?.facets.find(f => f.namespace === 'core' && f.name === 'purpose')?.value ?? {};
+  return {
+    displayName: node.about.displayName ?? '',
+    tagline: node.about.tagline,
+    description: node.about.description,
+    why: purpose.why ?? null,
+    who: purpose.who ?? null,
+    tags: node.tags ?? [],
+  };
+};
+
+/**
+ * Seeds the Space's Who (the core.purpose facet) as the platform admin. core.purpose requires both keys (a facet
+ * with only `who` answers VALIDATION "invalid"), so the current Why is written back with it.
+ */
+export const seedSpaceWho = async (spaceId: string, who: string): Promise<void> => {
+  const { why } = await serverAbout(spaceId);
+  must(
+    await updateSpace(
+      spaceId,
+      { about: { facets: [{ namespace: 'core', name: 'purpose', value: { why: why ?? '', who } }] } },
+      TestUser.GLOBAL_ADMIN
+    ),
+    'seed Who'
+  );
+};
 
 export const spaceNameField = (page: Page): Locator =>
   page.getByRole('textbox', { name: 'Space Name', exact: true });
@@ -240,11 +326,21 @@ export const createSectionTrigger = (page: Page): Locator =>
 export const newOrganisationDialog = (page: Page): Locator =>
   page.getByRole('dialog', { name: 'New organisation', exact: true });
 
-/** An organisation as the server holds it (platform admin read); its profile and role set always exist. */
-export const serverOrganization = async (organizationId: string) => {
-  const org = must(
-    await readOrganization(organizationId),
-    `readOrganization(${organizationId})`
-  ).organization;
-  return { ...org, profile: org.profile!, roleSet: org.roleSet! };
+/** The legacy organisation read-back shape the skipped organisation walks assert on. */
+export type LegacyOrganization = {
+  nameID: string;
+  website?: string;
+  profile: {
+    displayName: string;
+    tagline?: string;
+    description?: string;
+    location?: { city?: string; country?: string };
+    tagsets?: { name: string; tags: string[] }[];
+    references?: { name: string; uri: string; description?: string }[];
+  };
+  roleSet: { id: string };
 };
+
+/** PHOENIX GAP: an organisation as the server holds it (none can be created; kept for the skipped walks). */
+export const serverOrganization = async (organizationId: string): Promise<LegacyOrganization> =>
+  phoenixGap(`readOrganization(${organizationId})`);

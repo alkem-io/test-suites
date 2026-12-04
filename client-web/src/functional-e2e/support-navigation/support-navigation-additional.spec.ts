@@ -15,7 +15,20 @@ import {
   expectSignedIn,
 } from '../my-dashboard/my-dashboard-page-objects';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+
+/**
+ * PHOENIX GAP: the Phoenix local stack deploys no documentation service — its
+ * `config.links.documentation` (`<base>/documentation`) falls through to the
+ * client SPA's index.html, so the docs iframe stays empty. The walks that
+ * assert the iframe's content run only where real docs are served.
+ */
+const documentationServed = async (): Promise<boolean> => {
+  const response = await fetch(`${baseUrl}/documentation/`).catch(() => undefined);
+  if (!response?.ok) return false;
+  const body = await response.text();
+  return !body.includes('env-config.js');
+};
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -68,6 +81,10 @@ test.describe('Support Navigation Additional Tests', () => {
 
   test.describe('Documentation Page', () => {
     test('Direct Documentation Access', async ({ page }) => {
+      test.skip(
+        !(await documentationServed()),
+        'PHOENIX GAP: no documentation service on this stack (/documentation serves the client SPA)'
+      );
       // 1. Navigate directly to /docs
       await page.goto(`${baseUrl}/docs`);
 

@@ -8,9 +8,7 @@
 // The cases read their own starting state from the server and have no order.
 
 import { test, expect } from '@playwright/test';
-import { TestUserManager, updateSpaceData } from '@alkemio/tests-lib';
-import { must } from '../helpers/lib-actor.helper';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager } from '@alkemio/tests-lib';
 import {
   aboutDialog,
   addTags,
@@ -22,6 +20,7 @@ import {
   removeLastTag,
   saveWith,
   seedAboutSpace,
+  seedSpaceWho,
   serverAbout,
   sorted,
   spaceNameField,
@@ -33,6 +32,7 @@ import {
   whyEditor,
   type PersonaPage,
 } from './profile-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const RUN = uid();
 
@@ -70,11 +70,11 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
 
     // Who is the field this walk does NOT edit. The seed leaves it empty, and
     // an empty Who cannot show that it was kept, so give it a value first.
-    must(await updateSpaceData({ ID: space().id, about: { who } }), 'seed Who');
+    await seedSpaceWho(space().id, who);
 
     // Do not assume the seed's names or text: read the starting state.
     const before = await serverAbout(space().id);
-    const oldName = before.profile.displayName;
+    const oldName = before.displayName;
     expect(oldName).not.toBe(newName);
     expect(before.who).toBe(who);
 
@@ -99,9 +99,9 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
     // The server holds all four, exactly (one paragraph each, so the stored
     // markdown is the typed text), and the untouched Who is not wiped.
     const after = await serverAbout(space().id);
-    expect(after.profile.displayName).toBe(newName);
-    expect(after.profile.tagline).toBe(newTagline);
-    expect(after.profile.description?.trim()).toBe(what);
+    expect(after.displayName).toBe(newName);
+    expect(after.tagline).toBe(newTagline);
+    expect(after.description?.trim()).toBe(what);
     expect(after.why?.trim()).toBe(why);
     expect(after.who).toBe(who);
 
@@ -132,11 +132,8 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
     const t2 = `tag-b-${RUN}`;
     const t3 = `tag-c-${RUN}`;
 
-    // The client sends tags only when the About's tagset id is known, and
-    // silently sends nothing otherwise: the id is the precondition.
-    const start = (await serverAbout(space().id)).profile.tagset;
-    expect(start?.id).toBeTruthy();
-    expect(start?.tags).toEqual([]);
+    // Phoenix keeps tags on the Space itself (no tagset id to wait for).
+    expect((await serverAbout(space().id)).tags).toEqual([]);
 
     await openAboutTab(page, space().nameId);
     await openSettingsSection(page, 'Tags');
@@ -145,7 +142,7 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
     await saveWith(page, 'updateSpace', '1 unsaved change');
 
     // A: both tags stored.
-    const first = (await serverAbout(space().id)).profile.tagset!.tags;
+    const first = (await serverAbout(space().id)).tags;
     expect(sorted(first)).toEqual(sorted([t1, t2]));
 
     // Remove the last chip (t2) from the keyboard and add t3.
@@ -155,7 +152,7 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
 
     // B: replaced, not merged — a merge would leave t2.
     const about = await serverAbout(space().id);
-    const stored = about.profile.tagset!.tags;
+    const stored = about.tags;
     expect(sorted(stored)).toEqual(sorted([t1, t3]));
 
     await page.reload();
@@ -173,7 +170,7 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
     );
     try {
       await viewer.page.goto(`${baseUrl}/${space().nameId}`);
-      const dialog = aboutDialog(viewer.page, about.profile.displayName);
+      const dialog = aboutDialog(viewer.page, about.displayName);
       await expect(dialog).toBeVisible();
       await expect(
         dialog.getByRole('list', { name: 'Tags' }).getByRole('listitem')
@@ -187,6 +184,6 @@ test.describe('W2 journey 7 — a Space About, edited in Space Settings', () => 
       await removeLastTag(spaceTagsInput(page), tag);
     }
     await saveWith(page, 'updateSpace', '1 unsaved change');
-    expect((await serverAbout(space().id)).profile.tagset!.tags).toEqual([]);
+    expect((await serverAbout(space().id)).tags).toEqual([]);
   });
 });

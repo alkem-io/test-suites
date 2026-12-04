@@ -12,16 +12,7 @@
 // rest of the suite and of previous runs.
 
 import { test, expect, Page } from '@playwright/test';
-import {
-  deleteUser,
-  getRecoveryLinkFor,
-  getUserToken,
-  readMyUser,
-  registerInKratosOrFail,
-  TestUser,
-  UniqueIDGenerator,
-  verifyInKratosOrFail,
-} from '@alkemio/tests-lib';
+import { deleteIdentity, LoginError, loginWithPassword, markMailbox, registerTestUser, testConfig, UniqueIDGenerator, waitForRecoveryLink } from '@alkemio/tests-lib';
 import { navigateToLoginPageFromMenu } from './login-page-objects';
 import {
   continueButton,
@@ -33,8 +24,8 @@ import {
 import { expectSignedIn } from '../my-dashboard/my-dashboard-page-objects';
 import { fillSecret } from '../helpers/login.helper';
 
-const harnessPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const harnessPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || testConfig.password;
+const baseUrl = process.env.ALKEMIO_BASE_URL || testConfig.baseUrl;
 
 const uniqueId = UniqueIDGenerator.getID();
 const recoveryEmail = `recovery.${uniqueId}@alkem.io`;
@@ -42,7 +33,7 @@ const recoveryEmail = `recovery.${uniqueId}@alkem.io`;
  * password to its current value. */
 const recoveredPassword = `${harnessPassword}Rec${uniqueId}!`;
 
-let recoveryUserId: string | undefined;
+let recoveryIdentityId: string | undefined;
 
 /**
  * Drives the recovery screen (already open) through to a saved new password:
@@ -51,20 +42,14 @@ let recoveryUserId: string | undefined;
  * other flows' mail is theirs.
  */
 async function recoverPassword(page: Page, email: string, newPassword: string) {
+  const since = await markMailbox();
   await recoveryEmailField(page).fill(email);
   await continueButton(page).click();
 
   // The screen confirms the request before the mail is sent; from there the
   // link is a matter of delivery latency.
   await expect(page.getByText(/sent|check your/i).first()).toBeVisible();
-  await expect
-    .poll(() => getRecoveryLinkFor(email), {
-      message: `recovery link for ${email} in the inbox`,
-      timeout: 30_000,
-    })
-    .toBeTruthy();
-
-  await page.goto((await getRecoveryLinkFor(email))!);
+  await page.goto(await waitForRecoveryLink(email, since));
   await expect(page.getByRole('heading', { name: 'Set new password' })).toBeVisible();
   await fillSecret(passwordField(page), newPassword);
   await saveButton(page).click();
@@ -72,35 +57,15 @@ async function recoverPassword(page: Page, email: string, newPassword: string) {
 
 test.describe('Authentication - Password Recovery Flows', () => {
   test.beforeAll(async () => {
-    // Self-service registration + verification through Kratos, same path a
-    // real user takes; the identity then exists with the harness password.
-    const { verificationFlowId } = await registerInKratosOrFail(
-      'Recovery',
-      uniqueId,
-      recoveryEmail
-    );
-    await verifyInKratosOrFail(recoveryEmail, verificationFlowId);
-    // First authenticated contact creates the Alkemio user; capture its id so
-    // afterAll can remove user AND identity.
-    const token = await getUserToken(recoveryEmail);
-    const me = await readMyUser({ bearerToken: token });
-    recoveryUserId = me.data?.me?.user?.id;
-    expect(recoveryUserId, `Alkemio user for ${recoveryEmail}`).toBeTruthy();
+    // Self-service registration + verification through Kratos, same path a real user takes; the first sign-in
+    // creates the Alkemio user. The identity then exists with the harness password.
+    const user = await registerTestUser({ email: recoveryEmail, name: { first: 'Recovery', last: uniqueId } });
+    recoveryIdentityId = user.identityId;
   });
 
   test.afterAll(async () => {
-    if (!recoveryUserId) return;
-    // User AND Kratos identity, so the address is free for the next run.
-    const res = await deleteUser(
-      recoveryUserId,
-      { bearerToken: await getUserToken(TestUser.GLOBAL_ADMIN + '@alkem.io') },
-      true
-    );
-    if (res.error) {
-      throw new Error(
-        `could not remove the disposable recovery identity ${recoveryEmail}: ${JSON.stringify(res.error.errors)}`
-      );
-    }
+    // PHOENIX GAP: no user deletion mutation — only the Kratos identity is removed; the Alkemio user stays.
+    if (recoveryIdentityId) await deleteIdentity(recoveryIdentityId);
   });
 
   test.beforeEach(async ({ context }) => {
@@ -119,44 +84,25 @@ test.describe('Authentication - Password Recovery Flows', () => {
     await dismissNewLookDialog(page);
     await expectSignedIn(page);
 
-    // The NEW password is what the account accepts now — proven against the
-    // server, not inferred from the redirect: the non-interactive login with
-    // the new password succeeds, and with the old one it is refused.
+    // The NEW password is what the account accepts now — proven against the server, not inferred from the
+    // redirect: a fresh sign-in with the new password succeeds, and with the old one Kratos refuses it.
     await expect
-      .poll(() => nonInteractiveLogin(recoveryEmail, recoveredPassword), {
-        message: 'non-interactive login with the recovered password',
+      .poll(() => signInOutcome(recoveryEmail, recoveredPassword), {
+        message: 'sign-in with the recovered password',
         timeout: 20_000,
       })
-      .toMatchObject({ ok: true, token: true });
-    // The specific denial, not "anything but a token": a 5xx or a rate limit
-    // must not pass for "the old password is refused".
-    expect(await nonInteractiveLogin(recoveryEmail, harnessPassword)).toEqual({
-      ok: false,
-      status: 401,
-      token: false,
-      message: 'invalid_credentials',
-    });
+      .toBe('signed-in');
+    expect(await signInOutcome(recoveryEmail, harnessPassword)).toBe('refused');
   });
 });
 
-/** What the server answers to a non-interactive login with this pair. */
-async function nonInteractiveLogin(
-  email: string,
-  password: string
-): Promise<{ ok: boolean; status: number; token: boolean; message: string | undefined }> {
-  const response = await fetch(`${baseUrl}/api/auth/non-interactive-login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const body = (await response.json().catch(() => ({}))) as {
-    api_token?: string;
-    message?: string;
-  };
-  return {
-    ok: response.ok,
-    status: response.status,
-    token: Boolean(body.api_token),
-    message: body.message,
-  };
+/** A fresh BFF sign-in with this pair: signed in, refused by Kratos, or an unexpected failure (thrown). */
+async function signInOutcome(email: string, password: string): Promise<'signed-in' | 'refused'> {
+  try {
+    await loginWithPassword(email, password);
+    return 'signed-in';
+  } catch (e) {
+    if (e instanceof LoginError && /refused by Kratos/.test(e.message)) return 'refused';
+    throw e;
+  }
 }

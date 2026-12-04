@@ -1,7 +1,0 @@
-query GetSpaceTemplatesCountByTemplateSetId($templateSetId: UUID!) {
-  lookup {
-    templatesSet(ID: $templateSetId) {
-      spaceTemplatesCount
-    }
-  }
-}

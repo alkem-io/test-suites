@@ -24,7 +24,7 @@ import {
 import { fillSecret } from '../helpers/login.helper';
 import { listMcpKeyIds, revokeMintedMcpKeys } from '../helpers/mcp-api-keys.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const adminEmail = process.env.AUTH_ADMIN_EMAIL || 'admin@alkem.io';
 const adminPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
 
@@ -88,6 +88,10 @@ test.describe(
   'MCP API keys — mint + one-time reveal (US1)',
   { tag: '@forge-acceptance' },
   () => {
+    // PHOENIX GAP: Phoenix serves no MCP API keys (no me.mcpApiKeys / mintMcpApiKey / revokeMcpApiKey in its
+    // schema, no /rest/mcp endpoint); CLIENT GAP too: the phoenix client's Security tab still sends the legacy
+    // McpApiKeys.graphql operations (settings/security/useMcpApiKeys.ts). See helpers/mcp-api-keys.helper.ts.
+    test.skip(true, 'PHOENIX GAP: no MCP API key surface (schema, /rest/mcp); CLIENT GAP: legacy McpApiKeys.graphql');
     // Every key this file mints is revoked again: the server caps usable keys
     // at 10 per user, so leftovers from one run block the next run's mints.
     // Keys the admin held BEFORE this file ran are not ours to revoke.

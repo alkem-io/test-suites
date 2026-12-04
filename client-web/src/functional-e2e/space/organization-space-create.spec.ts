@@ -2,12 +2,7 @@
 // seed: client-web/src/functional-e2e/seed-minimal.spec.ts
 
 import { expect } from '@playwright/test';
-import {
-  readOrganizationAccount,
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { TestUserManager } from '@alkemio/tests-lib';
 import {
   LoginPage,
   OrganizationAccountPage,
@@ -15,7 +10,6 @@ import {
   SpacePage,
   SpaceSettingsPage,
 } from './pages';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { deleteSpaceByNameId } from '../helpers/space-cleanup.helper';
 import { must } from '../helpers/lib-actor.helper';
@@ -26,6 +20,13 @@ import {
   expectTutorialCalloutsRendered,
   hostedSpaceCardLink,
 } from './space-create.helpers';
+import { TestScenarioFactory, TestScenarioNoPreCreationConfig, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+
+/** PHOENIX GAP stand-in: the legacy lib call is gone (no organizations on Phoenix); throws if a skipped case is re-enabled. */
+const phoenixGap = (name: string) => (..._args: unknown[]): Promise<any> => {
+  throw new Error(`PHOENIX GAP: ${name} is not served by Phoenix`);
+};
+const readOrganizationAccount = phoenixGap('readOrganizationAccount');
 
 // Create the authenticated fixture with a unique storage state name for this test suite
 const { test, setupAuthentication, teardownAuthentication } =
@@ -34,7 +35,7 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 /** The account a Space created from the organization's settings must land on. */
 let orgAccountId: string;
@@ -43,15 +44,18 @@ const scenarioConfig: TestScenarioNoPreCreationConfig = {
 };
 
 test.describe('CREATE Space Operations (Organization Account)', () => {
+  // PHOENIX GAP: organizations cannot be created yet (no createOrganization; WP-W7), so there is no organization
+  // account to create a Space on. Re-enable when Phoenix serves organization creation.
+  test.skip(true, 'PHOENIX GAP: createOrganization not served');
+
   test.beforeAll(async ({ browser }) => {
     // Server-side scenario creation can approach the default 30s hook budget;
     // give it headroom so a slow setup doesn't time out and cascade the file.
     test.setTimeout(60_000);
     baseScenario =
       await TestScenarioFactory.createBaseScenarioOrganization(scenarioConfig);
-    orgAccountId = must(
-      await readOrganizationAccount(baseScenario.organization.id),
-      'readOrganizationAccount'
+    orgAccountId = (
+      must(await readOrganizationAccount(baseScenario.organization.id), 'readOrganizationAccount') as any
     ).lookup.organization!.account!.id;
     await setupAuthentication(
       browser,

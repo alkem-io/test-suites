@@ -1,9 +1,4 @@
-import {
-  BOOTSTRAP_ROLES_ADMIN_EMAIL,
-  NEEDS_SERVICE_PROFILE,
-  PLATFORM_ROLE_USERS,
-  platformRoleEmail,
-} from '@alkemio/tests-lib';
+import { BOOTSTRAP_ROLES_ADMIN_EMAIL, NEEDS_SERVICE_PROFILE, PLATFORM_ROLE_USERS, platformRoleEmail } from './legacy';
 import type { PlatformRole } from '../capabilities.data';
 
 /**

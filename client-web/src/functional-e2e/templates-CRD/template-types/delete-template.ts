@@ -1,10 +1,6 @@
 import { expect, Page } from '@playwright/test';
-import {
-  createTemplateWithData,
-  readTemplatesSetTemplates,
-  TemplateType,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { TestUser, createTemplate, TemplateKind, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { readSpaceTemplates } from './phoenix-templates.helper';
 import {
   must,
   sessionActor,
@@ -27,25 +23,29 @@ const storedTemplateNames = async (
   templatesSetId: string
 ): Promise<string[]> =>
   must(
-    await readTemplatesSetTemplates(templatesSetId, await sessionActor(page)),
+    await readSpaceTemplates(templatesSetId, await sessionActor(page)),
     'read back the templates set'
-  ).lookup.templatesSet?.templates.map(t => t.profile.displayName) ?? [];
+  ).templates.map(t => t.about.displayName);
 
-/** Seed the control template (a Post template; the list is one query for every section). */
+/**
+ * Seed the control template (the list is one query for every section). Phoenix: a Community guidelines template —
+ * PHOENIX GAP: createTemplate of kind POST answers UNAVAILABLE ("this template kind needs a structural body"), so the
+ * legacy Post control cannot be seeded through the API. `templatesSetId` is the space id (Phoenix's template scope).
+ */
 export const seedDeleteControlTemplate = async (
   templatesSetId: string
 ): Promise<string> => {
   const name = `Delete control ${UniqueIDGenerator.getID()}`;
   must(
-    await createTemplateWithData({
-      templatesSetID: templatesSetId,
-      type: TemplateType.Post,
-      profileData: {
-        displayName: name,
-        description: 'Stays when another template is deleted',
+    await createTemplate(
+      {
+        scope: templatesSetId,
+        kind: TemplateKind.Guidelines,
+        about: { displayName: name, description: 'Stays when another template is deleted' },
+        init: { section: { value: { displayName: 'Delete control', description: 'Delete control' } } },
       },
-      postDefaultDescription: 'Delete control',
-    }),
+      TestUser.GLOBAL_ADMIN
+    ),
     'seed the delete-control template'
   );
   return name;
@@ -61,6 +61,7 @@ export const seedDeleteControlTemplate = async (
  * whiteboard spec's 1.3); each must still be stored and listed afterwards —
  * the plan's "existing items created from the template are unaffected".
  */
+// Callers skip their delete case on Phoenix: DELETE_TEMPLATE_PHOENIX_GAP and TEMPLATES_PAGE_CLIENT_GAP.
 export const deleteTemplateAndVerify = async (
   page: Page,
   templatesSetId: string,

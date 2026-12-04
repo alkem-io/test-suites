@@ -10,16 +10,7 @@
  * Copy the three `[second-factor R16]` lines into second-factor-test-plan.md
  * and the pull request.
  */
-import {
-  enrolTotp,
-  isInvalidCodeVerdict,
-  loginWithPassword,
-  passwordLogin,
-  startSecondStep,
-  submitWrongTotp,
-  type KratosAnswer,
-  type SecondStep,
-} from '@alkemio/tests-lib';
+import { enrolTotp, isInvalidCodeVerdict, loginWithPassword, passwordLogin, startSecondStep, submitWrongTotp, type KratosAnswer, type SecondStep } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -39,7 +30,8 @@ const directSecondStep = async (email: string) => {
   return startSecondStep(login.body.session_token, 'kratos');
 };
 
-test('R16 Kratos’ own bound on wrong second-step codes, and whether a new flow or a re-login escapes it', async () => {
+// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
+test.skip('R16 Kratos’ own bound on wrong second-step codes, and whether a new flow or a re-login escapes it', async () => {
   const user = await throwawayUser('probe');
   const secret = await enrolTotp((await loginWithPassword(user.email)).sessionToken);
 

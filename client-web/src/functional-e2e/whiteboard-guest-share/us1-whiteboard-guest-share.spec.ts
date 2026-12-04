@@ -13,15 +13,12 @@
 // guest rule: every "can read" below is the share, not the Space's visibility.
 
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { readViewer, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import {
   connectWhiteboardPeer,
-  readMyUser,
-  TestUser,
-  TestUserManager,
   type RawElement,
   type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+} from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
 import { must } from '../helpers/lib-actor.helper';
 import {
   openPersonaPage,
@@ -60,7 +57,9 @@ import {
   joinAsGuest,
   setGuestContributions,
   storedGuestName,
+  GUEST_SHARE_GAP,
 } from './whiteboard-guest-share.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const GUEST_NAME = `Guest ${uid}`;
@@ -94,6 +93,8 @@ const space = () => ({
 const whiteboardId = () => seeded.whiteboardId!;
 
 test.describe.configure({ mode: 'serial' });
+// PHOENIX GAP: guest access and COLLAB whiteboard sessions (see GUEST_SHARE_GAP).
+test.skip(true, GUEST_SHARE_GAP);
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('whiteboard', uid, s => {
@@ -322,15 +323,15 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
 
     // Oracle of record: the RAW document holds exactly the guest's two elements, and the service says it is stored.
     const live = await peer.waitFor(() => {
-      const elements = peer.liveElements();
+      const elements: RawElement[] = peer.liveElements();
       return (
         elements.length === 2 &&
         elements.some(el => el.type === 'text' && String(el.text) === MARKER) &&
         elements
       );
     }, "the guest's rectangle and the whole marker text to reach the raw document");
-    const rect = live.find(el => el.type === 'rectangle');
-    const text = live.find(el => el.type === 'text');
+    const rect = live.find((el: RawElement) => el.type === 'rectangle');
+    const text = live.find((el: RawElement) => el.type === 'text');
     expect(rect, 'a rectangle').toBeDefined();
     expect(
       Number(rect!.width) > 0 && Number(rect!.height) > 0,
@@ -388,7 +389,7 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
       "the wire guest holds the browser guest's rectangle"
     ).toEqual(geometry(rectRaw));
     const movedX = Number(rectRaw!.x) + 120;
-    await wireGuest.write(elements => {
+    await wireGuest.write((elements: Map<string, RawElement>) => {
       elements.get(rectId)?.set('x', movedX);
     });
     await expect
@@ -432,12 +433,10 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
    * room (the one session the peer did not see before). Runs as G-5 and as the skipped G-5a.
    */
   const joinSignedInAndReadPresentedName = async (browser: Browser) => {
-    const me = must(
-      await readMyUser(TestUser.NON_SPACE_MEMBER),
-      'readMyUser(non.space)'
-    ).me.user!;
-    const fullName = String(me.profile?.displayName);
-    const expected = anonymizedName(me.firstName, me.lastName);
+    const viewer = must(await readViewer(TestUser.NON_SPACE_MEMBER), 'readViewer(non.space)').viewer;
+    const me = viewer.actor as { firstName?: string | null; lastName?: string | null; about: { displayName: string } };
+    const fullName = String(me.about.displayName);
+    const expected = anonymizedName(me.firstName ?? '', me.lastName ?? '');
     expect(expected, 'the anonymised form differs from the full name').not.toBe(
       fullName
     );

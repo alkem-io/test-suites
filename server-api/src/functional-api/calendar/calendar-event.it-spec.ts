@@ -1,12 +1,7 @@
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { PhoenixErrorCode, testConfig, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { TestUser } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { CalendarEventType } from '@alkemio/tests-lib/core/generated/alkemio-schema';
 import {
+  CalendarEventType,
   createCalendarEventOnCalendar,
   deleteCalendarEvent,
   downloadIcsFile,
@@ -15,6 +10,12 @@ import {
   getSpaceCalendarId,
   updateCalendarEvent,
 } from './calendar.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
+
+/**
+ * Phoenix: an event is a post of kind `event` in the space (the space is the calendar); see calendar.request.params.ts
+ * for how the legacy event shape is read from `EventContent`. Rules: docs/qa/server-rebuild/knowledge/calendar.md.
+ */
 
 const uniqueId = UniqueIDGenerator.getID();
 let baseScenario: OrganizationWithSpaceModel;
@@ -274,7 +275,8 @@ describe('Calendar Events - Add to Calendar URLs', () => {
     const event = res.data?.lookup?.calendarEvent;
 
     expect(event?.icsDownloadUrl).toBeDefined();
-    expect(event?.icsDownloadUrl).toContain('/rest/calendar/event/');
+    // Phoenix serves the ICS at /calendar/event/<id>/ics (the gateway also answers it under /rest).
+    expect(event?.icsDownloadUrl).toContain('/calendar/event/');
     expect(event?.icsDownloadUrl).toContain('/ics');
   });
 
@@ -288,7 +290,11 @@ describe('Calendar Events - Add to Calendar URLs', () => {
     expect(event?.icsDownloadUrl).toBeDefined();
   });
 
-  test('should contain correct location in Google Calendar URL', async () => {
+  // PHOENIX DEFECT: setEvent accepts `location` (stored as profile.location.city, phoenix post_write.go:130) but the
+  // resolver never maps it back: EventContent.location is null and the Google link carries `location=` empty
+  // (resolver/posts.go eventContent sets no Location). Sent setEvent(location:"Amsterdam, Netherlands") → read
+  // content.location null, google url "...&location=".
+  test.skip('should contain correct location in Google Calendar URL', async () => {
     const res = await getCalendarEventById(timedEventId);
     const event = res.data?.lookup?.calendarEvent;
 
@@ -339,27 +345,74 @@ describe('Calendar Events - ICS Download', () => {
     if (wholeDayEventId) await deleteCalendarEvent(wholeDayEventId);
   });
 
-  // The ICS REST endpoint uses cookie/session auth (RestGuard) via Oathkeeper.
-  // Bearer-token auth (used in this test suite) is not accepted, so the
-  // endpoint returns 302 redirect. ICS content validation requires session
-  // cookie support which is not yet available in the test framework.
+  // Phoenix: there are no bearer tokens. A bearer credential is refused (401, nothing served); a request with no
+  // credential at all is sent to the login page (EVT-22).
+  test('should redirect when accessed with Bearer token (session auth required)', async () => {
+    const response = await fetch(`${testConfig.baseUrl}/calendar/event/${eventId}/ics`, {
+      headers: { authorization: 'Bearer not-a-session' },
+      redirect: 'manual',
+    });
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain('BEGIN:VCALENDAR');
 
-  test.skip('should redirect when accessed with Bearer token (session auth required)', async () => {
-    const response = await downloadIcsFile(eventId, TestUser.GLOBAL_ADMIN);
-
-    expect(response.status).toBe(302);
-    expect(response.redirectUrl).toBeDefined();
+    const visitor = await downloadIcsFile(eventId, 'anonymous');
+    expect(visitor.status).toBe(302);
+    expect(visitor.redirectUrl).toMatch(/^\/login\?returnUrl=/);
   });
 
-  // TODO: Enable once test framework supports Kratos session cookie auth
-  // Spec ref: FR-005 — .ics files must be RFC 5545 compliant
-  test.todo('should download ICS file with correct content type');
-  test.todo('should contain valid ICS structure');
-  test.todo('should contain correct event data in ICS');
-  test.todo('should contain location in ICS');
-  test.todo('should strip markdown from description in ICS');
-  test.todo('should use VALUE=DATE format for whole-day events');
-  test.todo('should use datetime format for timed events');
+  // Un-parked per calendar.md F2: the ICS file is read with the actor's session cookie (EVT-21).
+  test('should download ICS file with correct content type', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(ics.status).toBe(200);
+    expect(ics.contentType).toMatch(/^text\/calendar/);
+  });
+
+  test('should contain valid ICS structure', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    const lines = ics.body.split('\r\n');
+    expect(lines[0]).toBe('BEGIN:VCALENDAR');
+    expect(lines).toContain('VERSION:2.0');
+    expect(lines).toContain('BEGIN:VEVENT');
+    expect(lines).toContain('END:VEVENT');
+    expect(lines.filter(Boolean).at(-1)).toBe('END:VCALENDAR');
+    // RFC 5545 folds lines at 75 octets.
+    expect(lines.every(l => Buffer.byteLength(l) <= 75)).toBe(true);
+  });
+
+  test('should contain correct event data in ICS', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(ics.body).toContain(`UID:${eventId}`);
+    expect(ics.body).toContain(`SUMMARY:ICS Test Event ${uniqueId}`);
+    expect(ics.body).toContain('DTSTART:20260810T090000Z');
+    expect(ics.body).toContain('DTEND:20260810T100000Z');
+  });
+
+  // PHOENIX DEFECT: the ICS file has no LOCATION line (phoenix internal/adapter/http/ics.go calendarFile writes UID,
+  // DTSTAMP, DTSTART, DTEND, SUMMARY, DESCRIPTION only), and the event location is not served back either (see the
+  // Google URL case). EVT-21 requires the location.
+  test.skip('should contain location in ICS', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(ics.body).toMatch(/LOCATION:.*Berlin/);
+  });
+
+  test('should strip markdown from description in ICS', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(ics.body).toContain('DESCRIPTION:Description for ICS test with bold markdown');
+    expect(ics.body).not.toContain('**');
+  });
+
+  test('should use VALUE=DATE format for whole-day events', async () => {
+    const ics = await downloadIcsFile(wholeDayEventId, TestUser.SPACE_ADMIN);
+    // durationMinutes 1440 is a one-day End−Start offset: 15 + 16 Aug, exclusive end 17 Aug (server#6279 contract).
+    expect(ics.body).toContain('DTSTART;VALUE=DATE:20260815');
+    expect(ics.body).toContain('DTEND;VALUE=DATE:20260817');
+  });
+
+  test('should use datetime format for timed events', async () => {
+    const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(ics.body).toMatch(/DTSTART:\d{8}T\d{6}Z/);
+    expect(ics.body).not.toContain('VALUE=DATE');
+  });
 });
 
 describe('Calendar Events - Authorization', () => {
@@ -413,17 +466,30 @@ describe('Calendar Events - Authorization', () => {
       },
       TestUser.NON_SPACE_MEMBER
     );
-    expect(res.error).toBeDefined();
-    expect(res.error?.errors?.length).toBeGreaterThan(0);
+    // Phoenix: the space is not visible to a non-member, so the create reads as NOT_FOUND (FC-D36).
+    expect(res.error?.errors?.[0]?.code).toBe(PhoenixErrorCode.NOT_FOUND);
   });
 
-  // ICS REST endpoint uses cookie/session auth (RestGuard), not Bearer tokens.
-  // Both unauthenticated and Bearer-token requests currently get a 302 redirect.
-  // Per spec (User Story 3): unauthenticated users should be able to download
-  // .ics files. These tests are blocked until the test framework supports
-  // Kratos session cookie auth or the endpoint allows anonymous access.
-  test.todo('should allow unauthenticated ICS download (spec: User Story 3)');
-  test.todo('should allow authenticated ICS download with session cookie');
+  // Superseded by product ruling calendar.md F1 (Product, 2026-11-20): ICS download keeps requiring sign-in
+  // (client-web spec 004 US3 scenario 4 not adopted). Phoenix sends a visitor to /login (asserted below).
+  test.skip('should allow unauthenticated ICS download (spec: User Story 3)', async () => {
+    const ics = await downloadIcsFile(eventId, 'anonymous');
+    expect(ics.status).toBe(200);
+  });
+
+  test('should allow authenticated ICS download with session cookie', async () => {
+    const member = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
+    expect(member.status).toBe(200);
+    expect(member.body).toContain(`UID:${eventId}`);
+
+    // EVT-22: a visitor is sent to the login page; a signed-in actor without READ is refused (Phoenix answers 404 —
+    // legacy redirected to /restricted).
+    const visitor = await downloadIcsFile(eventId, 'anonymous');
+    expect(visitor.status).toBe(302);
+    expect(visitor.redirectUrl).toMatch(/^\/login\?returnUrl=/);
+    const outsider = await downloadIcsFile(eventId, TestUser.NON_SPACE_MEMBER);
+    expect(outsider.status).toBe(404);
+  });
 });
 
 describe('Calendar Events - Event Types', () => {

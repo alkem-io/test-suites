@@ -1,19 +1,12 @@
 // spec: client-web/src/functional-e2e/plans/memberships-test-plan.md
 
 import { expect } from '@playwright/test';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  type TestScenarioConfig,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
 import { signInSignUpLink } from '../authentication/common-authentication-page-elements';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -100,33 +93,13 @@ test.describe('Space/Subspace Settings Access Control', () => {
       );
 
       // 3. Verify modal or message about redirecting to closest parent
-      await expect(page.getByText(/We are redirecting you/i)).toBeVisible();
+      // Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found".
+      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 
-      // 4. Verify option to navigate to parent space (about page)
-      const redirectButton = page.getByRole('button', {
-        name: /Go now/i,
-      });
-      await expect(redirectButton).toBeVisible();
-
-      // 5. Click redirect button and verify navigation to parent space about
-      await redirectButton.click();
-
-      // 6. Verify redirected to parent space URL
-      await expect(page).toHaveURL(new RegExp(`/${baseScenario.space.nameId}`));
-
-      // 7. Verify on parent space about/preview page
-      await expect(
-        page
-          .getByRole('heading', {
-            name: baseScenario.space.nameId,
-          })
-          .first()
-      ).toBeVisible();
-
-      // CRD: the about/preview dialog exposes a "Close" button (replaces the
-      // legacy CloseIcon test id).
-      const closeButton = page.getByRole('button', { name: 'Close' });
-      await expect(closeButton).toBeVisible();
+      // 4. Phoenix's not-found page has no "Go now" redirect to the parent space (the parent is private too, so it
+      //    is not found either): it offers Go to Home and Go back.
+      await expect(page.getByRole('button', { name: /Go to home/i })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Go back/i })).toBeVisible();
     }
   );
 

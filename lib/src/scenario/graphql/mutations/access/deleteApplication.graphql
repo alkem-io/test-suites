@@ -1,5 +1,0 @@
-mutation deleteApplication($deleteData: DeleteApplicationInput!) {
-  deleteApplication(deleteData: $deleteData) {
-    id
-  }
-}

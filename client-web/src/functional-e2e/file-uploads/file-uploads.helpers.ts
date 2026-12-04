@@ -4,24 +4,22 @@ import {
   type Page,
   type Response,
 } from '@playwright/test';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  CommunityMembershipPolicy,
-  createCalloutWithData,
-  downloadStoredFile,
-  MimeType,
-  readCalloutStoredFiles,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  type GraphqlActor,
-  type StoredFileResponse,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { createPost, PostKind, readFiles, readPost, resolveActorCookie, testConfig, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+
+/**
+ * CLIENT GAP: the phoenix client still uploads reference files through the
+ * legacy `uploadFile` multipart mutation (src/main/crdPages/utils/useReferenceFileUpload.ts),
+ * gallery images through `uploadVisual` + `addVisualToMediaGallery`
+ * (src/domain/collaboration/mediaGallery/useUploadMediaGalleryVisuals.ts) and
+ * chat attachments through `uploadFile` (unifiedChat/attachments) — none of
+ * which Phoenix serves (its upload is `requestUpload` + PUT). The walks are
+ * ported to Phoenix preconditions/read-backs and skipped until the client
+ * moves to `requestUpload`.
+ */
+export const UPLOAD_CLIENT_GAP =
+  'CLIENT GAP: the phoenix client uploads through legacy uploadFile / addVisualToMediaGallery multipart mutations, not Phoenix requestUpload + PUT';
 
 /**
  * Shared steps for W2 journey 11 (docs/qa/server-rebuild/plan.md § W2 row 11):
@@ -44,7 +42,7 @@ export type UploadPayload = {
   name: string;
   mimeType: string;
   buffer: Buffer;
-  stored?: MimeType;
+  stored?: string;
 };
 
 /**
@@ -76,7 +74,7 @@ export const pdfPayload = (name: string, marker: string): UploadPayload => {
     name,
     mimeType: 'application/pdf',
     buffer: Buffer.from(body, 'latin1'),
-    stored: MimeType.Pdf,
+    stored: 'application/pdf',
   };
 };
 
@@ -122,52 +120,46 @@ export const seedUploadSpace = (
     },
   });
 
-/** Creates a published callout with the given framing; returns its id and URL. */
+/** Creates a published post (legacy callout) of the given content kind in the space; returns its id and URL. */
 export const seedCallout = async (
-  calloutsSetID: string,
+  spaceId: string,
   displayName: string,
-  type: CalloutFramingType
+  kind: string = PostKind.TEXT
 ): Promise<{ id: string; url: string }> => {
   const created = must(
-    await createCalloutWithData({
-      calloutsSetID,
-      framing: { profile: { displayName, description: 'W2 journey 11' }, type },
-      settings: {
-        visibility: CalloutVisibility.Published,
-        contribution: {
-          enabled: false,
-          allowedTypes: [CalloutContributionType.Post],
-          canAddContributions: CalloutAllowedActors.Members,
-          commentsEnabled: false,
-        },
-        framing: { commentsEnabled: false },
-      },
-    }),
-    `createCalloutWithData(${displayName})`
-  ).createCalloutOnCalloutsSet;
-  return { id: created.id, url: created.framing.profile.url };
+    await createPost(
+      { parent: spaceId, displayName, description: 'W2 journey 11', kind, publish: true },
+      TestUser.GLOBAL_ADMIN
+    ),
+    `createPost(${displayName})`
+  ).createPost.node as { id: string };
+  const post = must(await readPost(created.id, TestUser.GLOBAL_ADMIN), `readPost(${displayName})`).post;
+  return { id: created.id, url: post?.url ?? '' };
 };
 
-export type CalloutStoredFiles = NonNullable<
-  NonNullable<
-    NonNullable<
-      Awaited<ReturnType<typeof readCalloutStoredFiles>>['data']
-    >['lookup']['callout']
-  >['framing']
->;
-
-/** The callout's framing with its references, bucket documents and gallery, as `actor` sees it. */
+/** A post's links (legacy references), gallery images and stored files, as `actor` sees them. */
 export const calloutFiles = async (
-  calloutId: string,
+  postId: string,
   actor: GraphqlActor = TestUser.GLOBAL_ADMIN
-): Promise<CalloutStoredFiles> => {
-  const framing = must(
-    await readCalloutStoredFiles(calloutId, actor),
-    `readCalloutStoredFiles(${calloutId})`
-  ).lookup.callout?.framing;
-  if (!framing)
-    throw new Error(`callout ${calloutId} has no framing for this actor`);
-  return framing;
+) => {
+  const post = must(await readPost(postId, actor), `readPost(${postId})`).post;
+  if (!post) throw new Error(`post ${postId} is not readable for this actor`);
+  const files = must(await readFiles(postId, actor), `files(${postId})`).files.edges.map(e => e.node);
+  const content = post.content as { images?: { file: { id: string; url: string }; alt?: string | null }[] } | null;
+  return { links: post.links, images: content?.images ?? [], files };
+};
+
+export type StoredFileResponse = { status: number; contentType: string | null; bytes: Buffer };
+
+/** Downloads a served file URL as `actor` (status and bytes; a refusal is a status, not a throw). */
+export const downloadStoredFile = async (url: string, actor: GraphqlActor): Promise<StoredFileResponse> => {
+  const cookie = await resolveActorCookie(actor);
+  const response = await fetch(new URL(url, testConfig.baseUrl), { headers: cookie ? { cookie } : {} });
+  return {
+    status: response.status,
+    contentType: response.headers.get('content-type'),
+    bytes: Buffer.from(await response.arrayBuffer()),
+  };
 };
 
 /**

@@ -1,5 +1,0 @@
-fragment VcInteractionsDetails on VcInteraction {
-  threadID
-  virtualContributorID
-  __typename
-}

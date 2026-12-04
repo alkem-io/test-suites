@@ -11,7 +11,7 @@
 // spec source: specs/029-detect-signup-language/repos.yaml -> tracks (US2)
 
 import { test, expect, Page, Browser } from '@playwright/test';
-import { readMyLanguageSetting, updateUserSettings } from '@alkemio/tests-lib';
+import { readViewer, setSetting } from '@alkemio/tests-lib';
 import {
   BASE_URL,
   footerLanguageDutch,
@@ -63,13 +63,17 @@ async function setLanguageViaSettings(page: Page, endonym: string): Promise<void
   await languageSelectTrigger(page).click();
   const [response] = await Promise.all([
     page.waitForResponse(
-      async res => res.url().includes('/graphql') && res.request().postData()?.includes('updateUserSettings') === true,
+      // Phoenix: the native settings writer sends setSettings(…, "core", "user_settings", …).
+      async res =>
+        res.url().includes('/graphql') &&
+        res.request().postData()?.includes('setSettings') === true &&
+        res.request().postData()?.includes('user_settings') === true,
       { timeout: 20_000 }
     ),
     page.getByRole('option', { name: endonym, exact: true }).click(),
   ]);
   const body = await response.json();
-  expect(body.errors, `updateUserSettings failed: ${JSON.stringify(body.errors)}`).toBeUndefined();
+  expect(body.errors, `setSettings(user_settings) failed: ${JSON.stringify(body.errors)}`).toBeUndefined();
 }
 
 /**
@@ -81,11 +85,16 @@ async function resetAccountLanguageToEnglish(browser: Browser): Promise<void> {
   const ctx = await browser.newContext({ storageState: MEMBER_STATE });
   try {
     const actor = await sessionActor(ctx);
-    const me = must(await readMyLanguageSetting(actor), 'read own language setting');
-    const user = me?.me?.user;
-    expect(user?.id, 'could not resolve the authenticated user for the language reset').toBeTruthy();
-    if (user!.settings?.language === 'en') return;
-    must(await updateUserSettings(user!.id, { language: 'en' }, actor), 'reset language to en');
+    // Phoenix: the language lives in the user's core/user_settings value, which
+    // setSettings replaces whole — read, change `language`, write it back.
+    const viewer = must(await readViewer(actor), 'read own settings').viewer.actor as {
+      id: string;
+      settings?: Record<string, unknown> | null;
+    } | null;
+    expect(viewer?.id, 'could not resolve the authenticated user for the language reset').toBeTruthy();
+    const settings = viewer!.settings ?? {};
+    if (settings.language === 'en') return;
+    must(await setSetting(viewer!.id, 'core', 'user_settings', { ...settings, language: 'en' }, actor), 'reset language to en');
   } finally {
     await ctx.close();
   }

@@ -1,25 +1,23 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  createCalloutWithData,
-  ingestSearchFromScratch,
-  readSpaceInnovationFlowStates,
-  readTask,
-  searchIngestTimeoutMs,
-  searchCallouts,
-  searchSpacesAndSubspaces,
-  SpacePrivacyMode,
-  TagsetReservedName,
-  TestScenarioFactory,
-  TestUser,
-  updateSpaceSettingsData,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { Audience, createPost, readSpace, setSpaceAudience, TestUser, type GraphqlResult } from '@alkemio/tests-lib';
+import { phoenixGap, type LegacyAny } from './phoenix-gap';
+
+/**
+ * PHOENIX GAP: GraphQL `search` is not served by Phoenix yet (WP-SRCH1), and
+ * there is no search ingest to trigger or task to poll. The seeding below is
+ * Phoenix-native; the search reads are stand-ins until search lands.
+ */
+export const SEARCH_GAP = 'PHOENIX GAP: GraphQL search is not served (WP-SRCH1) — no search, ingest or ingest task';
+const searchIngestTimeoutMs = (): number => 360_000;
+const ingestSearchFromScratch: () => Promise<GraphqlResult<LegacyAny>> = phoenixGap('ingestSearchFromScratch', 'no search ingest (WP-SRCH1)');
+const readTask: (taskId: string) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readTask', 'no search ingest task (WP-SRCH1)');
+const searchSpacesAndSubspaces: (terms: string[], actor: LegacyAny, first?: number) => Promise<GraphqlResult<LegacyAny>> =
+  phoenixGap('searchSpacesAndSubspaces', 'GraphQL search is not served (WP-SRCH1)');
+const searchCallouts: (terms: string[], scope: LegacyAny, actor: LegacyAny) => Promise<GraphqlResult<LegacyAny>> =
+  phoenixGap('searchCallouts', 'GraphQL search is not served (WP-SRCH1)');
 import { must } from '../helpers/lib-actor.helper';
 import { spaceSidebar, teardownScenario } from '../helpers/space-access.helper';
+import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared steps for W2 journey 8 (docs/qa/server-rebuild/plan.md § W2): the
@@ -57,10 +55,7 @@ export const seedSearchSpace = async (
     );
     if (withSubspace) {
       must(
-        await updateSpaceSettingsData({
-          spaceID: scenario.subspace.id,
-          settings: { privacy: { mode: SpacePrivacyMode.Public } },
-        }),
+        await setSpaceAudience(scenario.subspace.id, Audience.Public, TestUser.GLOBAL_ADMIN),
         `make the subspace of "${word}" public`
       );
     }
@@ -78,52 +73,36 @@ export const seedSearchSpace = async (
 
 export type Phase = { id: string; displayName: string };
 
-/** The Space's visible phases (its page tabs), in tab order. */
+/** The Space's visible phases (its page tabs, Phoenix stages), in tab order. */
 export const phasesOf = async (spaceId: string): Promise<Phase[]> => {
-  const data = must(
-    await readSpaceInnovationFlowStates(spaceId),
-    `readSpaceInnovationFlowStates(${spaceId})`
-  );
-  const all = (data.lookup.space?.collaboration.innovationFlow.states ?? [])
-    .filter(state => state.settings.visible !== false)
+  const node = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `readSpace(${spaceId})`).node as {
+    stages?: { id: string; name: string; sortOrder: number; settings?: { visible?: boolean } | null }[];
+  } | null;
+  const all = (node?.stages ?? [])
+    .filter(stage => stage.settings?.visible !== false)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map(({ id, displayName }) => ({ id, displayName }));
+    .map(({ id, name }) => ({ id, displayName: name }));
   expect(all.length, 'the Space has at least two visible tabs').toBeGreaterThan(
     1
   );
   return all;
 };
 
-/** A published post in the named phase; returns its id. */
+/** A published post in the named phase (stage); returns its id. */
 export const seedPost = async (
-  calloutsSetID: string,
+  spaceId: string,
   displayName: string,
   phaseName: string
 ): Promise<string> => {
+  const stage = (await phasesOf(spaceId)).find(p => p.displayName === phaseName);
   const created = must(
-    await createCalloutWithData({
-      calloutsSetID,
-      framing: {
-        profile: { displayName, description: 'W2 journey 8' },
-        type: CalloutFramingType.None,
-      },
-      settings: {
-        visibility: CalloutVisibility.Published,
-        contribution: {
-          enabled: true,
-          allowedTypes: [CalloutContributionType.Post],
-          canAddContributions: CalloutAllowedActors.Members,
-          commentsEnabled: true,
-        },
-        framing: { commentsEnabled: true },
-      },
-      classification: {
-        tagsets: [{ name: TagsetReservedName.FlowState, tags: [phaseName] }],
-      },
-    }),
-    `createCalloutWithData(${displayName})`
-  );
-  return created.createCalloutOnCalloutsSet.id;
+    await createPost(
+      { parent: spaceId, stage: stage?.id, displayName, description: 'W2 journey 8', publish: true },
+      TestUser.GLOBAL_ADMIN
+    ),
+    `createPost(${displayName})`
+  ).createPost.node as { id: string };
+  return created.id;
 };
 
 /** The ids of the Spaces and Subspaces a search for `word` returns to the viewer. */
@@ -133,7 +112,7 @@ export const spaceIdsFoundFor = async (word: string): Promise<string[]> => {
     `search Spaces for ${word}`
   );
   return data.search.spaceResults.results
-    .map(result => ('space' in result ? result.space.id : ''))
+    .map((result: LegacyAny) => ('space' in result ? result.space.id : ''))
     .sort();
 };
 
@@ -147,7 +126,7 @@ export const postIdsFoundFor = async (
     `search posts for ${word}`
   );
   return (data.search.calloutResults?.results ?? [])
-    .map(result => ('callout' in result ? result.callout.id : ''))
+    .map((result: LegacyAny) => ('callout' in result ? result.callout.id : ''))
     .sort();
 };
 

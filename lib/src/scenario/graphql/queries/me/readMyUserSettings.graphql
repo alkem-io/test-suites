@@ -1,1 +1,0 @@
-query ReadMyUserSettings { me { user { id settings { ...userSettingsFragment } } } }

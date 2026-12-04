@@ -1,7 +1,0 @@
-query getSpaceIdByNameId($nameID: NameID!) {
-  lookupByName {
-    space(NAMEID: $nameID) {
-      id
-    }
-  }
-}

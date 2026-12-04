@@ -24,11 +24,7 @@
 // role caps and the redirect are covered by the feature's own walks in
 // ../organization-user-associates/ (us1, us5); this file only owns the
 // authorization contract above.
-import { expect, Locator, Page } from '@playwright/test';
-import { RoleName } from '@alkemio/tests-lib';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { expect, Locator, Page, test } from '@playwright/test';
 import { TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   assignUserRoleOnOrganization,
@@ -42,8 +38,17 @@ import {
 } from '../organization-email-invitations/organization-email-invitations.helpers';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { DENIED_TOAST } from './authz-admin-guard.helpers';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+
+// PHOENIX GAP: organizations cannot be created in Phoenix (no createOrganization; the scenario factory builds
+// spaces only on the admin's account — lib README "Scenario"), so there is no organization whose associates
+// tab could be probed. Every case of this file needs one.
+test.skip(true, 'PHOENIX GAP: no organization creation — the scenario has no organization to manage');
+
+/** The legacy organization roles (only referenced by the skipped walks). */
+const RoleName = { Associate: 'associate', Admin: 'admin', Owner: 'owner' } as const;
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'authz-org-tabs',

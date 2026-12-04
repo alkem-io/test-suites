@@ -1,9 +1,5 @@
-import {
-  getUserToken,
-  provisionTestIdentities,
-  registerTestUser,
-  testConfiguration,
-} from '@alkemio/tests-lib';
+import { registerTestUser } from '@alkemio/tests-lib';
+import { getUserToken, provisionTestIdentities, testConfiguration } from '../legacy';
 import { rawRead, rawRequest } from '../raw-request';
 import type { RunContext } from '../types';
 import { deleteResidue } from '../still-present';
@@ -41,7 +37,7 @@ export const organizationAdminOf = (): Promise<{ token: string; id: string }> =>
     if (testConfiguration.endPoints.kratos.admin) {
       await provisionTestIdentities([ORGANIZATION_ADMIN_USER]);
     } else if (testConfiguration.registerUsers) {
-      await registerTestUser(ORGANIZATION_ADMIN_USER);
+      await registerTestUser({ email: `${ORGANIZATION_ADMIN_USER}@alkem.io` });
     }
     const token = await getUserToken(`${ORGANIZATION_ADMIN_USER}@alkem.io`);
     const me = await rawRead<{

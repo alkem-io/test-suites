@@ -1,5 +1,5 @@
 import { acquirePoolUser, releasePoolUsers } from '../users';
-import type { Sdk } from '@alkemio/tests-lib/core/generated/graphql';
+import type { Sdk } from '../legacy';
 import { bearer } from '../types';
 import type { RunContext } from '../types';
 

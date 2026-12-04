@@ -1,52 +1,26 @@
-import {
-  createPostTemplate,
-  getPostTemplatesCountForSpace,
-  updatePostTemplate,
-} from './post-template.request.params';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestSetupUtils,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import {
-  NEUTRAL_ERROR_CODE,
-  NEUTRAL_ERROR_MESSAGE,
-} from '@functional-api/error-response/error-response.constants';
-import {
-  deletePost,
-  createPostOnCallout,
-  getDataPerSpaceCallout,
-  updatePost,
-  getPostData,
-} from '../../callout/post/post.request.params';
-import { GetTemplateById } from '@functional-api/templates/template.request.params';
-import { deleteTemplate } from '../template.request.params';
-import { TestUser } from '@alkemio/tests-lib';
-import { assignRoleToUser } from '@functional-api/roleset/roles-request.params';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  PostDataFragment,
-  RoleName,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+ 
+import { PhoenixErrorCode, TestUser, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
+import { createPostTemplate, getPostTemplatesCountForSpace, updatePostTemplate } from './post-template.request.params';
+import { createPostOnCallout, getCalloutPosts, getPostData, updatePost } from '../../callout/post/post.request.params';
+import { GetTemplateById, deleteTemplate } from '../template.request.params';
+import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
+/**
+ * Post templates on Phoenix. A legacy POST template (the default description of a post contribution) is a Phoenix
+ * RESPONSE_DEFAULT template in the top-level space's library (phoenix specs/000-domain-model/templates.md:29); the
+ * legacy `templateSetId` is the space id. Contributions are text responses under the post-collection callout.
+ *
+ * PHOENIX GAP: there is no deleteTemplate mutation (`Cannot query field "deleteTemplate" on type "Mutation"`), so
+ * every Delete / Remove case is skipped. A refusal is FORBIDDEN for a reader of the library and NOT_FOUND for a
+ * caller who cannot see it (FC-D36), with Phoenix's generic messages.
+ */
 const uniqueId = UniqueIDGenerator.getID();
 
-/** The caller is refused with the generic code and sentence. */
-const expectRefused = (res: {
-  error?: { errors: Array<Record<string, unknown>> };
-}) => {
-  expect(res.error?.errors[0]?.code).toBe(NEUTRAL_ERROR_CODE);
-  expect(
-    res.error?.errors[0]?.message === NEUTRAL_ERROR_MESSAGE,
-    'refusal carries the generic sentence'
-  ).toBe(true);
+const expectRefused = (res: { error?: { errors: Array<{ code?: string }> } }) => {
+  expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.NOT_FOUND]).toContain(res.error?.errors[0]?.code);
 };
 
 let spacePostId = '';
-let subspacePostId = '';
-let subsubspacePostId = '';
 let postNameID = '';
 let postDisplayName = '';
 let postTemplateId = '';
@@ -56,27 +30,17 @@ let baseScenario: OrganizationWithSpaceModel;
 const scenarioConfig: TestScenarioConfig = {
   name: 'post-templates',
   space: {
-    collaboration: {
-      addPostCallout: true,
-      addPostCollectionCallout: true,
-      addWhiteboardCallout: true,
-    },
+    collaboration: { addPostCollectionCallout: true },
+    community: { members: [TestUser.SPACE_MEMBER], admins: [TestUser.SPACE_ADMIN] },
     subspace: {
-      collaboration: {
-        addPostCallout: true,
-        addPostCollectionCallout: true,
-        addWhiteboardCallout: true,
-      },
-      subspace: {
-        collaboration: {
-          addPostCallout: true,
-          addPostCollectionCallout: true,
-          addWhiteboardCallout: true,
-        },
-      },
+      collaboration: { addPostCollectionCallout: true },
+      subspace: { collaboration: { addPostCollectionCallout: true } },
     },
   },
 };
+
+const contributionOf = async (calloutId: string, postId: string) =>
+  (await getCalloutPosts(calloutId)).data?.lookup?.callout?.contributions.find((c: any) => c.post?.id === postId)?.post;
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
@@ -92,364 +56,190 @@ beforeEach(async () => {
 });
 
 describe('Post templates - CRUD', () => {
-  const typeFromSpacetemplate = 'testType';
-  afterEach(async () => {
-    await deleteTemplate(postTemplateId);
-  });
   test('Create Post template', async () => {
-    // Arrange
-    const countBefore = await getPostTemplatesCountForSpace(
-      baseScenario.space.id
-    );
+    const countBefore = await getPostTemplatesCountForSpace(baseScenario.space.id);
 
-    // Act
-    const resCreatePostTempl = await createPostTemplate(
-      baseScenario.space.templateSetId
-    );
-
+    const resCreatePostTempl = await createPostTemplate(baseScenario.space.templateSetId);
     const postDataCreate = resCreatePostTempl?.data?.createTemplate;
     postTemplateId = postDataCreate?.id ?? '';
-    const countAfter = await getPostTemplatesCountForSpace(
-      baseScenario.space.id
-    );
+    const countAfter = await getPostTemplatesCountForSpace(baseScenario.space.id);
+    const templateData = (await GetTemplateById(postTemplateId)).data?.lookup.template;
 
-    const getTemplate = await GetTemplateById(postTemplateId);
-    const templateData = getTemplate?.data?.lookup.template;
-
-    // Assert
+    expect(resCreatePostTempl.error).toBeUndefined();
     expect(countAfter).toEqual(countBefore + 1);
     expect(postDataCreate).toEqual(
-      expect.objectContaining({
-        id: templateData?.id,
-        type: templateData?.type,
-        nameID: templateData?.nameID,
-      })
+      expect.objectContaining({ id: templateData?.id, type: templateData?.type, nameID: templateData?.handle })
     );
+    expect(templateData?.type).toBe('RESPONSE_DEFAULT');
   });
 
   test('Update Post template', async () => {
-    // Arrange
-    const resCreatePostTempl = await createPostTemplate(
-      baseScenario.space.templateSetId
-    );
-    postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
+    const created = await createPostTemplate(baseScenario.space.templateSetId);
+    postTemplateId = created?.data?.createTemplate.id ?? '';
 
-    // Act
     const resUpdatePostTempl = await updatePostTemplate(
       postTemplateId,
       'test title - Update',
       'test description - Update',
-      typeFromSpacetemplate + ' - Update'
+      'testType - Update'
     );
+    const newTemplateData = (await GetTemplateById(postTemplateId)).data?.lookup.template;
 
-    const postDataUpdate = resUpdatePostTempl?.data?.updateTemplate;
-    const { data: getUpatedPostData } = await GetTemplateById(postTemplateId);
-    const newTemplateData = getUpatedPostData?.lookup.template;
-    // Assert
+    // The section (legacy postDefaultDescription) is written but Phoenix serves no field to read it back.
+    expect(resUpdatePostTempl.error).toBeUndefined();
     expect(newTemplateData).toEqual(
       expect.objectContaining({
-        id: postDataUpdate?.id,
-        profile: expect.objectContaining({
-          displayName: postDataUpdate?.profile.displayName,
-          description: postDataUpdate?.profile.description,
-        }),
-        postDefaultDescription: postDataUpdate?.postDefaultDescription,
+        id: postTemplateId,
+        profile: expect.objectContaining({ displayName: 'test title - Update', description: 'test description - Update' }),
       })
     );
   });
 
-  test('Delete Post template', async () => {
-    // Arrange
-    const resCreatePostTempl = await createPostTemplate(
-      baseScenario.space.templateSetId
-    );
-    postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
-    const countBefore = await getPostTemplatesCountForSpace(
-      baseScenario.space.id
-    );
-
-    // Act
+  // PHOENIX GAP: no deleteTemplate mutation.
+  test.skip('Delete Post template', async () => {
+    const created = await createPostTemplate(baseScenario.space.templateSetId);
+    postTemplateId = created?.data?.createTemplate.id ?? '';
+    const countBefore = await getPostTemplatesCountForSpace(baseScenario.space.id);
     const remove = await deleteTemplate(postTemplateId);
-    const countAfter = await getPostTemplatesCountForSpace(
-      baseScenario.space.id
-    );
-
-    // Assert
-    expect(countAfter).toEqual(countBefore - 1);
-    expect(remove?.data?.deleteTemplate.id).toEqual(postTemplateId);
+    expect(await getPostTemplatesCountForSpace(baseScenario.space.id)).toEqual(countBefore - 1);
+    expect((remove as any)?.data?.deleteTemplate.id).toEqual(postTemplateId);
   });
 });
 
 describe('Post templates - Utilization in posts', () => {
   beforeAll(async () => {
-    const resCreatePostTempl = await createPostTemplate(
-      baseScenario.space.templateSetId
-    );
-    postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
-  });
-
-  afterEach(async () => {
-    await deleteTemplate(postTemplateId);
+    const created = await createPostTemplate(baseScenario.space.templateSetId);
+    postTemplateId = created?.data?.createTemplate.id ?? '';
   });
 
   describe('Create post on all entities with newly created postTemplate', () => {
-    afterAll(async () => {
-      await deletePost(spacePostId);
-      await deletePost(subspacePostId);
-      await deletePost(subsubspacePostId);
-    });
+    const createAndReadBack = async (calloutId: string) => {
+      const res = await createPostOnCallout(calloutId, { displayName: `new-temp-d-name-${uniqueId}` }, `new-temp-n-id-${uniqueId}`);
+      expect(res.error).toBeUndefined();
+      const created = res.data?.createContributionOnCallout.post;
+      const read = (await getPostData(created!.id)).data?.lookup.post;
+      expect(read).toEqual(expect.objectContaining({ id: created!.id, nameID: created!.nameID, profile: created!.profile }));
+      return created!;
+    };
 
     test('Create Post on Space', async () => {
-      // Act
-      const resPostonSpace = await createPostOnCallout(
-        baseScenario.space.collaboration.calloutPostId,
-        { displayName: `new-temp-d-name-${uniqueId}` },
-        `new-temp-n-id-${uniqueId}`
-      );
-      const postDataCreate =
-        resPostonSpace.data?.createContributionOnCallout.post;
-      spacePostId =
-        resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
-
-      const postsData = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        baseScenario.space.collaboration.calloutPostId
-      );
-      const data =
-        postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
-          (c: { post?: { id: string } }) => c.post && c.post.id === spacePostId
-        )?.post;
-
-      // Assert
-      expect(data).toEqual(postDataCreate);
+      const created = await createAndReadBack(baseScenario.space.collaboration.calloutPostCollectionId);
+      spacePostId = created.id;
+      const listed = await contributionOf(baseScenario.space.collaboration.calloutPostCollectionId, created.id);
+      expect(listed?.profile.displayName).toBe(created.profile.displayName);
     });
 
     test('Create Post on Subspace', async () => {
-      // Act
-      const res = await createPostOnCallout(
-        baseScenario.subspace.collaboration.calloutPostId,
-        { displayName: `new-temp-d-name-${uniqueId}` },
-        `new-temp-n-id-${uniqueId}`
-      );
-      const postDataCreate = res.data?.createContributionOnCallout.post;
-      subspacePostId = res.data?.createContributionOnCallout.post?.id ?? '';
-
-      const postsData = await getPostData(subspacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post).toEqual(postDataCreate);
+      await createAndReadBack(baseScenario.subspace.collaboration.calloutPostCollectionId);
     });
 
     test('Create Post on Subsubspace', async () => {
-      // Act
-      const res = await createPostOnCallout(
-        baseScenario.subsubspace.collaboration.calloutPostId,
-        { displayName: `new-temp-d-name-${uniqueId}` },
-        `new-temp-n-id-${uniqueId}`
-      );
-      const postDataCreate = res.data?.createContributionOnCallout.post;
-      subsubspacePostId = res.data?.createContributionOnCallout.post?.id ?? '';
-
-      const postsData = await getPostData(subsubspacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post).toEqual(postDataCreate);
+      await createAndReadBack(baseScenario.subsubspace.collaboration.calloutPostCollectionId);
     });
   });
 
   describe('Update Post template already utilized by an post', () => {
-    let postDataCreate: PostDataFragment | undefined;
+    let created: any;
     beforeAll(async () => {
-      const resPostonSpace = await createPostOnCallout(
-        baseScenario.space.collaboration.calloutPostId,
-        { displayName: `new-asp-d-name-${uniqueId}` },
+      const res = await createPostOnCallout(
+        baseScenario.space.collaboration.calloutPostCollectionId,
+        { displayName: `new-asp-d-name-${uniqueId}`, description: 'post description' },
         `new-asp-n-id-${uniqueId}`
       );
-      postDataCreate = resPostonSpace.data?.createContributionOnCallout.post;
-      spacePostId =
-        resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
+      created = res.data?.createContributionOnCallout.post;
+      spacePostId = created?.id ?? '';
     });
-    afterAll(async () => {
-      await deletePost(spacePostId);
-    });
+
     test('Create post with existing post template, and update template defaultDescription, doesnt change the post description', async () => {
-      // Act
-      await updatePostTemplate(
-        postTemplateId,
-        'update title',
-        'update description',
-        'update default description - Updated'
-      );
+      const upd = await updatePostTemplate(postTemplateId, 'update title', 'update description', 'update default description - Updated');
+      expect(upd.error).toBeUndefined();
 
-      const postsData = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        baseScenario.space.collaboration.calloutPostId
-      );
-      const data =
-        postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
-          (c: { post?: { id: string } }) => c.post && c.post.id === spacePostId
-        )?.post;
-
-      // Assert
-      expect(data).toEqual(postDataCreate);
+      const listed = await contributionOf(baseScenario.space.collaboration.calloutPostCollectionId, spacePostId);
+      expect(listed?.profile).toEqual(created.profile);
     });
 
     test('Update post to use the new post template type', async () => {
-      // Act
+      const res = await updatePost(spacePostId, postNameID, { profileData: { displayName: postDisplayName + 'EA update' } });
+      expect(res.error).toBeUndefined();
+      const postDataUpdate = res.data?.updatePost;
 
-      const resPostonSpace = await updatePost(spacePostId, postNameID, {
-        profileData: { displayName: postDisplayName + 'EA update' },
-      });
-      const postDataUpdate = resPostonSpace.data?.updatePost;
-      spacePostId = resPostonSpace.data?.updatePost.id ?? '';
-
-      const postsData = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        baseScenario.space.collaboration.calloutPostId
-      );
-      const data =
-        postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
-          (c: { post?: { id: string } }) => c.post && c.post.id === spacePostId
-        )?.post;
-
-      // Assert
-      expect(data).toEqual(postDataUpdate);
+      const listed = await contributionOf(baseScenario.space.collaboration.calloutPostCollectionId, spacePostId);
+      expect(listed?.profile.displayName).toBe(postDisplayName + 'EA update');
+      expect(listed?.profile.displayName).toBe(postDataUpdate.profile.displayName);
     });
   });
 
   describe('Remove Post template already utilized by an post', () => {
-    let postDataCreate: PostDataFragment | undefined;
-    beforeAll(async () => {
-      const resPostonSpace = await createPostOnCallout(
-        baseScenario.space.collaboration.calloutPostId,
-        {
-          displayName: postDisplayName + `rem-temp-asp-d-n-${uniqueId}`,
-        },
-        `rem-temp-asp-n-id-${uniqueId}`
-      );
-      postDataCreate = resPostonSpace.data?.createContributionOnCallout.post;
-      spacePostId =
-        resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
-    });
-    afterAll(async () => {
-      await deletePost(spacePostId);
-    });
-    test('Create post with existing post template, and remove the post template, doesnt change the post', async () => {
-      // Act
+    // PHOENIX GAP: no deleteTemplate mutation, so the template cannot be removed.
+    test.skip('Create post with existing post template, and remove the post template, doesnt change the post', async () => {
       await deleteTemplate(postTemplateId);
-
-      const postsData = await getDataPerSpaceCallout(
-        baseScenario.space.id,
-        baseScenario.space.collaboration.calloutPostId
-      );
-      const data =
-        postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
-          (c: { post?: { id: string } }) => c.post && c.post.id === spacePostId
-        )?.post;
-
-      // Assert
-      expect(data).toEqual(postDataCreate);
     });
   });
 });
 
 describe('Post templates - CRUD Authorization', () => {
-  beforeAll(async () => {
-    await TestSetupUtils.assignUsersToRoles(
-      baseScenario.space.community.roleSetId,
-      0
-    );
-    await assignRoleToUser(
-      TestUserManager.users.spaceAdmin.id,
-      baseScenario.space.community.roleSetId,
-      RoleName.Admin
-    );
-  });
   describe('Post templates - Create', () => {
     describe('DDT user privileges to create space post template - positive', () => {
-      // Arrange
-      afterEach(async () => {
-        await deleteTemplate(postTemplateId);
-      });
       test.each`
         userRole
         ${TestUser.GLOBAL_ADMIN}
         ${TestUser.SPACE_ADMIN}
       `(
         'User: "$userRole" get message: "$message", when intend to create space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resCreatePostTempl = await createPostTemplate(
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const res = await createPostTemplate(
             baseScenario.space.templateSetId,
             'test default description',
-            'test title',
+            `test title ${userRole}`,
             'test description',
             userRole
           );
-          const postTemoplateData = resCreatePostTempl?.data?.createTemplate;
-          postTemplateId = postTemoplateData?.id ?? '';
+          expect(res.error).toBeUndefined();
+          expect(res.data?.createTemplate.id).toBeTruthy();
         }
       );
     });
 
     describe('DDT user privileges to create space post template - negative', () => {
-      // Arrange
       test.each`
         userRole
         ${TestUser.SPACE_MEMBER}
         ${TestUser.NON_SPACE_MEMBER}
       `(
         'User: "$userRole" is refused with the generic code, when intend to create space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resCreatePostTempl = await createPostTemplate(
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const countBefore = await getPostTemplatesCountForSpace(baseScenario.space.id);
+          const res = await createPostTemplate(
             baseScenario.space.templateSetId,
             'test default description',
             'test title',
             'test description',
             userRole
           );
-
-          // Assert
-          expectRefused(resCreatePostTempl);
+          expect(res.error?.errors[0]?.code).toBe(PhoenixErrorCode.FORBIDDEN);
+          expect(await getPostTemplatesCountForSpace(baseScenario.space.id)).toBe(countBefore);
         }
       );
     });
   });
 
   describe('Post templates - Update', () => {
+    let templateId = '';
     beforeAll(async () => {
-      const resCreatePostTempl = await createPostTemplate(
-        baseScenario.space.templateSetId
-      );
-      postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
-    });
-    afterAll(async () => {
-      await deleteTemplate(postTemplateId);
+      const created = await createPostTemplate(baseScenario.space.templateSetId, 'default', 'template to update');
+      templateId = created?.data?.createTemplate.id ?? '';
     });
     describe('DDT user privileges to update space post template - positive', () => {
-      // Arrange
-
       test.each`
         userRole
         ${TestUser.GLOBAL_ADMIN}
         ${TestUser.SPACE_ADMIN}
       `(
         'User: "$userRole" get message: "$message", when intend to update space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resUpdatePostTempl = await updatePostTemplate(
-            postTemplateId,
-            'update title',
-            'update description',
-            'update default description test',
-            userRole
-          );
-
-          // Assert
-          expect(
-            resUpdatePostTempl.data?.updateTemplate.postDefaultDescription
-          ).toContain('update default description test');
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const res = await updatePostTemplate(templateId, `update title ${userRole}`, 'update description', 'update default description test', userRole);
+          expect(res.error).toBeUndefined();
+          expect((await GetTemplateById(templateId)).data?.lookup.template?.profile.displayName).toBe(`update title ${userRole}`);
         }
       );
 
@@ -459,18 +249,12 @@ describe('Post templates - CRUD Authorization', () => {
         ${TestUser.NON_SPACE_MEMBER}
       `(
         'User: "$userRole" is refused with the generic code, when intend to update space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resUpdatePostTempl = await updatePostTemplate(
-            postTemplateId,
-            'update default description',
-            'update title',
-            'update description',
-            userRole
-          );
-
-          // Assert
-          expectRefused(resUpdatePostTempl);
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const before = (await GetTemplateById(templateId)).data?.lookup.template?.profile.displayName;
+          const res = await updatePostTemplate(templateId, 'refused title', 'update title', 'update description', userRole);
+          // A member reads the library (FORBIDDEN); a non-member cannot see it (NOT_FOUND, FC-D36).
+          expectRefused(res as any);
+          expect((await GetTemplateById(templateId)).data?.lookup.template?.profile.displayName).toBe(before);
         }
       );
     });
@@ -478,64 +262,27 @@ describe('Post templates - CRUD Authorization', () => {
 
   describe('Post templates - Remove', () => {
     describe('DDT user privileges to remove space post template - positive', () => {
-      // Arrange
-      afterEach(async () => {
-        await deleteTemplate(postTemplateId);
-      });
-      test.each`
+      // PHOENIX GAP: no deleteTemplate mutation.
+      test.skip.each`
         userRole
         ${TestUser.GLOBAL_ADMIN}
         ${TestUser.SPACE_ADMIN}
-      `(
-        'User: "$userRole" get message: "$message", whe intend to remova space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resCreatePostTempl = await createPostTemplate(
-            baseScenario.space.templateSetId
-          );
-          postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
+      `('User: "$userRole" get message: "$message", whe intend to remova space post template ', async () => {});
 
-          const removeRes = await deleteTemplate(postTemplateId, userRole);
-
-          // Assert
-          expect(removeRes?.data?.deleteTemplate?.id).toEqual(
-            resCreatePostTempl.data?.createTemplate.id
-          );
-        }
-      );
-
-      test.each`
+      // PHOENIX GAP: no deleteTemplate mutation.
+      test.skip.each`
         userRole
         ${TestUser.SPACE_MEMBER}
         ${TestUser.NON_SPACE_MEMBER}
-      `(
-        'User: "$userRole" is refused with the generic code, whe intend to remova space post template ',
-        async ({ userRole }) => {
-          // Act
-          const resCreatePostTempl = await createPostTemplate(
-            baseScenario.space.templateSetId
-          );
-          postTemplateId = resCreatePostTempl?.data?.createTemplate.id ?? '';
-
-          const removeRes = await deleteTemplate(postTemplateId, userRole);
-
-          // Assert
-          expectRefused(removeRes);
-        }
-      );
+      `('User: "$userRole" is refused with the generic code, whe intend to remova space post template ', async () => {});
     });
   });
 });
 
 describe('Post templates - Negative Scenarios', () => {
-  afterEach(async () => {
-    await deleteTemplate(postTemplateId);
-  });
-
-  test('Delete non existent Post template', async () => {
-    // Act
-
+  // PHOENIX GAP: no deleteTemplate mutation.
+  test.skip('Delete non existent Post template', async () => {
     const res = await deleteTemplate('0bade07d-6736-4ee2-93c0-b2af22a998ff');
-    expectRefused(res);
+    expectRefused(res as any);
   });
 });

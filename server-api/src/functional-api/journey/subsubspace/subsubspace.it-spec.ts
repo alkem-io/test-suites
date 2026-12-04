@@ -1,29 +1,19 @@
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { deleteSpace, updateSpaceContext } from '../space/space.request.params';
-import {
-  createSubspace,
-  createSubspaceOrFail,
-  getSubspaceData,
-  subspaceVariablesData,
-} from '../subspace/subspace.request.params';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { NEUTRAL_ERROR_CODE } from '@functional-api/error-response/error-response.constants';
+import { PhoenixErrorCode, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { readSpaceNode, updateSpaceContext } from '../space/space.request.params';
+import { createSubspace, createSubspaceOrFail, subspaceVariablesData } from '../subspace/subspace.request.params';
+import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
+// PHOENIX GAP: spaces cannot be deleted, so each case gets its own run-unique handle (legacy deleted in afterEach).
+let seq = 0;
 
 let subsubspaceName = '';
 let subsubspaceNameId = '';
 let subsubspaceId = '';
-let additionalSubsubspaceId: string;
-let additionalSubspaceId = '';
 
 beforeEach(async () => {
   subsubspaceName = `subsubspaceName ${uniqueId}`;
-  subsubspaceNameId = `op${uniqueId}`;
+  subsubspaceNameId = `op${uniqueId}-${++seq}`;
 });
 
 let baseScenario: OrganizationWithSpaceModel;
@@ -42,164 +32,81 @@ const scenarioConfig: TestScenarioConfig = {
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-  subsubspaceName = 'post-opp';
-});
-
-afterAll(async () => {
-  await deleteSpace(additionalSubspaceId);
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
 describe('Opportunities', () => {
-  afterEach(async () => {
-    await deleteSpace(subsubspaceId);
-  });
-
   test('should create subsubspace and query the data', async () => {
     // Act
-    // Create Subsubspace (resilient to the ENV_FAILURE retry-after-commit race
-    // — see createSubspaceOrFail).
-    subsubspaceId = await createSubspaceOrFail(
-      subsubspaceName,
-      subsubspaceNameId,
-      baseScenario.subspace.id
-    );
+    subsubspaceId = await createSubspaceOrFail(subsubspaceName, subsubspaceNameId, baseScenario.subspace.id);
 
     // Query Subsubspace data
-    const requestQuerySubsubspace = await getSubspaceData(subsubspaceId);
-    const queried = requestQuerySubsubspace?.data?.lookup?.space;
+    const queried = await readSpaceNode(subsubspaceId);
 
-    // Assert the content we submitted round-tripped correctly: compare the
-    // queried subsubspace against the exact input createSubspace sent
-    // (`subspaceVariablesData`). This is a correctness check on our own inputs,
-    // so it needs no create-response and is unaffected by the race.
-    const expected = subspaceVariablesData(
-      subsubspaceName,
-      subsubspaceNameId,
-      baseScenario.subspace.id
-    ).about;
-
+    // Assert the content we submitted round-tripped: compare against the exact input createSubspace sent.
+    const expected = subspaceVariablesData(subsubspaceName, subsubspaceNameId, baseScenario.subspace.id);
     expect(queried?.id).toEqual(subsubspaceId);
-    expect(queried?.nameID).toEqual(subsubspaceNameId);
-    expect(queried?.about?.why).toEqual(expected.why);
-    expect(queried?.about?.who).toEqual(expected.who);
+    expect(queried?.handle).toEqual(subsubspaceNameId);
+    expect(queried?.depth).toBe(2);
     expect({
-      displayName: queried?.about?.profile?.displayName,
-      tagline: queried?.about?.profile?.tagline,
-      description: queried?.about?.profile?.description,
+      displayName: queried?.about?.displayName,
+      tagline: queried?.about?.tagline,
+      description: queried?.about?.description,
     }).toEqual({
-      displayName: expected.profileData.displayName,
-      tagline: expected.profileData.tagline,
-      description: expected.profileData.description,
+      displayName: expected.displayName,
+      tagline: expected.tagline,
+      description: expected.description,
     });
-    // Note: `referencesData` sent at creation is intentionally not asserted —
-    // createSubspace does not persist profile references (the query returns
-    // `references: []`); they are added via a separate mutation. The old
-    // create-vs-query comparison hid this because both sides were empty.
+    // Legacy also sent why/who and references at creation; Phoenix's create blueprint carries the profile only
+    // (why/who are the `core.purpose` facet, written by updateSpace — covered by the update case).
   });
 
   test('should update subsubspace and query the data', async () => {
     // Arrange
-    // Create Subsubspace on Subspace
-    subsubspaceId = await createSubspaceOrFail(
-      subsubspaceName,
-      subsubspaceNameId,
-      baseScenario.subspace.id
-    );
-    // Act
-    // Update the created Subsubspace
-    const responseUpdateSubsubspace = await updateSpaceContext(subsubspaceId);
-    const updateSubsubspaceData = responseUpdateSubsubspace?.data?.updateSpace;
-
-    // Query Subsubspace data
-    const requestQuerySubsubspace = await getSubspaceData(subsubspaceId);
-    const requestSubsubspaceData = requestQuerySubsubspace?.data?.lookup?.space;
-
-    // Assert
-    expect(updateSubsubspaceData?.about.profile).toEqual(
-      requestSubsubspaceData?.about.profile
-    );
-    expect(updateSubsubspaceData?.about).toEqual(requestSubsubspaceData?.about);
-  });
-
-  test('should remove subsubspace and query the data', async () => {
-    // Arrange
-    // Create Subsubspace
-    subsubspaceId = await createSubspaceOrFail(
-      subsubspaceName,
-      subsubspaceNameId,
-      baseScenario.subspace.id
-    );
-    const before = await getSubspaceData(subsubspaceId);
-    expect(
-      before.error === undefined &&
-        before.data?.lookup?.space?.id === subsubspaceId,
-      'the subsubspace is readable before the delete'
-    ).toBe(true);
+    subsubspaceId = await createSubspaceOrFail(subsubspaceName, subsubspaceNameId, baseScenario.subspace.id);
 
     // Act
-    // Remove subsubspace
-    const removeSubsubspaceResponse = await deleteSpace(subsubspaceId);
+    const response = await updateSpaceContext(subsubspaceId, `${subsubspaceName} updated`, {
+      why: 'Updated Why',
+      who: 'Updated Who',
+    });
 
     // Query Subsubspace data
-    const requestQuerySubsubspace = await getSubspaceData(subsubspaceId);
+    const read = await readSpaceNode(subsubspaceId);
 
-    // Assert
-    // The same global-admin read returned the subsubspace before the delete,
-    // so this token may read it; the read now returning no space, with only
-    // the generic code, therefore means it is gone rather than refused.
-    expect(removeSubsubspaceResponse?.data?.deleteSpace.id ?? '').toEqual(
-      subsubspaceId
-    );
-    expect(
-      requestQuerySubsubspace?.data?.lookup?.space == null,
-      'no subsubspace is returned after the delete'
-    ).toBe(true);
-    expect(
-      (requestQuerySubsubspace?.error?.errors ?? [])
-        .map(e => e.code)
-        .filter(code => code !== NEUTRAL_ERROR_CODE)
-    ).toEqual([]);
+    // Assert: the update answer is what a read returns.
+    expect(response.error).toBeUndefined();
+    expect(response.data?.updateSpace.about).toEqual(read?.about);
+    expect(read?.about.displayName).toEqual(`${subsubspaceName} updated`);
   });
+
+  // PHOENIX GAP: spaces cannot be deleted — no deleteSpace mutation (only the deletePreflight read, FC-R1).
+  test.skip('should remove subsubspace and query the data', async () => {});
 
   test('should throw an error for creating subsubspace with same name/NameId on different subspaces', async () => {
     // Arrange
-    additionalSubspaceId = await createSubspaceOrFail(
+    const additionalSubspaceId = await createSubspaceOrFail(
       `${subsubspaceName}ch`,
       `${uniqueId}ch`,
       baseScenario.space.id
     );
+    subsubspaceId = await createSubspaceOrFail(subsubspaceName, `${subsubspaceNameId}new`, baseScenario.subspace.id);
 
     // Act
-    // Create Subsubspace on Challange One (arrange-success — resilient to the
-    // retry-after-commit race). The assertion under test is that reusing this
-    // nameID on a different parent below is rejected.
-    subsubspaceId = await createSubspaceOrFail(
-      subsubspaceName,
-      `${subsubspaceNameId}new`,
-      baseScenario.subspace.id
-    );
+    const response = await createSubspace(subsubspaceName, `${subsubspaceNameId}new`, additionalSubspaceId);
 
-    const responseCreateSubsubspaceOnSubspaceTwo = await createSubspace(
-      subsubspaceName,
-      `${subsubspaceNameId}new`,
-      additionalSubspaceId
-    );
-
-    // Assert
-    expect(
-      responseCreateSubsubspaceOnSubspaceTwo?.error?.errors[0].message
-    ).toContain(
-      `Unable to create entity: the provided nameID is already taken: ${subsubspaceNameId}new`
-    );
+    // Assert — CHANGED (FC-U3, signed): Phoenix keeps handles unique per ACTUAL PARENT ("canonical coarse
+    // entity_type/actual-parent uniqueness"), not across the whole top-level space (legacy JRN-02). The same handle
+    // under another subspace is accepted; its URL differs by the parent segment.
+    expect(response.error).toBeUndefined();
+    const node = response.data!.createSpace.node;
+    const first = await readSpaceNode(subsubspaceId);
+    expect('handle' in node && node.handle).toEqual(`${subsubspaceNameId}new`);
+    expect('url' in node && node.url).not.toEqual(first?.url);
   });
 });
 
 describe('DDT should not create opportunities with same nameID within the same subspace', () => {
-  afterAll(async () => {
-    await deleteSpace(additionalSubsubspaceId);
-  });
-  // Arrange
+  // Arrange (Phoenix: a duplicate handle answers an error code instead of legacy's message text)
   test.each`
     subsubspaceDisplayName | subsubspaceNameIdD | expected
     ${'opp name a'}        | ${'opp-nameid-a'}  | ${'nameID":"opp-nameid-a'}
@@ -208,23 +115,17 @@ describe('DDT should not create opportunities with same nameID within the same s
     'should expect: "$expected" for subsubspace creation with name: "$subsubspaceDisplayName" and nameID: "$subsubspaceNameIdD"',
     async ({ subsubspaceDisplayName, subsubspaceNameIdD, expected }) => {
       // Act
-      // Create Subsubspace
-      const responseCreateSubsubspaceOnSubspace = await createSubspace(
-        subsubspaceDisplayName,
-        subsubspaceNameIdD,
-        baseScenario.subspace.id
-      );
-      const responseData = JSON.stringify(
-        responseCreateSubsubspaceOnSubspace
-      ).replace('\\', '');
-
-      if (!responseCreateSubsubspaceOnSubspace?.error) {
-        additionalSubsubspaceId =
-          responseCreateSubsubspaceOnSubspace?.data?.createSubspace.id ?? '';
-      }
+      const response = await createSubspace(subsubspaceDisplayName, subsubspaceNameIdD, baseScenario.subspace.id);
 
       // Assert
-      expect(responseData).toContain(expected);
+      if (String(expected).startsWith('nameID')) {
+        expect(response.error).toBeUndefined();
+        const node = response.data?.createSpace.node;
+        expect(node && 'handle' in node ? node.handle : undefined).toEqual(subsubspaceNameIdD);
+      } else {
+        expect(response.data).toBeUndefined();
+        expect([PhoenixErrorCode.CONFLICT, PhoenixErrorCode.VALIDATION]).toContain(response.error?.errors[0].code);
+      }
     }
   );
 });

@@ -1,64 +1,32 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+ 
+import { TestUser, updateTemplate, type GraphqlActor } from '@alkemio/tests-lib';
+import { phoenixGap, readTemplateById } from './phoenix-templates.helpers';
 
-export const GetTemplateById = async (
-  templateId: string,
-  role = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetTemplateById(
-      {
-        templateId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+/**
+ * Legacy template operations on Phoenix (other areas import these names). `GetTemplateById` reads the template
+ * through `node(id)` and answers in the legacy `lookup.template` shape (`profile` = the template's About);
+ * `deleteTemplate` is a PHOENIX GAP (no such mutation).
+ */
 
-  return graphqlErrorWrapper(callback, role);
+export const GetTemplateById = async (templateId: string, role: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readTemplateById(templateId, role);
+  if (res.error) return { data: undefined, error: res.error };
+  const node = (res.data as any)?.node;
+  const template =
+    node && node.entityType === 'template'
+      ? { ...node, type: node.kind, profile: { displayName: node.about?.displayName, description: node.about?.description } }
+      : null;
+  return { data: { lookup: { template } } as any, error: undefined };
 };
 
 export const updateWhiteboardTemplate = async (
   ID: string,
-  defaultDescription = 'Default post template description - Update',
+  _defaultDescription = 'Default post template description - Update',
   displayName = 'Default post template title - Update',
   description = 'Default post template info description - Update',
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateTemplate(
-      {
-        profile: {
-          displayName,
-          description,
-        },
-        templateId: ID,
-        postDefaultDescription: defaultDescription,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => updateTemplate(ID, { about: { displayName, description } }, userRole);
 
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const deleteTemplate = async (
-  templateId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.deleteTemplate(
-      {
-        templateId: templateId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** PHOENIX GAP: templates cannot be deleted (no deleteTemplate mutation). */
+export const deleteTemplate = async (_templateId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  phoenixGap('deleteTemplate');

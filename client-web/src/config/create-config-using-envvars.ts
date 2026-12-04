@@ -14,11 +14,11 @@ export const createConfigUsingEnvVars = (): AlkemioTestConfig => {
       graphql: {
         private:
           process.env.ALKEMIO_SERVER ||
-          'http://localhost:3000/api/private/non-interactive/graphql',
+          'http://localhost:3400/api/private/non-interactive/graphql',
       },
-      server: process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3000',
+      server: process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3400',
       ws: process.env.ALKEMIO_SERVER_WS ?? 'ws://localhost:3000/graphql',
-      rest: process.env.ALKEMIO_SERVER_REST ?? 'http://localhost:3000/rest',
+      rest: process.env.ALKEMIO_SERVER_REST ?? 'http://localhost:3400/rest',
       mailSlurper:
         process.env.MAIL_SLURPER_ENDPOINT || 'http://localhost:4437/mail',
       kratos: {

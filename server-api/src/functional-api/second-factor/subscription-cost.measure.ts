@@ -14,20 +14,7 @@
  * only that every socket received every message. Copy the `[second-factor
  * R22]` lines into the workspace plan's Performance / constraints note.
  */
-import {
-  awaitLive,
-  clearAddressCounters,
-  createPrivateRoom,
-  eventually,
-  mintBffSession,
-  postToRoom,
-  queryHarnessDb,
-  setOrganizationRule,
-  subscribeToRoom,
-  withThrowawayOrganization,
-  type RoomSubscription,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { awaitLive, clearAddressCounters, createPrivateRoom, eventually, mintBffSession, postToRoom, queryHarnessDb, setOrganizationRule, subscribeToRoom, withThrowawayOrganization, type RoomSubscription, type ThrowawayUser } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -48,7 +35,8 @@ const statementCount = async (): Promise<number | null> => {
   }
 };
 
-test('R22 a hundred cookie sockets on one room under a rule in grace', async () => {
+// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
+test.skip('R22 a hundred cookie sockets on one room under a rule in grace', async () => {
   const admin = await throwawayUser('costadmin');
   const members: ThrowawayUser[] = [];
   for (let i = 0; i < SOCKETS; i++) {
@@ -57,7 +45,7 @@ test('R22 a hundred cookie sockets on one room under a rule in grace', async () 
     members.push(await throwawayUser(`cost${i}`));
   }
 
-  await withThrowawayOrganization({ admin, associates: members }, async org => {
+  await withThrowawayOrganization({ admin, associates: members }, async (org: any) => {
     const asAdmin = { bearerToken: admin.token };
     expect((await setOrganizationRule(org.id, true, asAdmin)).body.errors).toBeUndefined();
     const roomId = await createPrivateRoom(asAdmin, members.map(m => m.userId));

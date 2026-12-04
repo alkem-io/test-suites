@@ -1,193 +1,78 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import {
-  getGraphqlClient,
-  TestUser,
-  testConfiguration,
-} from '@alkemio/tests-lib';
-import { GraphQLClient } from 'graphql-request';
-import {
-  InnovationFlowState,
-  SidebarWidget,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+ 
+import { applyTemplate, readTemplates, TemplateKind, TestUser, updateTemplate, type GraphqlActor } from '@alkemio/tests-lib';
 import { templateDefaultInfo } from './space-template-testdata';
-import { getSpaceData } from '../../journey/space/space.request.params';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+import { phoenixGap } from '../phoenix-templates.helpers';
 
-export const getLifeCycleTemplateForSpaceByLifecycleTitle = async (
-  spaceId: string,
-  displayName: string
-) => {
-  const templatesPerSpace = await getSpaceData(spaceId);
-  const allTemplates =
-    templatesPerSpace?.data?.lookup?.space?.templatesManager?.templatesSet
-      ?.spaceTemplates ?? [];
+/**
+ * Legacy space-template operations on Phoenix (other areas import these names: callout/form, journey/).
+ *
+ * A space's template library is the top-level space itself (`templatesSetId` = space id). SPACE templates cannot be
+ * created on Phoenix (no capture mutation; `createTemplate(kind: SPACE)` answers UNAVAILABLE "needs a structural
+ * body"), so `createTemplateFromSpace` and the content-space reads answer a PHOENIX GAP error.
+ * `updateCollaborationFromSpaceTemplate` is `applyTemplate(target, template, mode)` with the legacy flags mapped onto
+ * Phoenix's modes (flow / add / replace / delete, phoenix internal/app/template_apply.go).
+ */
 
-  const filteredTemplate = allTemplates?.filter(item => {
-    return item.profile.displayName === displayName;
-  });
-
-  return filteredTemplate;
+const spaceTemplates = async (scope: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readTemplates(scope, actor, TemplateKind.Space);
+  return (res.data?.templates ?? []).map((t: any) => ({ ...t, profile: { displayName: t.about?.displayName, description: t.about?.description } }));
 };
 
-export const getSpaceTemplatesCountForSpace = async (spaceId: string) => {
-  const template = await getSpaceData(spaceId);
-  const spaceCollaborationTemplates =
-    template?.data?.lookup?.space?.templatesManager?.templatesSet
-      ?.spaceTemplates.length;
+export const getLifeCycleTemplateForSpaceByLifecycleTitle = async (spaceId: string, displayName: string) =>
+  (await spaceTemplates(spaceId)).filter(t => t.profile.displayName === displayName);
 
-  return spaceCollaborationTemplates;
+export const getSpaceTemplatesCountForSpace = async (spaceId: string) => (await spaceTemplates(spaceId)).length;
+
+export const getSpaceTemplatesCountByTemplateSetId = async (templateSetId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readTemplates(templateSetId, userRole, TemplateKind.Space);
+  if (res.error) return { data: undefined, error: res.error };
+  return { data: { lookup: { templatesSet: { spaceTemplatesCount: res.data!.templates.length } } } as any, error: undefined };
 };
 
-export const getSpaceTemplatesCountByTemplateSetId = async (
-  templateSetId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetSpaceTemplatesCountByTemplateSetId(
-      {
-        templateSetId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+export const getSpaceTemplatesCount = async (templateSetId: string) =>
+  (await getSpaceTemplatesCountByTemplateSetId(templateSetId)).data?.lookup?.templatesSet?.spaceTemplatesCount ?? '';
 
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getSpaceTemplatesCount = async (templateSetId: string) => {
-  const templates = await getSpaceTemplatesCountByTemplateSetId(templateSetId);
-  const collaborationTemplatesCount =
-    templates?.data?.lookup?.templatesSet?.spaceTemplatesCount ?? '';
-
-  return collaborationTemplatesCount;
-};
-
+/** PHOENIX GAP: no save-as-template capture of a space. */
 export const createTemplateFromSpace = async (
-  spaceId: string,
-  templatesSetId: string,
-  displayName: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.CreateTemplateFromSpace(
-      {
-        spaceId,
-        templatesSetId,
-        profileData: { displayName },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+  _spaceId: string,
+  _templatesSetId: string,
+  _displayName: string,
+  _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => phoenixGap('createTemplateFromSpace');
 
-export const updateSpaceTemplate = async (
-  templateId: string,
-  profile: any = templateDefaultInfo,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateSpaceTemplate(
-      {
-        templateId,
-        profile,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const updateSpaceTemplate = async (templateId: string, profile: any = templateDefaultInfo, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  updateTemplate(templateId, { about: { displayName: profile?.displayName, description: profile?.description } }, userRole);
 
+/** Legacy flags → applyTemplate mode: neither = flow, add = add, add+delete = replace, delete = delete. */
 export const updateCollaborationFromSpaceTemplate = async (
   collaborationID: string,
   spaceTemplateID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN,
   options: { addCallouts?: boolean; deleteExistingCallouts?: boolean } = {}
 ) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateCollaborationFromSpaceTemplate(
-      {
-        updateData: {
-          collaborationID,
-          spaceTemplateID,
-          ...options,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
+  const mode = options.addCallouts ? (options.deleteExistingCallouts ? 'replace' : 'add') : options.deleteExistingCallouts ? 'delete' : 'flow';
+  return applyTemplate(collaborationID, spaceTemplateID, mode, userRole);
 };
 
 // --- Sidebar widget round-trip ---
-// The lib `UpdateInnovationFlowState` document selects only `id displayName`, and no lib
-// document reads a template's content-space flow states, so these two operations are raw
-// documents. Everything else in the round-trip uses the shared helpers in
-// `innovation-flow.request.params.ts`.
-const sidebarClient = new GraphQLClient(
-  testConfiguration.endPoints.graphql.private
-);
-const bearer = (authToken: string | undefined) =>
-  authToken ? { authorization: `Bearer ${authToken}` } : undefined;
 
-export type FlowStateSidebar = Pick<
-  InnovationFlowState,
-  'id' | 'displayName' | 'sortOrder'
-> & {
-  settings: { sidebar: SidebarWidget[] };
+export type FlowStateSidebar = {
+  id: string;
+  displayName: string;
+  sortOrder: number;
+  settings: { sidebar: any[] };
 };
 
-/** Wholesale-replaces one state's sidebar and returns the state as the mutation serializes it (FR-003). */
+/**
+ * PHOENIX GAP (in this legacy shape): a stage's settings are written by `upsertStage(owner, { id, name, settings })`,
+ * which needs the owner space and the stage name the legacy signature does not carry. Use `upsertStage` directly.
+ */
 export const updateInnovationFlowStateSidebar = async (
-  innovationFlowStateID: string,
-  sidebar: SidebarWidget[],
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      sidebarClient.rawRequest<{ updateInnovationFlowState: FlowStateSidebar }>(
-        `mutation UpdateInnovationFlowStateSidebar($stateData: UpdateInnovationFlowStateInput!) {
-          updateInnovationFlowState(stateData: $stateData) { id displayName sortOrder settings { sidebar } }
-        }`,
-        { stateData: { innovationFlowStateID, settings: { sidebar } } },
-        bearer(authToken)
-      ),
-    userRole
-  );
+  _innovationFlowStateID: string,
+  _sidebar: any[],
+  _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => phoenixGap('updateInnovationFlowState(sidebar)');
 
-/** A template's content-space flow states with their sidebars — the save-fidelity read. */
-export const getTemplateContentSpaceFlowStates = async (
-  templateId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlErrorWrapper(
-    (authToken: string | undefined) =>
-      sidebarClient.rawRequest<{
-        lookup: {
-          template: {
-            contentSpace: {
-              collaboration: {
-                innovationFlow: { id: string; states: FlowStateSidebar[] };
-              };
-            };
-          };
-        };
-      }>(
-        `query GetTemplateContentSpaceFlowStates($templateId: UUID!) {
-          lookup { template(ID: $templateId) { contentSpace { collaboration { innovationFlow {
-            id states { id displayName sortOrder settings { sidebar } }
-          } } } } }
-        }`,
-        { templateId },
-        bearer(authToken)
-      ),
-    userRole
-  );
+/** PHOENIX GAP: a SPACE template has no content space to read (SPACE templates cannot be created). */
+export const getTemplateContentSpaceFlowStates = async (_templateId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  phoenixGap('template.contentSpace');

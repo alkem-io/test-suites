@@ -1,0 +1,168 @@
+query Members($resource: UUID!, $role: String, $actorType: String, $terms: String, $first: Int, $after: String) {
+  members(resource: $resource, role: $role, actorType: $actorType, terms: $terms, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        id
+        roles
+        joinedAt
+        actor {
+          ...ActorRef
+        }
+      }
+    }
+  }
+}
+
+query RolePolicies($resource: UUID!) {
+  rolePolicies(resource: $resource) {
+    role
+    actorType
+    entryModes
+    minHolders
+    maxHolders
+    holders
+  }
+}
+
+query Candidates(
+  $resource: UUID!
+  $role: String!
+  $entry: CandidateEntry!
+  $actorType: String
+  $terms: String
+  $first: Int
+) {
+  candidates(resource: $resource, role: $role, entry: $entry, actorType: $actorType, terms: $terms, first: $first) {
+    totalCount
+    edges {
+      node {
+        ...ActorRef
+      }
+    }
+  }
+}
+
+fragment MembershipResultFields on MembershipResult {
+  node {
+    ...NodeRef
+  }
+  request {
+    ...MembershipRequestFields
+  }
+}
+
+mutation SetRoles($resource: UUID!, $actor: UUID!, $roles: [String!]!) {
+  setRoles(resource: $resource, actor: $actor, roles: $roles) {
+    ...MembershipResultFields
+  }
+}
+
+mutation Leave($resource: UUID!, $actor: UUID) {
+  leave(resource: $resource, actor: $actor) {
+    ...MembershipResultFields
+  }
+}
+
+mutation JoinSpace($actor: UUID!, $space: UUID!) {
+  joinSpace(actor: $actor, space: $space) {
+    ...MembershipResultFields
+  }
+}
+
+mutation JoinOrganization($actor: UUID!, $organization: UUID!) {
+  joinOrganization(actor: $actor, organization: $organization) {
+    ...MembershipResultFields
+  }
+}
+
+mutation SetPlatformRoles($actor: UUID!, $roles: [String!]!) {
+  setPlatformRoles(actor: $actor, roles: $roles) {
+    id
+  }
+}
+
+mutation Apply($actor: UUID!, $target: UUID!, $answers: JSON!) {
+  apply(actor: $actor, target: $target, answers: $answers) {
+    ...MembershipResultFields
+  }
+}
+
+mutation Invite($resource: UUID!, $input: InviteInput!) {
+  invite(resource: $resource, input: $input) {
+    actor
+    email
+    outcome
+    noOrganizationAdmin
+    request {
+      ...MembershipRequestFields
+    }
+  }
+}
+
+mutation RespondToRequest($id: UUID!, $event: String!) {
+  respondToRequest(id: $id, event: $event) {
+    ...MembershipResultFields
+  }
+}
+
+mutation ResendInvitation($id: UUID!) {
+  resendInvitation(id: $id) {
+    ...MembershipRequestFields
+  }
+}
+
+mutation CreateOffer($target: UUID!, $role: String!, $expiresAt: DateTime, $useLimit: Int) {
+  createOffer(target: $target, role: $role, expiresAt: $expiresAt, useLimit: $useLimit) {
+    ...MembershipRequestFields
+  }
+}
+
+mutation RevokeOffer($id: UUID!) {
+  revokeOffer(id: $id) {
+    ...MembershipResultFields
+  }
+}
+
+query Requests($resource: UUID, $actor: UUID, $state: RequestState, $first: Int, $after: String) {
+  requests(resource: $resource, actor: $actor, state: $state, first: $first, after: $after) {
+    totalCount
+    pageInfo {
+      ...PageInfoFields
+    }
+    edges {
+      node {
+        ...MembershipRequestFields
+      }
+    }
+  }
+}
+
+query SpaceMembership($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on Space {
+      membership {
+        roles
+        status
+        request {
+          id
+          state
+        }
+        wouldJoin {
+          displayName
+          url
+        }
+      }
+      can {
+        join
+        apply
+        invite
+        manageMembers
+      }
+    }
+  }
+}

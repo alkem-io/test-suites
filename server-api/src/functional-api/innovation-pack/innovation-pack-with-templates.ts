@@ -1,24 +1,21 @@
 import { LogManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createInnovationPack } from './innovation_pack.request.params';
 import { createWhiteboardTemplate } from '@functional-api/templates/whiteboard/whiteboard-templates.request.params';
-import { getOrganizations } from '@functional-api/contributor-management/organization/organization.request.params';
 
+/**
+ * Seeding script (not a spec): an innovation pack with a whiteboard template.
+ * PHOENIX GAP: packs cannot be created (no createInnovationPack) and organizations cannot be created either, so this
+ * script reports the gap: `ORG_ID` must name an existing account/organization and the pack call answers UNAVAILABLE.
+ */
 const uniqueId = UniqueIDGenerator.getID();
-
-const packName =
-  process.env.PACK_NAME || `Default Innovation Pack Name ${uniqueId}`;
+const packName = process.env.PACK_NAME || `Default Innovation Pack Name ${uniqueId}`;
 const packNameId = `pack-nameid-${uniqueId}`;
 
 const main = async () => {
-  const organizationsData = await getOrganizations();
-  const firstAvailableOrganizationId =
-    organizationsData.data?.organizations[0].id;
-  const providerId = process.env.ORG_ID || firstAvailableOrganizationId || '';
+  const providerId = process.env.ORG_ID || '';
   const packData = await createInnovationPack(packName, packNameId, providerId);
-  const templateSetId =
-    packData?.data?.createInnovationPack.templatesSet?.id ?? '';
-  // Since server#6399 templates are created with an empty whiteboard
-  // (inline content is server-internal; seed via sourceWhiteboardID).
+  if (packData.error) throw new Error(JSON.stringify(packData.error));
+  const templateSetId = (packData.data as any)?.createInnovationPack.templatesSet?.id ?? '';
   await createWhiteboardTemplate(templateSetId);
 };
 

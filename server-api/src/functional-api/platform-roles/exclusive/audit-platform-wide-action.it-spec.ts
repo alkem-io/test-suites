@@ -22,7 +22,8 @@ const platformRole = (verb: 'assign' | 'remove', role: string) =>
 const RESET_PLATFORM = 'mutation { authorizationPolicyResetOnPlatform { id } }';
 const ROLES = ['PLATFORM_ROLES_ADMIN', 'PLATFORM_OPERATIONS_ADMIN'];
 
-describe('AR2.self-affecting-predicate — platform-wide action', () => {
+// PHOENIX GAP: the platform-wide actions it audits (authorization reset, ingest) do not exist on Phoenix.
+describe.skip('AR2.self-affecting-predicate — platform-wide action', () => {
   mcpTest(
     'negative: a platform-wide reset writes nothing onto the trail of the operator who ran it',
     async () => {

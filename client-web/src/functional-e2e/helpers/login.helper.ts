@@ -2,7 +2,7 @@ import { expect, Locator, Page } from '@playwright/test';
 import { acceptCookiesIfVisible } from './cookies.helper';
 
 const defaultPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const defaultBaseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const defaultBaseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
  * Sets a secret into an input WITHOUT `Locator.fill`. Playwright's reporters

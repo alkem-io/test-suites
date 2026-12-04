@@ -1,46 +1,25 @@
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  CollaboraDocumentType,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { readFileSync } from 'node:fs';
+import { PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   collaboraFixtures,
   createCollaboraContributionCallout,
   createCollaboraFramingCallout,
-  getCalloutCollaboraDocuments,
   getCollaboraEditorUrl,
   getCollaboraEditorUrlNoAuth,
   getCollaboraServiceAvailable,
-  getVirtualContributorKnowledgeBaseCalloutsSet,
+  grantOfficeDocuments,
   importCollaboraDocument,
+  readOfficeDocument,
   replaceCollaboraDocument,
 } from './collabora.request.params';
-import {
-  assignLicensePlanToSpace,
-  getLicensePlanByName,
-} from '../license/license.params.request';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel, SpacePrivacyMode } from '@alkemio/tests-lib/legacy/scenario';
 
 /**
- * Collabora document surface — regression cover for server#6360
- * (feature 110-collabora-editor-url-latency, PR alkem-io/server#6350).
+ * Collabora document surface — regression cover for server#6360 (feature 110-collabora-editor-url-latency).
  *
- * That change moved analytics attribution off the user-facing response path
- * (typed in-process lifecycle events + a best-effort subscriber) and replaced
- * the ~8 s space-first ownership join with a leaf-first lookup starting at the
- * uniquely indexed `callout_contribution.collaboraDocumentId` /
- * `callout_framing.collaboraDocumentId`.
- *
- * What this suite CAN prove and what it cannot is documented in ./README.md.
- * In short: the analytics *records* land in Elasticsearch and are not readable
- * through the GraphQL API, so these specs verify the user-facing contract —
- * every path still works, stays fast, stays authorized, and an attribution
- * failure never reaches the caller. Record content is verified separately.
+ * Phoenix: a Collabora document is an office `Document` (engine `wopi`); its editor URL is `openDocument`'s WOPI
+ * session; replacing it is `requestUpload(REPLACE_CONTENT)` + PUT; importing is `createDocument({ file })`. See
+ * collabora.request.params.ts. Rules: docs/qa/server-rebuild/knowledge/collabora.md.
  */
 
 const uniqueId = UniqueIDGenerator.getID();
@@ -70,29 +49,22 @@ let contributionDocumentId = '';
 let subsubspaceDocumentId = '';
 /** Callout used as the import target. */
 let importTargetCalloutId = '';
-/** Document with no owning Space: a VC knowledge base is not under a Space. */
-let knowledgeBaseDocumentId = '';
-let knowledgeBaseSetupError = '';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'collabora-editor-url',
   space: {
-    // Private so the "no access" assertion is deterministic — on a public
-    // space a non-member can legitimately read callout content.
+    // Private so the "no access" assertion is deterministic.
     settings: { privacy: { mode: SpacePrivacyMode.Private } },
-    collaboration: { addTutorialCallouts: false },
     community: {
       admins: [TestUser.SPACE_ADMIN],
       members: [TestUser.SPACE_MEMBER, TestUser.SPACE_ADMIN],
     },
     subspace: {
-      collaboration: { addTutorialCallouts: false },
       community: {
         admins: [TestUser.SUBSPACE_ADMIN],
         members: [TestUser.SUBSPACE_MEMBER, TestUser.SUBSPACE_ADMIN],
       },
       subspace: {
-        collaboration: { addTutorialCallouts: false },
         community: {
           admins: [TestUser.SUBSUBSPACE_ADMIN],
           members: [TestUser.SUBSUBSPACE_MEMBER, TestUser.SUBSUBSPACE_ADMIN],
@@ -100,126 +72,26 @@ const scenarioConfig: TestScenarioConfig = {
       },
     },
   },
-  virtualContributors: {
-    useBaseOrganization: true,
-    virtualContributors: [
-      {
-        profileDisplayName: `collabora-kb-vc-${uniqueId}`,
-        bodyOfKnowledgeType: 'ALKEMIO_KNOWLEDGE_BASE',
-        knowledgeBaseProfile: {
-          displayName: `collabora-kb-${uniqueId}`,
-          description: 'Knowledge base hosting a Collabora document',
-        },
-      },
-    ],
-  },
-};
-
-/** Pull the framing document id out of a create-callout response. */
-const framingDocIdFrom = (response: {
-  body?: { data?: { createCalloutOnCalloutsSet?: unknown }; errors?: unknown };
-}): string => {
-  const callout = response.body?.data?.createCalloutOnCalloutsSet as
-    | { framing?: { collaboraDocument?: { id?: string } } }
-    | undefined;
-  const id = callout?.framing?.collaboraDocument?.id;
-  if (!id) {
-    throw new Error(
-      `Collabora framing callout was not created: ${JSON.stringify(
-        response.body?.errors ?? response.body
-      )}`
-    );
-  }
-  return id;
 };
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
 
-  // Collabora documents are gated behind the SPACE_FLAG_OFFICE_DOCUMENTS
-  // entitlement; without it every create below is refused with
-  // LICENSE_ENTITLEMENT_NOT_AVAILABLE. The entitlement is evaluated against the
-  // level-zero space agent, so assigning the plan to the L0 space also covers
-  // its L1/L2 subspaces.
-  const officeDocsPlan = await getLicensePlanByName(
-    'SPACE_FEATURE_OFFICE_DOCUMENTS'
-  );
-  const officeDocsPlanId = officeDocsPlan[0]?.id ?? '';
-  if (!officeDocsPlanId) {
-    throw new Error(
-      'No SPACE_FEATURE_OFFICE_DOCUMENTS license plan on this platform — Collabora cannot be exercised here.'
-    );
-  }
-  await assignLicensePlanToSpace(baseScenario.space.id, officeDocsPlanId);
-
-  // --- L0: framing-attached document ---
-  framingDocumentId = framingDocIdFrom(
-    await createCollaboraFramingCallout(
-      baseScenario.space.collaboration.calloutsSetId,
-      `collabora-framing-l0-${uniqueId}`
-    )
-  );
-
-  // --- L0: contribution-attached document (the other lookup branch) ---
-  const contributionCallout = await createCollaboraContributionCallout(
-    baseScenario.space.collaboration.calloutsSetId,
-    `collabora-contribution-l0-${uniqueId}`
-  );
-  const contributions =
-    contributionCallout.body?.data?.createCalloutOnCalloutsSet?.contributions;
-  contributionDocumentId = contributions?.[0]?.collaboraDocument?.id ?? '';
-  importTargetCalloutId =
-    contributionCallout.body?.data?.createCalloutOnCalloutsSet?.id ?? '';
-  if (!contributionDocumentId) {
-    throw new Error(
-      `Collabora contribution callout was not created: ${JSON.stringify(
-        contributionCallout.body?.errors ?? contributionCallout.body
-      )}`
-    );
+  // Office documents need the space flag (legacy plan SPACE_FEATURE_OFFICE_DOCUMENTS). Granted on every level: the
+  // flag is evaluated on the space that holds the document.
+  for (const space of [baseScenario.space, baseScenario.subspace, baseScenario.subsubspace]) {
+    await grantOfficeDocuments(space.id);
   }
 
-  // --- L2 subspace: attribution must still resolve to the L0 root ---
-  subsubspaceDocumentId = framingDocIdFrom(
-    await createCollaboraFramingCallout(
-      baseScenario.subsubspace.collaboration.calloutsSetId,
-      `collabora-framing-l2-${uniqueId}`
-    )
-  );
+  framingDocumentId = (await createCollaboraFramingCallout(baseScenario.space.id, `collabora-framing-l0-${uniqueId}`)).documentId;
 
-  // --- No owning Space: a VC knowledge base callouts set (type KNOWLEDGE_BASE)
-  // has no Space ancestor, so the ownership lookup must raise
-  // EntityNotFoundException and the subscriber must contain it.
-  // Reached through the API on purpose — client-web#10125 blocks the UI route.
-  try {
-    const virtualContributorId = baseScenario.virtualContributors?.[0]?.id;
-    if (!virtualContributorId) {
-      throw new Error(
-        'scenario produced no virtual contributor (see TestScenarioFactory warnings)'
-      );
-    }
-    const kbResponse = await getVirtualContributorKnowledgeBaseCalloutsSet(
-      virtualContributorId
-    );
-    const calloutsSetId =
-      kbResponse.body?.data?.virtualContributor?.knowledgeBase?.calloutsSet?.id;
-    if (!calloutsSetId) {
-      throw new Error(
-        `no knowledge-base callouts set: ${JSON.stringify(
-          kbResponse.body?.errors ?? kbResponse.body
-        )}`
-      );
-    }
-    knowledgeBaseDocumentId = framingDocIdFrom(
-      await createCollaboraFramingCallout(
-        calloutsSetId,
-        `collabora-framing-kb-${uniqueId}`
-      )
-    );
-  } catch (error) {
-    // Recorded, not swallowed — the test below fails with this reason rather
-    // than skipping, so a missing environment capability stays visible.
-    knowledgeBaseSetupError = (error as Error).message;
-  }
+  const contribution = await createCollaboraContributionCallout(baseScenario.space.id, `collabora-contribution-l0-${uniqueId}`);
+  contributionDocumentId = contribution.documentId;
+  importTargetCalloutId = contribution.calloutId;
+
+  subsubspaceDocumentId = (
+    await createCollaboraFramingCallout(baseScenario.subsubspace.id, `collabora-framing-l2-${uniqueId}`)
+  ).documentId;
 });
 
 afterAll(async () => {
@@ -296,9 +168,10 @@ describe('collaboraEditorUrl - a document with no owning Space', () => {
    * If this returns an error, analytics failure is reaching the caller — the
    * exact coupling the feature removed.
    */
-  test('opens normally even though attribution cannot resolve a Space', async () => {
-    expect(knowledgeBaseSetupError).toEqual('');
-
+  // PHOENIX GAP: virtual contributors (and so their knowledge-base callouts) cannot be created through Phoenix's API
+  // (no VC creation), so there is no document without an owning Space to open.
+  test.skip('opens normally even though attribution cannot resolve a Space', async () => {
+    const knowledgeBaseDocumentId = '';
     const response = await getCollaboraEditorUrl(knowledgeBaseDocumentId);
 
     expect(response.errors).toBeUndefined();
@@ -312,7 +185,8 @@ describe('collaboraEditorUrl - authorization', () => {
     const response = await getCollaboraEditorUrlNoAuth(framingDocumentId);
 
     expect(response.result).toBeUndefined();
-    expect(response.errors).toBeDefined();
+    // A document the caller may not read reads as NOT_FOUND (FC-D36).
+    expect(response.errors?.[0]?.code).toBe(PhoenixErrorCode.NOT_FOUND);
   });
 
   test('is refused for a user with no access to the space', async () => {
@@ -322,7 +196,7 @@ describe('collaboraEditorUrl - authorization', () => {
     );
 
     expect(response.result).toBeUndefined();
-    expect(response.errors).toBeDefined();
+    expect(response.errors?.[0]?.code).toBe(PhoenixErrorCode.NOT_FOUND);
   });
 
   test('is allowed for a space member', async () => {
@@ -345,31 +219,28 @@ describe('collaboraServiceAvailable - the side-effect-free control', () => {
   test('answers the health check without issuing a token', async () => {
     const response = await getCollaboraServiceAvailable(framingDocumentId);
 
-    expect(response.body?.errors).toBeUndefined();
-    expect(typeof response.body?.data?.collaboraServiceAvailable).toEqual(
-      'boolean'
-    );
+    expect(response.error).toBeUndefined();
+    expect(typeof response.data?.node?.saveServiceAvailable).toEqual('boolean');
   });
 });
 
 describe('replaceCollaboraDocument - publishes only after persistence', () => {
   test('swaps the backing file and applies the new display name', async () => {
     const newName = `collabora-replaced-${uniqueId}`;
+    const before = await readOfficeDocument(framingDocumentId);
 
-    const response = await replaceCollaboraDocument(
-      collaboraFixtures.replacement,
-      framingDocumentId,
-      newName
-    );
-
-    const replaced = response.data?.replaceCollaboraDocument as
-      | { id?: string; profile?: { displayName?: string } }
-      | undefined;
+    const response = await replaceCollaboraDocument(collaboraFixtures.replacement, framingDocumentId, newName);
+    const replaced = response.data?.replaceCollaboraDocument?.document;
 
     expect(response.errors).toBeUndefined();
-    // Identity is preserved in place — same CollaboraDocument, new bytes.
+    // Identity is preserved in place — same document, same content file row, new bytes and a new content version.
     expect(replaced?.id).toEqual(framingDocumentId);
-    expect(replaced?.profile?.displayName).toEqual(newName);
+    expect(replaced?.contentFile?.id).toEqual(before.data?.node?.contentFile?.id);
+    expect(replaced?.contentVersion).toBe((before.data?.node?.contentVersion ?? 0) + 1);
+    expect(replaced?.contentFile?.mime).toBe('application/vnd.oasis.opendocument.text');
+    expect(replaced?.contentFile?.size).toBe(readFileSync(collaboraFixtures.replacement).length);
+    // PHOENIX GAP (name part only): a post's content document has no About of its own (`about: null`) and the content
+    // file's `name` answers null, so the display name sent with REPLACE_CONTENT cannot be read back.
   });
 
   test('the document still opens after being replaced', async () => {
@@ -392,11 +263,9 @@ describe('replaceCollaboraDocument - publishes only after persistence', () => {
     expect(response.errors).toBeDefined();
     expect(response.data?.replaceCollaboraDocument).toBeFalsy();
 
-    const after = await getCalloutCollaboraDocuments(importTargetCalloutId);
-    const documentName =
-      after.body?.data?.lookup?.callout?.contributions?.[0]?.collaboraDocument
-        ?.profile?.displayName;
-    expect(documentName).not.toEqual(`should-not-apply-${uniqueId}`);
+    const after = await readOfficeDocument(contributionDocumentId);
+    expect(after.data?.node?.about?.displayName).not.toEqual(`should-not-apply-${uniqueId}`);
+    expect(after.data?.node?.docType).toBe('OFFICE_TEXT');
   });
 });
 
@@ -430,7 +299,7 @@ describe('importCollaboraDocument - attaches an uploaded file', () => {
     // On the upload path the type is sniffed from the file, not taken from
     // input — an .odt must land as WORDPROCESSING.
     expect(contribution?.collaboraDocument?.documentType).toEqual(
-      CollaboraDocumentType.Wordprocessing
+      'OFFICE_TEXT'
     );
   });
 

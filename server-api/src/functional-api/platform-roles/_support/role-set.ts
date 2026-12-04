@@ -1,10 +1,10 @@
 import { expect } from 'vitest';
-import { getGraphqlClient } from '@alkemio/tests-lib';
+import { getGraphqlClient } from './legacy';
 import {
   NEUTRAL_ERROR_CODE,
   NEUTRAL_ERROR_MESSAGE,
 } from '@functional-api/error-response/error-response.constants';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { RoleName } from './legacy';
 import type { PlatformRole } from '../capabilities.data';
 import { classify, describeOutcome } from './outcome';
 import type { GqlError, Outcome } from './outcome';
