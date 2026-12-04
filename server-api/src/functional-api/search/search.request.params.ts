@@ -1,155 +1,40 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import {
-  SearchCategory,
-  SearchResultType,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-
-export const adminSearchIngestFromScratch = async (
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = await getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.AdminSearchIngestFromScratch(
-      {},
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
+ 
+/**
+ * PHOENIX GAP (WP-SRCH1): Phoenix does not serve GraphQL `search` nor `adminSearchIngestFromScratch`.
+ * Evidence: `POST /api/private/graphql {"query":"{ search(searchData:{terms:[\"x\"]}) { __typename } }"}` answers
+ * `{"errors":[{"message":"invalid","extensions":{"code":"VALIDATION"}}]}`; no `search` field in
+ * phoenix/internal/adapter/graphql/schema/*.graphql; phoenix/specs/006-notifications-activity-search assigns the
+ * index and query to work pack WP-SRCH1. Every helper below keeps its legacy name for the skipped suites and throws.
+ *
+ * Also here: the legacy helpers of other areas the search suites called (space settings/visibility/location,
+ * organization and user writes, post creation) — skipped with the area, so they are placeholders too rather than
+ * imports of another area's (Phoenix-ported) helpers.
+ */
+const gap = async (..._args: any[]): Promise<any> => {
+  throw new Error('PHOENIX GAP (WP-SRCH1): GraphQL search is not served by Phoenix');
 };
 
-export const searchSpaces = async (
-  terms: any,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
-  searchInSpaceFilter?: string
-) => {
-  const graphqlClient = await getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.search(
-      {
-        searchData: {
-          terms: terms,
-          filters: [
-            {
-              category: SearchCategory.Spaces,
-              size: 3,
-              types: [SearchResultType.Space, SearchResultType.Subspace],
-            },
-          ],
+export const searchIngestTimeoutMs = () => 120_000;
 
-          searchInSpaceFilter,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+export const adminSearchIngestFromScratch = gap;
+export const searchSpaces = gap;
+export const searchResponses = gap;
+export const searchContributors = gap;
+export const searchSpacesPage = gap;
 
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const updateSpaceSettings = gap;
+export const updateSpaceLocation = gap;
+export const deleteSpace = gap;
+export const createSpaceAndGetData = gap;
+export const updateSpaceVisibility = gap;
+export const createOrganization = gap;
+export const deleteOrganization = gap;
+export const updateOrganization = gap;
+export const updateUser = gap;
+export const createPostOnCallout = gap;
 
-export const searchResponses = async (
-  terms: any,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
-  searchInSpaceFilter?: string
-) => {
-  const graphqlClient = await getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.search(
-      {
-        searchData: {
-          terms: terms,
-          filters: [
-            {
-              // Posts are indexed under CONTRIBUTIONS since server#6198.
-              category: SearchCategory.Contributions,
-              size: 3,
-              types: [SearchResultType.Post, SearchResultType.Whiteboard],
-            },
-          ],
-
-          searchInSpaceFilter,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const searchContributors = async (
-  terms: any,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
-  searchInSpaceFilter?: string
-) => {
-  const graphqlClient = await getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.search(
-      {
-        searchData: {
-          terms: terms,
-          filters: [
-            {
-              category: SearchCategory.Contributors,
-              size: 3,
-              types: [SearchResultType.User, SearchResultType.Organization],
-            },
-          ],
-          searchInSpaceFilter,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const searchSpacesPage = async (
-  terms: string[],
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
-  options: {
-    size?: number;
-    cursor?: string;
-    types?: SearchResultType[];
-    searchInSpaceFilter?: string;
-    countTotal?: boolean;
-  } = {}
-) => {
-  const {
-    size = 3,
-    cursor,
-    types = [SearchResultType.Space, SearchResultType.Subspace],
-    searchInSpaceFilter,
-    countTotal = true,
-  } = options;
-  const graphqlClient = await getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.search(
-      {
-        searchData: {
-          terms,
-          filters: [
-            {
-              category: SearchCategory.Spaces,
-              size,
-              cursor,
-              types,
-              countTotal,
-            },
-          ],
-          searchInSpaceFilter,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+// The legacy search enums the skipped table cases are parameterised with (the legacy schema's values).
+export const SearchCategory = { Spaces: 'SPACES' } as const;
+export const SearchResultType = { Space: 'SPACE', Subspace: 'SUBSPACE' } as const;
+export const getGraphqlClient: any = gap;
+export const graphqlErrorWrapper: any = gap;

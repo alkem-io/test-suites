@@ -1,20 +1,8 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+import { TestUser, readSpace, type GraphqlActor } from '@alkemio/tests-lib';
 
-export const getContextData = async (
-  subspaceId?: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetSpaceAboutDetails(
-      {
-        subspaceId: subspaceId as string,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+/**
+ * A space's About (legacy context: display name, tagline, description, who/why). Phoenix: the space node —
+ * `data.node.about` and, for why/who, the `core.purpose` facet in `data.node.aboutFacets.facets`.
+ */
+export const getContextData = (subspaceId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  readSpace(subspaceId, userRole);

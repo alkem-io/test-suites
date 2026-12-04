@@ -1,81 +1,34 @@
-import {
-  getGraphqlClient,
-  setAuthHeader,
-  testConfiguration,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+ 
 import { readFileSync, PathLike } from 'fs';
 import nodePath from 'path';
+import {
+  deleteFile,
+  readFiles,
+  TestUser,
+  uploadFile,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
 
- interface GraphQLError {
-   message: string;
-   extensions?: { code: string; stacktrace?: string[] };
- }
+/**
+ * Legacy storage upload operations re-expressed on Phoenix, kept under their legacy names (visual/ and
+ * orphan-free-deletion/ import them).
+ *
+ * Phoenix has no GraphQL multipart upload and no per-profile storage bucket, visual or reference document: a file is
+ * uploaded with `requestUpload` + one PUT (lib `uploadFile`) for an OWNER (a space, a post, a user) and a destination
+ * slot — `attachment` for a stored file (legacy reference / link / storage-bucket documents), `avatar` / `banner` /
+ * `banner_wide` / `card` for an image (legacy visuals). So:
+ * - `refId`, `linkId` and `storageBucketId` are the owner id the file is attached to;
+ * - `visualId` is a `visualRef(owner, slot)` (default slot `avatar` when a bare owner id is given);
+ * - the returned `uri` is the file's served URL (`<base>/api/files/<id>`), its last segment the file id, as legacy.
+ * Errors come back legacy-shaped (`errors: [{ message, extensions: { code } }]`): Phoenix's code is in
+ * `extensions.code` (VALIDATION `MIME_NOT_ALLOWED` / `FILE_TOO_LARGE`, NOT_FOUND, FORBIDDEN) or `PUT_<status>` with the
+ * file container's error body (e.g. `PUT_400 invalid_upload` for an image outside its slot's constraints).
+ */
 
- interface GraphqlUploadResponse {
-   data?: Record<string, Record<string, string> | null>;
-   errors?: GraphQLError[];
- }
-
-// --- GraphQL upload mutations ---
-
-const UPLOAD_FILE_ON_REFERENCE = `
-  mutation uploadFileOnReference(
-    $file: Upload!
-    $uploadData: StorageBucketUploadFileOnReferenceInput!
-  ) {
-    uploadFileOnReference(file: $file, uploadData: $uploadData) {
-      id
-      description
-      name
-      uri
-    }
-  }
-`;
-
-const UPLOAD_FILE_ON_LINK = `
-  mutation uploadFileOnLink(
-    $file: Upload!
-    $uploadData: StorageBucketUploadFileOnLinkInput!
-  ) {
-    uploadFileOnLink(file: $file, uploadData: $uploadData) {
-      id
-      uri
-    }
-  }
-`;
-
-const UPLOAD_IMAGE_ON_VISUAL = `
-  mutation uploadImageOnVisual(
-    $file: Upload!
-    $uploadData: VisualUploadImageInput!
-  ) {
-    uploadImageOnVisual(file: $file, uploadData: $uploadData) {
-      id
-      name
-      uri
-      aspectRatio
-      minWidth
-      minHeight
-    }
-  }
-`;
-
-const UPLOAD_FILE_ON_STORAGE_BUCKET = `
-  mutation uploadFileOnStorageBucket(
-    $file: Upload!
-    $uploadData: StorageBucketUploadFileInput!
-  ) {
-    uploadFileOnStorageBucket(file: $file, uploadData: $uploadData) {
-      id
-      url
-    }
-  }
-`;
-
-// --- MIME type lookup ---
+export type GraphqlUploadResponse = {
+  data?: Record<string, Record<string, any> | null>;
+  errors?: { message: string; extensions?: { code: string } }[];
+};
 
 const MIME_TYPES: Record<string, string> = {
   '.avif': 'image/avif',
@@ -89,197 +42,91 @@ const MIME_TYPES: Record<string, string> = {
   '.sql': 'application/sql',
 };
 
-function getMimeType(filePath: string): string {
-  const ext = nodePath.extname(filePath).toLowerCase();
-  return MIME_TYPES[ext] || 'application/octet-stream';
-}
+export const mimeOf = (filePath: string): string =>
+  MIME_TYPES[nodePath.extname(filePath).toLowerCase()] || 'application/octet-stream';
 
-// --- GraphQL multipart upload (spec: https://github.com/jaydenseric/graphql-multipart-request-spec) ---
+/** A legacy "visual id" on Phoenix: the image slot `slot` of `owner`. */
+export const visualRef = (owner: string, slot: 'avatar' | 'banner' | 'banner_wide' | 'card' = 'avatar') => `${owner}#${slot}`;
 
-async function graphqlUpload(
-  mutation: string,
-  variables: Record<string, unknown>,
-  filePath: PathLike,
-  userRole: TestUser
-): Promise<GraphqlUploadResponse> {
-  const endpoint = testConfiguration.endPoints.graphql.private;
-  const userModel = TestUserManager.getUserModelByType(userRole);
-  const authToken = userModel.authToken;
-
-  const filePathStr = filePath.toString();
-  const fileBuffer = readFileSync(filePathStr);
-  const fileName = nodePath.basename(filePathStr);
-  const mimeType = getMimeType(filePathStr);
-
-  const operations = JSON.stringify({
-    query: mutation,
-    variables: { ...variables, file: null },
-  });
-  const map = JSON.stringify({ '0': ['variables.file'] });
-
-  const formData = new FormData();
-  formData.append('operations', operations);
-  formData.append('map', map);
-  formData.append(
-    '0',
-    new Blob([fileBuffer], { type: mimeType }),
-    fileName
-  );
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${authToken}`,
-      'apollo-require-preflight': 'true',
-      'x-apollo-operation-name': 'true',
-    },
-    body: formData,
-  });
-
-  return response.json();
-}
-
-// --- Upload functions ---
-
-export const uploadFileOnRef = async (
-  path: PathLike,
-  refId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlUpload(
-    UPLOAD_FILE_ON_REFERENCE,
-    { uploadData: { referenceID: refId } },
-    path,
-    userRole
-  );
+const parseError = (e: unknown) => {
+  const text = String((e as Error)?.message ?? e);
+  const gql = text.match(/requestUpload failed — (\w+): ([^@]*)@/);
+  if (gql) return { message: gql[2].trim(), extensions: { code: gql[1] } };
+  const put = text.match(/upload PUT \S+ failed: (\d+) (.*)/s);
+  if (put) return { message: put[2].trim(), extensions: { code: `PUT_${put[1]}` } };
+  return { message: text, extensions: { code: 'UNKNOWN' } };
 };
 
-export const uploadFileOnLink = async (
+/** Uploads the file at `path` for `owner` into `destination`; legacy-shaped result under `field`. */
+export const uploadAs = async (
+  field: string,
   path: PathLike,
-  linkId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlUpload(
-    UPLOAD_FILE_ON_LINK,
-    { uploadData: { linkID: linkId } },
-    path,
-    userRole
-  );
+  owner: string,
+  destination: string,
+  userRole: GraphqlActor,
+  uriKey: 'uri' | 'url' = 'uri'
+): Promise<GraphqlUploadResponse> => {
+  const filePath = path.toString();
+  try {
+    const up = await uploadFile(
+      {
+        owner,
+        mime: mimeOf(filePath),
+        content: readFileSync(filePath),
+        fileName: nodePath.basename(filePath),
+        displayName: nodePath.basename(filePath),
+        destination,
+      },
+      userRole
+    );
+    return { data: { [field]: { id: up.id, [uriKey]: up.url, mime: up.mime, size: up.size } } };
+  } catch (e) {
+    return { data: undefined, errors: [parseError(e)] };
+  }
 };
 
-export const uploadImageOnVisual = async (
-  path: PathLike,
-  visualId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlUpload(
-    UPLOAD_IMAGE_ON_VISUAL,
-    { uploadData: { visualID: visualId } },
-    path,
-    userRole
-  );
+export const uploadFileOnRef = async (path: PathLike, refId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  uploadAs('uploadFileOnReference', path, refId, 'attachment', userRole);
+
+export const uploadFileOnLink = async (path: PathLike, linkId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  uploadAs('uploadFileOnLink', path, linkId, 'attachment', userRole);
+
+export const uploadImageOnVisual = async (path: PathLike, visualId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const [owner, slot = 'avatar'] = visualId.split('#');
+  return uploadAs('uploadImageOnVisual', path, owner, slot, userRole);
 };
 
 export const uploadFileOnStorageBucket = async (
   path: PathLike,
   storageBucketId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlUpload(
-    UPLOAD_FILE_ON_STORAGE_BUCKET,
-    { uploadData: { storageBucketId } },
-    path,
-    userRole
-  );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => uploadAs('uploadFileOnStorageBucket', path, storageBucketId, 'attachment', userRole, 'url');
+
+/** Legacy deleteDocument → Phoenix `deleteFile` (the file id). */
+export const deleteDocument = async (ID: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await deleteFile(ID, userRole);
+  if ('error' in res && res.error) return { error: res.error, data: undefined };
+  return { data: { deleteDocument: { id: (res as any).data.deleteFile.deletedId as string } }, error: undefined };
 };
 
-// --- Non-upload functions (unchanged) ---
-
-export const deleteDocument = async (ID: string, userRole?: TestUser) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.DeleteDocument(
-      {
-        deleteData: {
-          ID,
-        },
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
+/** The files attached to `owner` (legacy profile storage-bucket documents), as `userRole` lists them. */
+export const getProfileDocuments = async (owner: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readFiles(owner, userRole);
+  if ('error' in res && res.error) return { error: res.error, data: undefined };
+  const documents = (res as any).data.files.edges.map((e: any) => e.node);
+  return { data: { lookup: { profile: { storageBucket: { id: owner, documents } } } }, error: undefined };
 };
 
-export const getUserReferenceUri = async (
-  userId: string,
-  userRole?: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetUserReferenceUri(
-      {
-        userId,
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+const noOrganizations = async (...args: unknown[]) => ({
+  args,
+  data: undefined,
+  // PHOENIX GAP: organizations and innovation hubs cannot be created through Phoenix's API.
+  error: { status: 0, errors: [{ message: 'PHOENIX GAP: no organizations / innovation hubs', code: 'UNAVAILABLE' }] },
+});
+export const getOrgReferenceUri = noOrganizations;
+export const getOrgVisualUri = noOrganizations;
+export const getOrgVisualUriInnovationHub = noOrganizations;
 
-export const getOrgReferenceUri = async (
-  organizationId: string,
-  userRole?: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetOrgReferenceUri(
-      {
-        organizationId,
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getOrgVisualUri = async (
-  organizationId: string,
-  userRole?: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetOrgVisualUri(
-      {
-        organizationId,
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getOrgVisualUriInnovationHub = async (
-  ID: string,
-  userRole?: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetOrgVisualUriInnovationHub(
-      {
-        ID,
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getProfileDocuments = async (
-  profileID: string,
-  userRole?: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetProfileDocuments(
-      {
-        profileID,
-      },
-      setAuthHeader(authToken)
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** A user's attached files (legacy reference document URIs). */
+export const getUserReferenceUri = async (userId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  getProfileDocuments(userId, userRole);

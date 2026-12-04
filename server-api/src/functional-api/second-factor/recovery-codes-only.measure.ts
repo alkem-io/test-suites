@@ -7,20 +7,13 @@
  *
  * Copy the `[second-factor D2]` line into second-factor-test-plan.md.
  */
-import {
-  createSettingsFlow,
-  credentialTypes,
-  kratosErrorId,
-  loginWithPassword,
-  recoveryCodesOf,
-  submitSettings,
-  whoami,
-} from '@alkemio/tests-lib';
+import { createSettingsFlow, credentialTypes, kratosErrorId, loginWithPassword, recoveryCodesOf, submitSettings, whoami } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
 
-test('D2 recovery codes with no other factor', async () => {
+// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
+test.skip('D2 recovery codes with no other factor', async () => {
   const user = await throwawayUser('codesonly');
   const session = await loginWithPassword(user.email);
   const flowId = await createSettingsFlow(session.sessionToken);

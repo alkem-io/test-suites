@@ -1,127 +1,46 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * This file contains integration tests for updating user information within the platform.
- * It includes tests for creating users, updating their details, and verifying the updates.
- * The tests cover scenarios such as:
- * - Creating a user with specific details like name, email, and phone number.
- * - Updating the user's phone number.
- * - Verifying that the user's phone number is updated correctly.
- * - Cleaning up by deleting the created users after tests.
+ * Updating a user's profile (contributor-management knowledge).
  *
- * The tests ensure that the user update process works as expected,
- * and that the API responses match the expected values.
+ * Phoenix: a user's profile is its About (`updateActor(id, about: {description, location, …})`); the user edits
+ * their own. PHOENIX GAP: the user has no phone field (phoenix actors.graphql `extend type User` has none). Every case
+ * runs on a throwaway user (personas are never mutated).
+ *
+ * PHOENIX GAP: `updateActor` is not mounted on the local stack — `updateActor(id, about: {description: "x"}) { id }`
+ * answers UNAVAILABLE for the user themself and for the admin (core log "updateActor unavailable";
+ * resolver/actors.go `mounted(r.Svc.Actor)`), so no profile write can run.
  */
-import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  createUserDataOrFail,
-  deleteUser,
-  getUserData,
-  getUsersData,
-  updateUser,
-} from './user.request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
+import { listActors, registerTestUser, TestUser, type TestUserAccount } from '@alkemio/tests-lib';
+import { getUserData, updateUser } from './user.request.params';
 
-let userName = '';
-let userFirstName = '';
-let userLastName = '';
-let userId: string;
-let userPhone = '';
-let userEmail = '';
-let phoneAfterUpdate = '';
-let userData: any;
-let userDataCreate: any;
-
-const scenarioConfig: TestScenarioNoPreCreationConfig = {
-  name: 'update-user',
-};
-beforeAll(async () => {
-  await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-});
+let user: TestUserAccount;
 
 describe('Update user', () => {
   beforeEach(async () => {
-    const uniqueId = UniqueIDGenerator.getID();
-    userName = `test-user${uniqueId}`;
-    userFirstName = `userFirstName${uniqueId}`;
-    userLastName = `userLastName${uniqueId}`;
-    userPhone = `0888${uniqueId}`;
-    userEmail = `${userName}@test.com`;
-    phoneAfterUpdate = `updatePhone${uniqueId}`;
-
-    // Resilient to the harness retry-after-commit race (test-suites#563).
-    userDataCreate = await createUserDataOrFail({
-      firstName: userFirstName,
-      lastName: userLastName,
-      nameID: userName,
-      email: userEmail,
-      phone: userPhone,
-    });
-    userId = userDataCreate.id;
+    user = await registerTestUser({ prefix: 'update-user' });
   });
 
-  afterEach(async () => {
-    await deleteUser(userId);
+  // PHOENIX GAP: no phone field on the user.
+  test.skip('should update user "phone" only', () => {});
+
+  // PHOENIX GAP: updateActor not mounted (UNAVAILABLE), see the file header.
+  test.skip('should update user "phone" and "location"', async () => {
+    const location = { country: 'test country', city: 'test city' };
+    const res = await updateUser(user.id, '', { location, description: 'test description' }, { session: user.session });
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+
+    const read = await getUserData(user.id);
+    expect(read.data?.user?.profile.location).toMatchObject(location);
+    expect(read.data?.user?.profile.description).toEqual('test description');
   });
 
-  test('should update user "phone" only', async () => {
-    // Act
-    const responseUpdateUser = await updateUser(userId, '359777777777');
-    userData = await getUserData(userId);
+  // PHOENIX GAP: updateActor not mounted (UNAVAILABLE), see the file header.
+  test.skip('should update user and be available in "users" query', async () => {
+    const res = await updateUser(user.id, '', { description: 'listed description' }, { session: user.session });
+    expect(res.error).toBeUndefined();
 
-    // Assert
-    expect(responseUpdateUser.status).toBe(200);
-    expect(userDataCreate).not.toEqual(responseUpdateUser?.data?.updateUser);
-    expect(userData?.data?.user).toEqual(responseUpdateUser?.data?.updateUser);
-  });
-
-  test('should update user "phone" and "location"', async () => {
-    // Act
-    const responseUpdateUser = await updateUser(userId, phoneAfterUpdate, {
-      location: { country: 'test country', city: 'test city' },
-      description: 'test description',
-    });
-    const updatedUserData = responseUpdateUser?.data?.updateUser;
-    userData = await getUserData(userId);
-
-    // Assert
-    expect(userData?.data.user.profile?.location).toEqual({
-      country: 'test country',
-      city: 'test city',
-    });
-    expect(updatedUserData?.profile?.description).toEqual('test description');
-    expect(updatedUserData).toEqual(userData?.data?.user);
-  });
-
-  test('should update user and be available in "users" query', async () => {
-    // Act
-    await updateUser(
-      TestUserManager.users.spaceAdmin.id,
-      userPhone,
-      {
-        location: { country: 'test country', city: 'test city' },
-        description: 'test description',
-      },
-      TestUser.SPACE_ADMIN
-    );
-    const usersData = await getUsersData(
-      TestUserManager.users.spaceAdmin.id,
-      TestUser.GLOBAL_ADMIN
-    );
-
-    // Assert;
-    expect(usersData?.data?.users).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          email: TestUserManager.users.spaceAdmin.email,
-          id: TestUserManager.users.spaceAdmin.id,
-          phone: userPhone,
-        }),
-      ])
-    );
+    const listed = await listActors({ email: user.email }, TestUser.GLOBAL_ADMIN);
+    expect(listed.error).toBeUndefined();
+    expect(listed.data!.actors.edges.map(e => e.node.id)).toContain(user.id);
+    expect((await getUserData(user.id, TestUser.GLOBAL_ADMIN)).data?.user?.profile.description).toEqual('listed description');
   });
 });

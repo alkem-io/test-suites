@@ -109,7 +109,8 @@ afterAll(async () => {
   await rawRead(ctx.tokens.PLATFORM_SUPPORT, DELETE_ORG, { id: holderOrgId });
 });
 
-describe('H1.partitioned-read', () => {
+// PHOENIX GAP: legacy holder-list surfaces (usersInRoles, organizationsInRole(s), actorsWithCredential) and a holder-read audit category do not exist on Phoenix; the one holder list (actors(filter:{platformRole})) is covered by A20/A20b in roles/*.
+describe.skip('H1.partitioned-read', () => {
   for (const family of ['Platform', 'Feature'] as const) {
     const listRole =
       family === 'Platform' ? PLATFORM_LIST_ROLE : FEATURE_LIST_ROLE;
@@ -157,7 +158,8 @@ describe('H1.partitioned-read', () => {
   }
 });
 
-describe('H2.mixed-request-fails-closed', () => {
+// PHOENIX GAP: legacy holder-list surfaces (usersInRoles, organizationsInRole(s), actorsWithCredential) and a holder-read audit category do not exist on Phoenix; the one holder list (actors(filter:{platformRole})) is covered by A20/A20b in roles/*.
+describe.skip('H2.mixed-request-fails-closed', () => {
   const usersAdmin = ctx.tokens.PLATFORM_USERS_ADMIN;
 
   for (const field of ['usersInRoles', 'organizationsInRoles'] as const) {
@@ -186,7 +188,8 @@ describe('H2.mixed-request-fails-closed', () => {
   }
 });
 
-describe('H3.denied-read-writes-no-audit-record', () => {
+// PHOENIX GAP: legacy holder-list surfaces (usersInRoles, organizationsInRole(s), actorsWithCredential) and a holder-read audit category do not exist on Phoenix; the one holder list (actors(filter:{platformRole})) is covered by A20/A20b in roles/*.
+describe.skip('H3.denied-read-writes-no-audit-record', () => {
   // A denied WRITE is recorded; a denied READ must not be. The caller is a
   // fresh user, so its record count starts at a known number and nothing else
   // in the run can move it.

@@ -2,28 +2,42 @@
 // first phase's list is the subspace sidebar. Reordering keeps every list at its rank, and
 // deleting the first phase hands its list to the new first phase. On an L0 flow every list
 // stays with its own tab. Template flows follow the level of the space they were made from.
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { SidebarWidget } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+//
+// Phoenix (phoenix/internal/app/stage_write.go): a flow is the space's stages. On a top-level space each stage keeps
+// its own `settings.sidebar`. On a SUBSPACE the sidebar is ONE list of the space — `settings.subspace_sidebar` —
+// and writing any stage's `sidebar` writes that list (and drops the stage's own). So the subspace sidebar is
+// position-free by construction: a reorder or a first-phase delete cannot move it (JRN-20, JRN-21). What Phoenix
+// does NOT have is a separate list per position 2..n on a subspace; the cases below prove the subspace list and
+// note where a legacy assertion on positions 2..n has no Phoenix counterpart.
+import { PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   createStateOnInnovationFlow,
   deleteStateOnInnovationFlow,
-  getFlowStatesByCollaboration,
+  readStages,
   updateInnovationFlowState,
   updateInnovationFlowStatesSortOrder,
+  type FlowStateWithSettings,
 } from '@functional-api/innovation-flow/innovation-flow.request.params';
-import {
-  createTemplateFromSpace,
-  getTemplateContentSpaceFlowStates,
-} from '@functional-api/templates/space/space-template.request.params';
-import { deleteTemplate } from '@functional-api/templates/template.request.params';
+import { readSpaceNode } from '../space/space.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 const runId = UniqueIDGenerator.getID();
+
+/** Phoenix sidebar widget values (choice set core.sidebar_widget). */
+const SidebarWidget = {
+  About: 'about',
+  Activity: 'activity',
+  AddUser: 'addUser',
+  Community: 'community',
+  ContactLeads: 'contactLeads',
+  Events: 'events',
+  Guidelines: 'guidelines',
+  Index: 'index',
+  Intent: 'intent',
+  Search: 'search',
+  Updates: 'updates',
+} as const;
+type SidebarWidget = (typeof SidebarWidget)[keyof typeof SidebarWidget];
 
 let baseScenario: OrganizationWithSpaceModel;
 const scenarioConfig: TestScenarioConfig = {
@@ -53,424 +67,221 @@ beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
 });
 
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
-});
+type Stage = FlowStateWithSettings & { settings?: { sidebar?: SidebarWidget[]; visible?: boolean } | null };
 
-type RankedState = { id: string; sortOrder: number };
-
-/**
- * Flow rank: sortOrder ascending, ties broken by the lower id compared as a plain lowercase
- * string — the same rule the server and the client use to find the first phase.
- */
-const byRank = (a: RankedState, b: RankedState) => {
-  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-  const left = a.id.toLowerCase();
-  const right = b.id.toLowerCase();
-  return left < right ? -1 : left > right ? 1 : 0;
+/** A space's stages in flow order, failing loudly if the read failed. */
+const readFlow = async (spaceId: string) => {
+  const states = (await readStages(spaceId)) as Stage[];
+  expect(states.length).toBeGreaterThan(0);
+  return { flowId: spaceId, states };
 };
 
-/** A collaboration's flow with its states ranked, failing loudly if the read failed. */
-const readFlow = async (collaborationId: string) => {
-  const res = await getFlowStatesByCollaboration(collaborationId);
-  expect(res.error).toBeUndefined();
-  const flow = res.data?.lookup.collaboration.innovationFlow;
-  expect(flow?.states.length).toBeGreaterThan(0);
-  return {
-    flowId: flow?.id ?? '',
-    states: [...(flow?.states ?? [])].sort(byRank),
-  };
-};
+/** The subspace's one sidebar list. */
+const subspaceSidebar = async (spaceId: string) =>
+  ((await readSpaceNode(spaceId))?.settings as { subspace_sidebar?: SidebarWidget[] } | undefined)?.subspace_sidebar;
 
-/** A template's content-space flow with its states ranked. */
-const readTemplateFlow = async (templateId: string) => {
-  const res = await getTemplateContentSpaceFlowStates(templateId);
-  expect(res.error).toBeUndefined();
-  const flow =
-    res.data?.lookup.template.contentSpace.collaboration.innovationFlow;
-  expect(flow?.states.length).toBeGreaterThan(0);
-  return {
-    flowId: flow?.id ?? '',
-    states: [...(flow?.states ?? [])].sort(byRank),
-  };
-};
-
-const setSidebar = async (stateId: string, sidebar: SidebarWidget[]) => {
-  const res = await updateInnovationFlowState(stateId, undefined, undefined, {
-    sidebar,
-  });
+const setStageSettings = async (spaceId: string, stage: Stage, settings: Record<string, unknown>) => {
+  const res = await updateInnovationFlowState(spaceId, stage.id, stage.name, undefined, settings);
   expect(res.error).toBeUndefined();
 };
 
-const setVisible = async (stateId: string, visible: boolean) => {
-  const res = await updateInnovationFlowState(stateId, undefined, undefined, {
-    visible,
-  });
-  expect(res.error).toBeUndefined();
-};
-
-/** Pads a collaboration's flow with new phases until it has at least `count` of them. */
-const ensureAtLeastStates = async (collaborationId: string, count: number) => {
-  const flow = await readFlow(collaborationId);
+/** Pads a space's flow with new phases until it has at least `count` of them. */
+const ensureAtLeastStates = async (spaceId: string, count: number) => {
+  const flow = await readFlow(spaceId);
   for (let index = flow.states.length; index < count; index++) {
-    const res = await createStateOnInnovationFlow(
-      flow.flowId,
-      `Phase ${index + 1} ${runId}`
-    );
+    const res = await createStateOnInnovationFlow(spaceId, `Phase ${index + 1} ${runId}`);
     expect(res.error).toBeUndefined();
   }
-  const padded = await readFlow(collaborationId);
+  const padded = await readFlow(spaceId);
   expect(padded.states.length).toBeGreaterThanOrEqual(count);
   return padded;
 };
 
-const sidebarsById = (
-  states: { id: string; settings: { sidebar: SidebarWidget[] } }[]
-) =>
-  Object.fromEntries(states.map(state => [state.id, state.settings.sidebar]));
+const sidebarsById = (states: Stage[]) => Object.fromEntries(states.map(state => [state.id, state.settings?.sidebar]));
 
-// Three mutually distinct lists, using the widgets this feature introduced.
+// Three mutually distinct lists.
 const la: SidebarWidget[] = [SidebarWidget.Intent, SidebarWidget.Community];
-const lb: SidebarWidget[] = [
-  SidebarWidget.About,
-  SidebarWidget.Events,
-  SidebarWidget.Activity,
-];
-const lc: SidebarWidget[] = [SidebarWidget.Search, SidebarWidget.Index];
+const lb: SidebarWidget[] = [SidebarWidget.About, SidebarWidget.Events, SidebarWidget.Activity];
 
 describe('Subspace sidebar - positional reorder', () => {
   test('reordering an L1 flow keeps every list at its position and returns every state', async () => {
     // Arrange
-    const { flowId, states } = await ensureAtLeastStates(
-      baseScenario.subspace.collaboration.id,
-      3
-    );
+    const subspaceId = baseScenario.subspace.id;
+    const { states } = await ensureAtLeastStates(subspaceId, 3);
     const [a, b, c, ...rest] = states;
-    await setSidebar(a.id, la);
-    await setSidebar(b.id, lb);
-    await setSidebar(c.id, lc);
+    await setStageSettings(subspaceId, a, { sidebar: la });
     // Hide one phase so a regression that moves whole settings by position is visible.
-    await setVisible(b.id, false);
-    const before = await readFlow(baseScenario.subspace.collaboration.id);
-    const visibleBefore = Object.fromEntries(
-      before.states.map(state => [state.id, state.settings.visible])
-    );
+    await setStageSettings(subspaceId, b, { visible: false });
+    expect(await subspaceSidebar(subspaceId)).toEqual(la);
+    const before = await readFlow(subspaceId);
+    const visibleBefore = Object.fromEntries(before.states.map(state => [state.id, state.settings?.visible !== false]));
     expect(visibleBefore[b.id]).toBe(false);
     expect(visibleBefore[c.id]).toBe(true);
 
     // Act
-    const res = await updateInnovationFlowStatesSortOrder(flowId, [
-      c.id,
-      a.id,
-      b.id,
-      ...rest.map(state => state.id),
-    ]);
+    const res = await updateInnovationFlowStatesSortOrder(subspaceId, [c.id, a.id, b.id, ...rest.map(s => s.id)]);
 
-    // Assert: the response carries every state of the flow, already holding its new list.
+    // Assert: every state is still there, in the new order (Phoenix answers the owner; read back).
     expect(res.error).toBeUndefined();
-    const response = res.data?.updateInnovationFlowStatesSortOrder ?? [];
-    expect(response).toHaveLength(states.length);
-    expect(
-      [...response]
-        .sort(byRank)
-        .slice(0, 3)
-        .map(state => state.settings.sidebar)
-    ).toEqual([la, lb, lc]);
+    const after = await readFlow(subspaceId);
+    expect(after.states.map(s => s.id)).toEqual([c.id, a.id, b.id, ...rest.map(s => s.id)]);
 
-    // Assert: the phases moved, the lists did not; visibility stays with its phase.
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
-    expect(
-      after.states
-        .slice(0, 3)
-        .map(state => [state.displayName, state.settings.sidebar])
-    ).toEqual([
-      [c.displayName, la],
-      [a.displayName, lb],
-      [b.displayName, lc],
-    ]);
-    expect(sidebarsById(after.states.slice(3))).toEqual(
-      sidebarsById(before.states.slice(3))
-    );
-    const visibleAfter = Object.fromEntries(
-      after.states.map(state => [state.id, state.settings.visible])
-    );
+    // Assert: the subspace sidebar did not move with phase A; visibility stays with its phase.
+    // (Legacy also checked separate lists at positions 2 and 3 — a subspace has one list in Phoenix.)
+    expect(await subspaceSidebar(subspaceId)).toEqual(la);
+    const visibleAfter = Object.fromEntries(after.states.map(state => [state.id, state.settings?.visible !== false]));
     expect(visibleAfter).toEqual(visibleBefore);
-    expect(visibleAfter[b.id]).toBe(false);
-    expect(visibleAfter[c.id]).toBe(true);
 
     // Cleanup: leave the scenario flow fully visible for the tests that follow.
-    await setVisible(b.id, true);
+    await setStageSettings(subspaceId, b, { visible: true });
   });
 
   test('a reorder naming only some phases of an L1 flow is rejected and changes nothing', async () => {
     // Arrange
-    const before = await readFlow(baseScenario.subspace.collaboration.id);
+    const subspaceId = baseScenario.subspace.id;
+    const before = await readFlow(subspaceId);
+    const sidebarBefore = await subspaceSidebar(subspaceId);
     const [first, second] = before.states;
 
     // Act: the server only accepts a reorder that names every phase.
-    const res = await updateInnovationFlowStatesSortOrder(before.flowId, [
-      second.id,
-      first.id,
-    ]);
+    const res = await updateInnovationFlowStatesSortOrder(subspaceId, [second.id, first.id]);
 
-    // Assert
-    expect(res.error?.errors[0].message).toContain(
-      'does not match the number of states'
-    );
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
-    expect(after.states.map(state => state.id)).toEqual(
-      before.states.map(state => state.id)
-    );
-    expect(after.states.map(state => state.settings.sidebar)).toEqual(
-      before.states.map(state => state.settings.sidebar)
-    );
+    // Assert: Phoenix answers the generic VALIDATION code (legacy: "does not match the number of states").
+    expect(res.error?.errors[0].code).toEqual(PhoenixErrorCode.VALIDATION);
+    const after = await readFlow(subspaceId);
+    expect(after.states.map(state => state.id)).toEqual(before.states.map(state => state.id));
+    expect(sidebarsById(after.states)).toEqual(sidebarsById(before.states));
+    expect(await subspaceSidebar(subspaceId)).toEqual(sidebarBefore);
   });
 
   test('reordering an L0 flow keeps every list with its own tab', async () => {
     // Arrange
-    const { flowId, states } = await ensureAtLeastStates(
-      baseScenario.space.collaboration.id,
-      3
-    );
+    const spaceId = baseScenario.space.id;
+    const { states } = await ensureAtLeastStates(spaceId, 3);
     const [t1, t2, t3, ...rest] = states;
-    await setSidebar(t1.id, [SidebarWidget.Updates]);
-    await setSidebar(t2.id, [SidebarWidget.Guidelines, SidebarWidget.Intent]);
-    await setSidebar(t3.id, [
-      SidebarWidget.ContactLeads,
-      SidebarWidget.AddUser,
-    ]);
-    const before = await readFlow(baseScenario.space.collaboration.id);
+    await setStageSettings(spaceId, t1, { sidebar: [SidebarWidget.Updates] });
+    await setStageSettings(spaceId, t2, { sidebar: [SidebarWidget.Guidelines, SidebarWidget.Intent] });
+    await setStageSettings(spaceId, t3, { sidebar: [SidebarWidget.ContactLeads, SidebarWidget.AddUser] });
+    const before = await readFlow(spaceId);
 
     // Act
-    const res = await updateInnovationFlowStatesSortOrder(flowId, [
-      t3.id,
-      t1.id,
-      t2.id,
-      ...rest.map(state => state.id),
-    ]);
+    const res = await updateInnovationFlowStatesSortOrder(spaceId, [t3.id, t1.id, t2.id, ...rest.map(s => s.id)]);
 
     // Assert
     expect(res.error).toBeUndefined();
-    expect(res.data?.updateInnovationFlowStatesSortOrder).toHaveLength(
-      states.length
-    );
-    const after = await readFlow(baseScenario.space.collaboration.id);
-    expect(after.states.slice(0, 3).map(state => state.id)).toEqual([
-      t3.id,
-      t1.id,
-      t2.id,
-    ]);
+    const after = await readFlow(spaceId);
+    expect(after.states).toHaveLength(states.length);
+    expect(after.states.slice(0, 3).map(state => state.id)).toEqual([t3.id, t1.id, t2.id]);
     expect(sidebarsById(after.states)).toEqual(sidebarsById(before.states));
   });
 });
 
+// PHOENIX GAP: a template cannot be made from a space — `createTemplate(scope, kind, init)` only takes a section or
+// a choice set (schema templates.graphql), there is no createTemplateFromSpace, and a template's content space is not
+// readable as a flow. The two template cases cannot be expressed.
 describe('Subspace sidebar - template flows follow their level', () => {
-  const templateIds: string[] = [];
+  test.skip('a template made from an L1 subspace reorders positionally', async () => {});
 
-  afterAll(async () => {
-    for (const templateId of templateIds) {
-      await deleteTemplate(templateId);
-    }
-  });
-
-  const createTemplate = async (spaceId: string, displayName: string) => {
-    const res = await createTemplateFromSpace(
-      spaceId,
-      baseScenario.space.templateSetId,
-      `${displayName} ${runId}`
-    );
-    expect(res.error).toBeUndefined();
-    const templateId = res.data?.createTemplateFromSpace.id ?? '';
-    expect(templateId).not.toEqual('');
-    templateIds.push(templateId);
-    return templateId;
-  };
-
-  test('a template made from an L1 subspace reorders positionally', async () => {
-    // Arrange
-    await ensureAtLeastStates(baseScenario.subspace.collaboration.id, 3);
-    const templateId = await createTemplate(
-      baseScenario.subspace.id,
-      'L1 sidebar template'
-    );
-    const { flowId, states } = await readTemplateFlow(templateId);
-    expect(states.length).toBeGreaterThanOrEqual(3);
-    const [a, b, c, ...rest] = states;
-    await setSidebar(a.id, la);
-    await setSidebar(b.id, lb);
-    await setSidebar(c.id, lc);
-
-    // Act
-    const res = await updateInnovationFlowStatesSortOrder(flowId, [
-      c.id,
-      a.id,
-      b.id,
-      ...rest.map(state => state.id),
-    ]);
-
-    // Assert
-    expect(res.error).toBeUndefined();
-    const after = await readTemplateFlow(templateId);
-    expect(
-      after.states
-        .slice(0, 3)
-        .map(state => [state.displayName, state.settings.sidebar])
-    ).toEqual([
-      [c.displayName, la],
-      [a.displayName, lb],
-      [b.displayName, lc],
-    ]);
-  });
-
-  test('a template made from an L0 space keeps every list with its own state', async () => {
-    // Arrange: pad here too, so this test does not depend on the L0 reorder test above.
-    await ensureAtLeastStates(baseScenario.space.collaboration.id, 3);
-    const templateId = await createTemplate(
-      baseScenario.space.id,
-      'L0 sidebar template'
-    );
-    const { flowId, states } = await readTemplateFlow(templateId);
-    expect(states.length).toBeGreaterThanOrEqual(3);
-    const [a, b, c, ...rest] = states;
-    await setSidebar(a.id, la);
-    await setSidebar(b.id, lb);
-    await setSidebar(c.id, lc);
-
-    // Act
-    const res = await updateInnovationFlowStatesSortOrder(flowId, [
-      c.id,
-      a.id,
-      b.id,
-      ...rest.map(state => state.id),
-    ]);
-
-    // Assert
-    expect(res.error).toBeUndefined();
-    const after = await readTemplateFlow(templateId);
-    expect(
-      after.states
-        .slice(0, 3)
-        .map(state => [state.displayName, state.settings.sidebar])
-    ).toEqual([
-      [c.displayName, lc],
-      [a.displayName, la],
-      [b.displayName, lb],
-    ]);
-  });
+  test.skip('a template made from an L0 space keeps every list with its own state', async () => {});
 });
 
 describe('Subspace sidebar - community and activity widgets', () => {
   test('COMMUNITY and ACTIVITY round-trip on the first phase of an L1 flow', async () => {
     // Arrange
-    const { states } = await readFlow(baseScenario.subspace.collaboration.id);
-    const sidebar = [
-      SidebarWidget.Community,
-      SidebarWidget.Activity,
-      SidebarWidget.Search,
-    ];
+    const subspaceId = baseScenario.subspace.id;
+    const { states } = await readFlow(subspaceId);
+    const sidebar = [SidebarWidget.Community, SidebarWidget.Activity, SidebarWidget.Search];
 
     // Act
-    await setSidebar(states[0].id, sidebar);
+    await setStageSettings(subspaceId, states[0], { sidebar });
 
-    // Assert
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
+    // Assert: the subspace sidebar holds the list.
+    const after = await readFlow(subspaceId);
     expect(after.states[0].id).toEqual(states[0].id);
-    expect(after.states[0].settings.sidebar).toEqual(sidebar);
+    expect(await subspaceSidebar(subspaceId)).toEqual(sidebar);
   });
 
   test('a space member without update rights cannot write the subspace sidebar', async () => {
     // Arrange
-    const { states } = await readFlow(baseScenario.subspace.collaboration.id);
-    const stored = states[0].settings.sidebar;
+    const subspaceId = baseScenario.subspace.id;
+    const { states } = await readFlow(subspaceId);
+    const stored = await subspaceSidebar(subspaceId);
 
     // Act
     const res = await updateInnovationFlowState(
+      subspaceId,
       states[0].id,
-      undefined,
+      states[0].name,
       undefined,
       { sidebar: [SidebarWidget.Community, SidebarWidget.Activity] },
       TestUser.SPACE_MEMBER
     );
 
-    // Assert: denied for lack of the update privilege, not for any other reason.
-    expect(res.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
-    expect(after.states[0].settings.sidebar).toEqual(stored);
+    // Assert: refused (the L0 member holds no UPDATE_INNOVATION_FLOW on the subspace), nothing changes.
+    expect(res.data).toBeUndefined();
+    expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.NOT_FOUND]).toContain(res.error?.errors?.[0]?.code);
+    expect(await subspaceSidebar(subspaceId)).toEqual(stored);
   });
 });
 
 describe('Subspace sidebar - deleting a phase', () => {
   test('deleting the first phase of an L1 flow hands its list to the new first phase', async () => {
     // Arrange
-    const { flowId, states } = await ensureAtLeastStates(
-      baseScenario.subspace.collaboration.id,
-      3
-    );
-    const [first, second, third] = states;
-    await setSidebar(first.id, la);
-    await setSidebar(second.id, lb);
-    await setSidebar(third.id, lc);
-    const before = await readFlow(baseScenario.subspace.collaboration.id);
+    const subspaceId = baseScenario.subspace.id;
+    const { states } = await ensureAtLeastStates(subspaceId, 3);
+    const [first, second] = states;
+    await setStageSettings(subspaceId, first, { sidebar: la });
+    const before = await readFlow(subspaceId);
 
     // Act
-    const res = await deleteStateOnInnovationFlow(flowId, first.id);
+    const res = await deleteStateOnInnovationFlow(subspaceId, first.id);
 
-    // Assert: the inheritor holds the deleted list; every other phase keeps its own.
+    // Assert: the subspace keeps the list the deleted first phase showed; every other phase keeps its settings.
     expect(res.error).toBeUndefined();
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
+    const after = await readFlow(subspaceId);
     expect(after.states).toHaveLength(before.states.length - 1);
     expect(after.states[0].id).toEqual(second.id);
-    expect(after.states[0].settings.sidebar).toEqual(la);
-    expect(sidebarsById(after.states.slice(1))).toEqual(
-      sidebarsById(before.states.slice(2))
-    );
+    expect(await subspaceSidebar(subspaceId)).toEqual(la);
+    expect(sidebarsById(after.states)).toEqual(sidebarsById(before.states.slice(1)));
   });
 
   test('deleting a phase that is not first changes no other list on an L1 flow', async () => {
     // Arrange
-    const { flowId, states } = await ensureAtLeastStates(
-      baseScenario.subspace.collaboration.id,
-      3
-    );
+    const subspaceId = baseScenario.subspace.id;
+    await setStageSettings(subspaceId, (await readFlow(subspaceId)).states[0], { sidebar: lb });
+    const { states } = await ensureAtLeastStates(subspaceId, 3);
     const deleted = states[1];
-    const expected = sidebarsById(
-      states.filter(state => state.id !== deleted.id)
-    );
+    const expected = sidebarsById(states.filter(state => state.id !== deleted.id));
 
     // Act
-    const res = await deleteStateOnInnovationFlow(flowId, deleted.id);
+    const res = await deleteStateOnInnovationFlow(subspaceId, deleted.id);
 
     // Assert
     expect(res.error).toBeUndefined();
-    const after = await readFlow(baseScenario.subspace.collaboration.id);
+    const after = await readFlow(subspaceId);
     expect(after.states).toHaveLength(states.length - 1);
     expect(sidebarsById(after.states)).toEqual(expected);
+    expect(await subspaceSidebar(subspaceId)).toEqual(lb);
   });
 
   test('deleting the first tab of an L0 flow hands its list to no one', async () => {
     // Arrange
-    const { flowId, states } = await ensureAtLeastStates(
-      baseScenario.space.collaboration.id,
-      2
-    );
+    const spaceId = baseScenario.space.id;
+    const { states } = await ensureAtLeastStates(spaceId, 2);
     const [first, second] = states;
-    await setSidebar(first.id, [SidebarWidget.Guidelines]);
-    await setSidebar(second.id, [SidebarWidget.ContactLeads]);
-    const before = await readFlow(baseScenario.space.collaboration.id);
-    const expected = sidebarsById(
-      before.states.filter(state => state.id !== first.id)
-    );
+    await setStageSettings(spaceId, first, { sidebar: [SidebarWidget.Guidelines] });
+    await setStageSettings(spaceId, second, { sidebar: [SidebarWidget.ContactLeads] });
+    const before = await readFlow(spaceId);
+    const expected = sidebarsById(before.states.filter(state => state.id !== first.id));
 
     // Act
-    const res = await deleteStateOnInnovationFlow(flowId, first.id);
+    const res = await deleteStateOnInnovationFlow(spaceId, first.id);
 
     // Assert
     expect(res.error).toBeUndefined();
-    const after = await readFlow(baseScenario.space.collaboration.id);
+    const after = await readFlow(spaceId);
     expect(after.states[0].id).toEqual(second.id);
-    expect(after.states[0].settings.sidebar).toEqual([
-      SidebarWidget.ContactLeads,
-    ]);
+    expect(after.states[0].settings?.sidebar).toEqual([SidebarWidget.ContactLeads]);
     expect(sidebarsById(after.states)).toEqual(expected);
   });
 });

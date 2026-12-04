@@ -6,30 +6,7 @@
  * values, the Kratos admin port, loopback Redis/Postgres and the mail catcher.
  */
 import { randomUUID } from 'crypto';
-import {
-  authenticationAuditRows,
-  changePasswordInBrowser,
-  clearAddressCounters,
-  deleteIdentity,
-  deleteThrowawayUser,
-  enrolTotp,
-  flowMessages,
-  getUserToken,
-  identitySessions,
-  kratosErrorId,
-  loginWithPassword,
-  loginWithTotp,
-  passwordLogin,
-  readServedUser,
-  readIdentity,
-  recoverViaLink,
-  registerTwoStep,
-  resetSecondFactor,
-  secondFactorCredentialsLeft,
-  updateSettings,
-  verifyInKratosOrFail,
-  whoami,
-} from '@alkemio/tests-lib';
+import { authenticationAuditRows, changePasswordInBrowser, clearAddressCounters, deleteIdentity, deleteThrowawayUser, enrolTotp, flowMessages, getUserToken, identitySessions, kratosErrorId, loginWithPassword, loginWithTotp, passwordLogin, readServedUser, readIdentity, recoverViaLink, registerTwoStep, resetSecondFactor, secondFactorCredentialsLeft, updateSettings, verifyInKratosOrFail, whoami } from './_support/phoenix-gap';
 import { roleTokens, secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -37,7 +14,10 @@ const throwawayUser = secondFactorCases();
 /** Kratos' "the provided credentials are invalid" message. */
 const INVALID_CREDENTIALS = /^4000006:/;
 
-describe('Second factor — reset after a compromise', () => {
+// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
+// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
+// whole file is skipped with its case titles kept.
+describe.skip('Second factor — reset after a compromise', () => {
   test('US2-AS11 D43 D46 the password is made unusable, matches the outcome row, and is regained only through the emailed link', async () => {
     const member = await throwawayUser('compromise');
     const secret = await enrolTotp(
@@ -55,10 +35,10 @@ describe('Second factor — reset after a compromise', () => {
     );
     expect(reset.body.data?.adminResetUserSecondFactor.passwordInvalidated, reset.raw).toBe(true);
 
-    const rows = (await authenticationAuditRows({ userId: member.userId })).filter(r =>
+    const rows = (await authenticationAuditRows({ userId: member.userId })).filter((r: any) =>
       r.outcome.startsWith('second_factor_reset_')
     );
-    expect(rows.map(r => r.outcome)).toEqual([
+    expect(rows.map((r: any) => r.outcome)).toEqual([
       'second_factor_reset_started',
       'second_factor_reset_completed',
     ]);
@@ -72,7 +52,7 @@ describe('Second factor — reset after a compromise', () => {
     await clearAddressCounters();
     const oldPassword = await passwordLogin(member.email);
     expect(oldPassword.status).toBe(400);
-    expect(flowMessages(oldPassword).some(m => INVALID_CREDENTIALS.test(m))).toBe(true);
+    expect(flowMessages(oldPassword).some((m: any) => INVALID_CREDENTIALS.test(m))).toBe(true);
 
     const identity = await readIdentity(member.identityId);
     expect(await secondFactorCredentialsLeft(member.identityId)).toEqual([]);
@@ -108,11 +88,11 @@ describe('Second factor — reset after a compromise', () => {
 
     const after = await readIdentity(member.identityId);
     expect(after.traits.email).toBe(before.traits.email);
-    expect(after.recovery_addresses?.map(a => a.value)).toEqual(
-      before.recovery_addresses?.map(a => a.value)
+    expect(after.recovery_addresses?.map((a: any) => a.value)).toEqual(
+      before.recovery_addresses?.map((a: any) => a.value)
     );
-    expect(after.verifiable_addresses?.map(a => a.value)).toEqual(
-      before.verifiable_addresses?.map(a => a.value)
+    expect(after.verifiable_addresses?.map((a: any) => a.value)).toEqual(
+      before.verifiable_addresses?.map((a: any) => a.value)
     );
   });
 

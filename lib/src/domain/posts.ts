@@ -24,6 +24,7 @@ import {
   type UpdatePostMutationVariables,
 } from '../generated/graphql';
 import { postBlueprint, type Blueprint, type PostBlueprintInit } from './blueprint';
+import { queryHarnessDb } from '../harness/db';
 
 /**
  * Posts replace legacy callouts AND contributions: one recursive `Post` with a content kind. A post in a space is
@@ -42,7 +43,37 @@ export type CreatePostArgs = PostBlueprintInit & {
   blueprint?: Blueprint;
 };
 
-export const createPost = (args: CreatePostArgs, actor: GraphqlActor) =>
+const linkRoleIds = new Map<string, string>();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Replaces each structural link's role NAME (`item`, `reference`, …) with its `core.link_role` attribute-type id,
+ * which is what Phoenix's blueprint validation demands (`blueprint_link_roles()`, else VALIDATION AKB01). The ids are
+ * minted per database and no GraphQL surface exposes them, so they are read from the harness database.
+ */
+export async function resolveLinkRoles(blueprint: Blueprint): Promise<Blueprint> {
+  const links = (blueprint.links as { role: string }[] | undefined) ?? [];
+  if (!links.some(l => !UUID.test(l.role))) return blueprint;
+  const resolved = await Promise.all(
+    links.map(async link => {
+      if (UUID.test(link.role)) return link;
+      let id = linkRoleIds.get(link.role);
+      if (!id) {
+        const rows = await queryHarnessDb<{ id: string }>(
+          `SELECT id FROM attribute_type WHERE namespace = 'core.link_role' AND name = $1`,
+          [link.role]
+        );
+        id = rows[0]?.id;
+        if (!id) throw new Error(`resolveLinkRoles: no core.link_role named ${link.role}`);
+        linkRoleIds.set(link.role, id);
+      }
+      return { ...link, role: id };
+    })
+  );
+  return { ...blueprint, links: resolved };
+}
+
+export const createPost = async (args: CreatePostArgs, actor: GraphqlActor) =>
   execute(
     CreatePostDocument,
     {
@@ -53,7 +84,7 @@ export const createPost = (args: CreatePostArgs, actor: GraphqlActor) =>
         template: args.template,
         publish: args.publish,
         notify: args.notify,
-        blueprint: args.blueprint ?? postBlueprint(args),
+        blueprint: await resolveLinkRoles(args.blueprint ?? postBlueprint(args)),
       },
     },
     actor,

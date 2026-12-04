@@ -1,26 +1,19 @@
+import { TestUser, UniqueIDGenerator, PhoenixErrorCode, readSpace } from '@alkemio/tests-lib';
+import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '@alkemio/tests-lib/legacy/scenario';
 import {
+  accountOf,
   createSpaceAndGetData,
-  deleteSpace,
-  getSpacesData,
+  createSpaceBasicDataOrFail,
+  spaceNodeOf,
   updateSpaceNameId,
 } from './space.request.params';
-import {
-  deleteOrganization,
-  createOrganization,
-} from '@functional-api/contributor-management/organization/organization.request.params';
-import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
 
 const uniqueId = UniqueIDGenerator.getID();
 
+// PHOENIX GAP: organizations cannot be created, so the spaces are hosted on the admin persona's own account
+// (legacy: a freshly created organization's account).
+let accountId = '';
 let spaceId = '';
-let organizationId = '';
-let orgAccountId = '';
-const organizationName = 'space-org-name' + uniqueId;
-const hostNameId = 'space-org-nameid' + uniqueId;
 const spaceName = 'space-nam' + uniqueId;
 const spaceNameId = 'space-namei' + uniqueId;
 
@@ -29,100 +22,56 @@ const scenarioConfig: TestScenarioNoPreCreationConfig = {
 };
 beforeAll(async () => {
   await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
+  accountId = await accountOf(TestUser.GLOBAL_ADMIN);
 });
 
 describe('Space entity', () => {
   beforeAll(async () => {
-    const responseOrg = await createOrganization(organizationName, hostNameId);
-    const orgData = responseOrg?.data?.createOrganization;
-    organizationId = orgData?.id ?? '';
-    orgAccountId = orgData?.account?.id ?? '';
-    const responseEco = await createSpaceAndGetData(
-      spaceName,
-      spaceNameId,
-      orgAccountId
-    );
-    spaceId = responseEco?.data?.lookup?.space?.id ?? '';
-  });
-
-  afterAll(async () => {
-    await deleteSpace(spaceId);
-    await deleteOrganization(organizationId);
+    spaceId = await createSpaceBasicDataOrFail(spaceName, spaceNameId, accountId);
   });
 
   test('should create space', async () => {
     // Act
-    const spaceData = await createSpaceAndGetData(
-      spaceName + 'a',
-      spaceNameId + 'a',
-      orgAccountId
-    );
+    const spaceData = await createSpaceAndGetData(spaceName + 'a', spaceNameId + 'a', accountId);
+    const space = spaceNodeOf(spaceData);
 
-    const spaceIdTwo = spaceData?.data?.lookup?.space?.id ?? '';
-
-    // Assert
-    expect(spaceData.status).toBe(200);
-    expect(spaceData?.data?.lookup?.space?.about.profile.displayName).toEqual(
-      spaceName + 'a'
-    );
-
-    await deleteSpace(spaceIdTwo);
+    // Assert (JRN-07, JRN-10): the created space reads back with its name and handle, at the top level.
+    expect(spaceData.error).toBeUndefined();
+    expect(space?.about.displayName).toEqual(spaceName + 'a');
+    expect(space?.handle).toEqual(spaceNameId + 'a');
+    expect(space?.depth).toBe(0);
   });
 
   test('should update space nameId', async () => {
-    // Act
-    // workspace#027 Slice B (FR-020): the alias is a protected `nameID` on
-    // `updateSpace` — the space's own admin (the creator here) renames it.
+    // Act (JRN-03): the space's own admin (the creator) renames its URL handle.
     const response = await updateSpaceNameId(spaceId, spaceNameId + 'b');
 
     // Assert
-    expect(response.status).toBe(200);
-    expect(response.data?.updateSpace?.nameID).toEqual(
-      spaceNameId + 'b'
-    );
+    expect(response.error).toBeUndefined();
+    expect(response.data?.updateSpace.handle).toEqual(spaceNameId + 'b');
+    const read = spaceNodeOf(await readSpace(spaceId, TestUser.GLOBAL_ADMIN));
+    expect(read?.handle).toEqual(spaceNameId + 'b');
   });
 
   test('should not update space nameId', async () => {
     // Arrange
-    const response = await createSpaceAndGetData(
-      spaceName + 'c',
-      spaceNameId + 'c',
-      orgAccountId
-    );
-    const spaceIdTwo = response?.data?.lookup?.space?.id ?? '';
+    await createSpaceBasicDataOrFail(spaceName + 'c', spaceNameId + 'c', accountId);
 
-    // Act
+    // Act (JRN-02/03): a handle already taken by another top-level space is refused.
     const responseUpdate = await updateSpaceNameId(spaceId, spaceNameId + 'c');
 
-    // Assert
-    expect(responseUpdate.error?.errors[0].message).toContain(
-      `Unable to update Space nameID: the provided nameID is already taken: ${
-        spaceNameId + 'c'
-      }`
+    // Assert: Phoenix answers a generic code, not legacy's message text.
+    expect(responseUpdate.data).toBeUndefined();
+    expect([PhoenixErrorCode.CONFLICT, PhoenixErrorCode.VALIDATION]).toContain(
+      responseUpdate.error?.errors[0].code
     );
-    await deleteSpace(spaceIdTwo);
+    const read = spaceNodeOf(await readSpace(spaceId, TestUser.GLOBAL_ADMIN));
+    expect(read?.handle).not.toEqual(spaceNameId + 'c');
   });
 
-  test('should remove space', async () => {
-    // Arrange
-    const response = await createSpaceAndGetData(
-      spaceName + 'c',
-      spaceNameId + 'c',
-      orgAccountId
-    );
-    const spaceIdTwo = response?.data?.lookup?.space?.id ?? '';
-    // Act
-    await deleteSpace(spaceIdTwo);
-    const spacesAfter = await getSpacesData();
-    const spacesCountAfterRemove = spacesAfter?.data?.spaces;
-
-    // Assert
-    expect(spacesCountAfterRemove).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: spaceIdTwo,
-        }),
-      ])
-    );
+  // PHOENIX GAP: spaces cannot be deleted — the schema has no deleteSpace mutation (only the `deletePreflight`
+  // read, FC-R1; phoenix/internal/adapter/graphql/schema/admin.graphql).
+  test.skip('should remove space', async () => {
+    // Legacy: delete a fresh space, then `spaces` no longer lists it.
   });
 });

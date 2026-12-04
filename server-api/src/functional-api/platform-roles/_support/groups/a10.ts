@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { VirtualContributorWellKnown } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { VirtualContributorWellKnown } from '../legacy';
 import { rawRead } from '../raw-request';
-import type { Sdk } from '@alkemio/tests-lib/core/generated/graphql';
+import type { Sdk } from '../legacy';
 import type { GroupModule, RunContext } from '../types';
 
 /**

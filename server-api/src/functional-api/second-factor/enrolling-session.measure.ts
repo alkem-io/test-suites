@@ -7,12 +7,13 @@
  *
  * Copy the `[second-factor R11]` line into second-factor-test-plan.md.
  */
-import { enrolTotp, kratosErrorId, loginWithPassword, whoami } from '@alkemio/tests-lib';
+import { enrolTotp, kratosErrorId, loginWithPassword, whoami } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
 
-test('R11 what the enrolling session is worth', async () => {
+// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
+test.skip('R11 what the enrolling session is worth', async () => {
   const user = await throwawayUser('enrolling');
   const enrolling = await loginWithPassword(user.email);
   await enrolTotp(enrolling.sessionToken);

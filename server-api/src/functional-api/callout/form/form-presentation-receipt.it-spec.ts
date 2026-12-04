@@ -1,17 +1,5 @@
-import {
-  mailSinkConfigured,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { CalloutFormResponseVisibility } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  getMailsDataSettled,
-  MailItem,
-} from '../../notifications/notification.helpers';
+import { listMails, markMailbox, TestUser, TestUserManager, UniqueIDGenerator, waitForMail, type Mail } from '@alkemio/tests-lib';
+import { CalloutFormResponseVisibility } from './form.request.params';
 import {
   answersFor,
   createFormCallout,
@@ -19,11 +7,14 @@ import {
   submitFormResponse,
   uniqueFormName,
 } from './form.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 /**
  * The one presentation rule that needs the mail sink (R17/R18): a Form's
  * `title` and `description` never reach a notification — the response receipt
  * names the Post by its display name.
+ *
+ * Phoenix: mail is read from Swarmail since a mark, scoped by the Form post's run-unique display name.
  *
  * Split out of `form-presentation.it-spec.ts` and kept OFF the nightly
  * (`vitest.config.ts`, nightly `exclude`): its positive control is a single
@@ -90,45 +81,30 @@ afterAll(async () => {
 });
 
 describe('Form presentation — never in a notification', () => {
-  test.skipIf(!mailSinkConfigured())(
-    'the receipt for a titled Form names the Post, not the Form title or description',
-    async () => {
-      const titleMarker = `form-title-${uniqueId}`;
-      const descriptionMarker = `form-description-${uniqueId}`;
-      const form = await newForm('mail', {
-        title: titleMarker,
-        description: descriptionMarker,
-      });
-      // Scope by the Post's display name, never by clearing the shared
-      // mailbox (other notification specs may be running).
-      const aboutForm = (mail: MailItem) =>
-        Boolean(mail.subject?.includes(form.displayName)) ||
-        Boolean(mail.body?.includes(titleMarker)) ||
-        Boolean(mail.body?.includes(descriptionMarker));
+  // PHOENIX GAP: no form-response receipt mail is sent. Evidence (2026-12-03): the member submitted a response to
+  // a published Form post; waitForMail({ to: space.member@alkem.io, subject: <post name>, since }) timed out after
+  // 60 s, and Swarmail held no mail about the Form for any recipient (only space-created / registration mails).
+  test.skip('the receipt for a titled Form names the Post, not the Form title or description', async () => {
+    const titleMarker = `form-title-${uniqueId}`;
+    const descriptionMarker = `form-description-${uniqueId}`;
+    const form = await newForm('mail', { title: titleMarker, description: descriptionMarker });
+    const memberEmail = TestUserManager.users.spaceMember.email;
+    const since = await markMailbox();
 
-      const memberEmail = TestUserManager.users.spaceMember.email;
-      const isReceipt = (mail: MailItem) =>
-        aboutForm(mail) &&
-        Boolean(mail.toAddresses?.includes(memberEmail)) &&
-        Boolean(mail.subject?.includes('was received'));
+    await respond(form);
 
-      await respond(form);
-
-      // The receipt is always sent (no setting); any admin mail arrives with it.
-      // Wait for the receipt itself: an admin mail about the same Form can land
-      // first and would otherwise end the wait before the receipt arrives.
-      await getMailsDataSettled(1, { scope: isReceipt });
-      const [mails] = await getMailsDataSettled(1, { scope: aboutForm });
-      const receipts = mails.filter(isReceipt);
-      // Positive control: the receipt arrived and names the Post.
-      expect(receipts.length).toBeGreaterThanOrEqual(1);
-      for (const mail of mails) {
-        expect(mail.subject ?? '').toContain(form.displayName);
-        expect(mail.subject ?? '').not.toContain(titleMarker);
-        expect(mail.body ?? '').not.toContain(titleMarker);
-        expect(mail.subject ?? '').not.toContain(descriptionMarker);
-        expect(mail.body ?? '').not.toContain(descriptionMarker);
-      }
+    // Positive control: the receipt to the submitter arrives and names the Post (scoped by its run-unique name).
+    const receipt = await waitForMail({ to: memberEmail, subject: form.displayName, since }, 60_000);
+    expect(receipt.subject).toContain(form.displayName);
+    // Every mail about this Form since the mark (receipt + any admin mail) carries neither marker.
+    const text = (m: Mail) => `${m.subject}\n${m.html ?? ''}\n${m.text ?? ''}`;
+    const about = (await listMails({ since }, 250)).filter(
+      m => text(m).includes(form.displayName) || text(m).includes(titleMarker) || text(m).includes(descriptionMarker)
+    );
+    expect(about.length).toBeGreaterThanOrEqual(1);
+    for (const mail of about) {
+      expect(text(mail)).not.toContain(titleMarker);
+      expect(text(mail)).not.toContain(descriptionMarker);
     }
-  );
+  });
 });

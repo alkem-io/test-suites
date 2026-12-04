@@ -5448,9 +5448,22 @@ export type SpaceEventsQuery = {
         contentKind: string;
         responseKind: string | null;
         responsePolicy: any | null;
-        responseDefaults: any | null;
         responseCount: number;
         commentsEnabled: boolean;
+        content:
+          | {
+              startsAt: string | null;
+              endsAt: string | null;
+              startsOn: string | null;
+              endsOn: string | null;
+              allDay: boolean;
+              timezone: string | null;
+              location: string | null;
+              type: string | null;
+              rollUp: boolean;
+            }
+          | {}
+          | null;
         about: {
           displayName: string | null;
           tagline: string | null;
@@ -5464,31 +5477,6 @@ export type SpaceEventsQuery = {
           | { id: string }
           | null;
         parentPost: { id: string } | null;
-        space: { id: string } | null;
-        reactions: {
-          total: number;
-          emojis: Array<string>;
-          myReactionEmoji: string | null;
-          allowed: Array<string>;
-        };
-        room: { id: string; kind: RoomKind; messageCount: number } | null;
-        can: {
-          privileges: Array<string>;
-          read: boolean;
-          update: boolean;
-          delete: boolean;
-          respond: boolean;
-          readAllResponses: boolean;
-          moderateResponses: boolean;
-          comment: boolean;
-          react: boolean;
-          vote: boolean;
-          move: boolean;
-          moveTask: boolean;
-          publish: boolean;
-          share: boolean;
-          manageColumns: boolean;
-        };
       };
     }>;
   };
@@ -6656,6 +6644,7 @@ export type PlatformConfigQuery = {
     defaultLanguage: string;
     authProviders: Array<string>;
     features: any;
+    iframeAllowlist: Array<string>;
     authentication: { kratosPublicUrl: string };
     matrix: {
       homeserverUrl: string;
@@ -6674,6 +6663,19 @@ export type PlatformConfigQuery = {
       sentry: { enabled: boolean } | null;
     } | null;
     storage: { maxFileSize: number; allowedMime: Array<string> };
+    links: Array<{ key: string; url: string }>;
+    geo: { enabled: boolean; endpoint: string | null } | null;
+    visualConstraints: Array<{
+      name: string;
+      minWidth: number;
+      maxWidth: number;
+      minHeight: number;
+      maxHeight: number;
+      aspectRatio: number;
+      minAspectRatio: number;
+      maxAspectRatio: number;
+      allowedTypes: Array<string>;
+    }>;
     choiceSets: Array<{
       id: string;
       namespace: string;
@@ -18829,7 +18831,94 @@ export const SpaceEventsDocument = {
                           selections: [
                             {
                               kind: "FragmentSpread",
-                              name: { kind: "Name", value: "PostFields" },
+                              name: {
+                                kind: "Name",
+                                value: "PostMutationFields",
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "content" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "InlineFragment",
+                                    typeCondition: {
+                                      kind: "NamedType",
+                                      name: {
+                                        kind: "Name",
+                                        value: "EventContent",
+                                      },
+                                    },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "startsAt",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "endsAt",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "startsOn",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "endsOn",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "allDay",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "timezone",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "location",
+                                          },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "type" },
+                                        },
+                                        {
+                                          kind: "Field",
+                                          name: {
+                                            kind: "Name",
+                                            value: "rollUp",
+                                          },
+                                        },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
                             },
                           ],
                         },
@@ -18861,35 +18950,7 @@ export const SpaceEventsDocument = {
     },
     {
       kind: "FragmentDefinition",
-      name: { kind: "Name", value: "PostCanFields" },
-      typeCondition: {
-        kind: "NamedType",
-        name: { kind: "Name", value: "PostCan" },
-      },
-      selectionSet: {
-        kind: "SelectionSet",
-        selections: [
-          { kind: "Field", name: { kind: "Name", value: "privileges" } },
-          { kind: "Field", name: { kind: "Name", value: "read" } },
-          { kind: "Field", name: { kind: "Name", value: "update" } },
-          { kind: "Field", name: { kind: "Name", value: "delete" } },
-          { kind: "Field", name: { kind: "Name", value: "respond" } },
-          { kind: "Field", name: { kind: "Name", value: "readAllResponses" } },
-          { kind: "Field", name: { kind: "Name", value: "moderateResponses" } },
-          { kind: "Field", name: { kind: "Name", value: "comment" } },
-          { kind: "Field", name: { kind: "Name", value: "react" } },
-          { kind: "Field", name: { kind: "Name", value: "vote" } },
-          { kind: "Field", name: { kind: "Name", value: "move" } },
-          { kind: "Field", name: { kind: "Name", value: "moveTask" } },
-          { kind: "Field", name: { kind: "Name", value: "publish" } },
-          { kind: "Field", name: { kind: "Name", value: "share" } },
-          { kind: "Field", name: { kind: "Name", value: "manageColumns" } },
-        ],
-      },
-    },
-    {
-      kind: "FragmentDefinition",
-      name: { kind: "Name", value: "PostFields" },
+      name: { kind: "Name", value: "PostMutationFields" },
       typeCondition: {
         kind: "NamedType",
         name: { kind: "Name", value: "Post" },
@@ -18935,7 +18996,6 @@ export const SpaceEventsDocument = {
           { kind: "Field", name: { kind: "Name", value: "contentKind" } },
           { kind: "Field", name: { kind: "Name", value: "responseKind" } },
           { kind: "Field", name: { kind: "Name", value: "responsePolicy" } },
-          { kind: "Field", name: { kind: "Name", value: "responseDefaults" } },
           { kind: "Field", name: { kind: "Name", value: "responseCount" } },
           { kind: "Field", name: { kind: "Name", value: "commentsEnabled" } },
           {
@@ -18955,60 +19015,6 @@ export const SpaceEventsDocument = {
               kind: "SelectionSet",
               selections: [
                 { kind: "Field", name: { kind: "Name", value: "id" } },
-              ],
-            },
-          },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "space" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                { kind: "Field", name: { kind: "Name", value: "id" } },
-              ],
-            },
-          },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "reactions" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                { kind: "Field", name: { kind: "Name", value: "total" } },
-                { kind: "Field", name: { kind: "Name", value: "emojis" } },
-                {
-                  kind: "Field",
-                  name: { kind: "Name", value: "myReactionEmoji" },
-                },
-                { kind: "Field", name: { kind: "Name", value: "allowed" } },
-              ],
-            },
-          },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "room" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                { kind: "Field", name: { kind: "Name", value: "id" } },
-                { kind: "Field", name: { kind: "Name", value: "kind" } },
-                {
-                  kind: "Field",
-                  name: { kind: "Name", value: "messageCount" },
-                },
-              ],
-            },
-          },
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "can" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                {
-                  kind: "FragmentSpread",
-                  name: { kind: "Name", value: "PostCanFields" },
-                },
               ],
             },
           },
@@ -23777,6 +23783,80 @@ export const PlatformConfigDocument = {
                       {
                         kind: "Field",
                         name: { kind: "Name", value: "allowedMime" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "links" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "key" } },
+                      { kind: "Field", name: { kind: "Name", value: "url" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "iframeAllowlist" },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "geo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "enabled" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "endpoint" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "visualConstraints" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "minWidth" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "maxWidth" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "minHeight" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "maxHeight" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "aspectRatio" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "minAspectRatio" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "maxAspectRatio" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "allowedTypes" },
                       },
                     ],
                   },

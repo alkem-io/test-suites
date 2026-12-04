@@ -5,26 +5,18 @@
  * `spaceResults.total` follows the privacy settings as they are now, without
  * a re-ingest, and the cursor is null on the last page.
  */
-import {
-  getGraphqlClient,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  searchIngestTimeoutMs,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import {
-  SearchCategory,
-  SearchResultType,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { updateSpaceSettings } from '../journey/space/space.request.params';
+import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   adminSearchIngestFromScratch,
+  searchIngestTimeoutMs,
   searchSpacesPage,
+  updateSpaceSettings,
+  SearchCategory,
+  SearchResultType,
+  getGraphqlClient,
+  graphqlErrorWrapper,
 } from './search.request.params';
+import { TestScenarioConfig, TestScenarioFactory, SpacePrivacyMode, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 // A run-unique word in every space's display name ("l0-<word>-…", "l1-<word>",
 // "l2-<word>"), so the search matches this file's three spaces and nothing else.
@@ -102,7 +94,9 @@ afterAll(async () => {
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
-describe('Search Spaces - total and pagination', () => {
+// PHOENIX GAP (WP-SRCH1): Phoenix does not serve GraphQL `search` (a `search` query answers VALIDATION "invalid";
+// no `search` field in Phoenix's schema). The whole file is skipped with its case titles kept; see search.request.params.ts.
+describe.skip('Search Spaces - total and pagination', () => {
   test('counts every matching Space and Subspace and ends on the first page when they fit', async () => {
     const response = await searchSpacesPage(terms, TestUser.GLOBAL_ADMIN, {
       size: 3,
@@ -171,7 +165,7 @@ describe('Search Spaces - total and pagination', () => {
       expect(spaceResults?.total).toBe(expectedTotal);
       expect(spaceResults?.results).toHaveLength(expectedTotal);
       expect(
-        spaceResults?.results.every(result => types.includes(result.type))
+        spaceResults?.results.every((result: any) => types.includes(result.type))
       ).toBe(true);
     }
   );

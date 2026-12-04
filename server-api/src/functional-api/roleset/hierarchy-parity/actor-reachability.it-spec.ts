@@ -13,17 +13,8 @@
  * to L2; approval grants L1 + L2 (L0 already held). A stranger to the same
  * hierarchy is still rejected (the generic negative cell is unchanged).
  */
-import {
-  CommunityMembershipPolicy,
-  RoleName,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { RoleName } from '../roles-request.params';
+import type { GraphqlActor } from '@alkemio/tests-lib';
 import { createApplication } from '@functional-api/roleset/application/application.request.params';
 import { assignRoleToUser } from '@functional-api/roleset/roles-request.params';
 import { eventOnRoleSetApplication } from '@functional-api/roleset/roleset-events.request.params';
@@ -33,10 +24,16 @@ import {
   HIERARCHY_TEST_TIMEOUT_MS,
   isCombinedFlowRejection,
   isUserMemberOfRoleSet,
+  freshPersona,
 } from './hierarchy-parity.fixture';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
-const APPLICANT = TestUser.NON_SPACE_MEMBER;
-const applicantId = () => TestUserManager.users.nonSpaceMember.id;
+let APPLICANT: GraphqlActor;
+let applicantUserId = '';
+const applicantId = () => applicantUserId;
+beforeEach(async () => {
+  ({ id: applicantUserId, actor: APPLICANT } = await freshPersona('applicant'));
+});
 
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, applicantId());
@@ -82,7 +79,7 @@ describe('Actor-relative reachability — combined flow (workspace#017 / ADR 000
         );
         expect(applicationResult?.error).toBeUndefined();
         const applicationId =
-          applicationResult?.data?.applyForEntryRoleOnRoleSet?.id;
+          applicationResult?.data?.apply?.request?.id;
         expect(applicationId?.length).toEqual(36);
 
         await eventOnRoleSetApplication(applicationId as string, 'APPROVE');
@@ -126,7 +123,7 @@ describe('Actor-relative reachability — combined flow (workspace#017 / ADR 000
           'the application is rejected by the combined flow'
         ).toBe(true);
         expect(
-          applicationResult?.data?.applyForEntryRoleOnRoleSet?.id
+          applicationResult?.data?.apply?.request?.id
         ).toBeFalsy();
 
         expect(await isMemberOf(scenario.subsubspace.community.roleSetId)).toBe(

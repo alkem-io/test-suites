@@ -1,37 +1,31 @@
+import { Audience, setSpaceAudience, TestUser, unwrap } from '@alkemio/tests-lib';
 import {
-  readAboutPrivilege,
-  sorted_read_readAbout_readLicense,
-  sorted_read_readAbout_readLicense_notifications,
-  sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin,
-  sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin,
   TestScenarioConfig,
   TestScenarioFactory,
-  TestUser,
-} from '@alkemio/tests-lib';
-import {
-  getPrivateSpaceData,
-  updateSpaceSettings,
-} from '@functional-api/journey/space/space.request.params';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
+  OrganizationWithSpaceModel,
   CommunityMembershipPolicy,
   SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { getGraphqlClient } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+} from '@alkemio/tests-lib/legacy/scenario';
+import {
+  ADMIN_PRIVILEGES,
+  MEMBER_PRIVILEGES,
+  PLATFORM_ADMIN_PRIVILEGES,
+  PRIVATE_ANONYMOUS_PRIVILEGES,
+  PRIVATE_NON_MEMBER_PRIVILEGES,
+  PUBLIC_ANONYMOUS_PRIVILEGES,
+  PUBLIC_NON_MEMBER_PRIVILEGES,
+  privilegesOn,
+  readGuardSpace,
+} from './graphql-guard.request.params';
 
 /**
- * GraphQL Guard - Public/Private Space Access Control
+ * GraphQL Guard - Public/Private Space Access Control (graphql-guard.md GQL-16, GQL-17)
  *
- * Tests the guard's behavior when switching between public and private
- * space modes. The synchronous guard must correctly evaluate the
- * authorization policy on each request using the agent from req.user
- * (or the anonymous agent via AgentInfoService).
- *
- * Key scenarios:
  * - Public space: broader read access for non-members and anonymous
  * - Private space: restricted access for non-members and anonymous
  * - Privacy toggle: authorization changes are reflected immediately
+ *
+ * Phoenix: legacy privacy mode PUBLIC/PRIVATE is the space's audience PUBLIC/RESTRICTED (`setSpaceAudience`).
  */
 
 let baseScenario: OrganizationWithSpaceModel;
@@ -52,211 +46,149 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
+const setPrivacy = async (mode: 'PUBLIC' | 'PRIVATE') =>
+  unwrap(
+    await setSpaceAudience(
+      baseScenario.space.id,
+      mode === 'PUBLIC' ? Audience.Public : Audience.Restricted,
+      TestUser.GLOBAL_ADMIN
+    ),
+    `set privacy ${mode}`
+  );
+
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-});
+}, 300_000);
 
 afterAll(async () => {
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
+const expectPrivileges = async (user: TestUser | 'anonymous', expected: string[] | 'platform-admin' | 'space-admin') => {
+  const privileges = await privilegesOn(baseScenario.space.id, user);
+  if (expected === 'platform-admin' || expected === 'space-admin') {
+    expect(privileges).toEqual(expect.arrayContaining(ADMIN_PRIVILEGES));
+    if (expected === 'platform-admin') expect(privileges).toEqual(expect.arrayContaining(PLATFORM_ADMIN_PRIVILEGES));
+    else for (const p of PLATFORM_ADMIN_PRIVILEGES) expect(privileges).not.toContain(p);
+  } else {
+    expect(privileges).toEqual(expected);
+  }
+};
+
 describe('GraphQL Guard - Public/Private Space Access', () => {
   describe('Public space access', () => {
     beforeAll(async () => {
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
+      await setPrivacy('PUBLIC');
     });
 
     test.each`
       user                         | spaceMyPrivileges
-      ${TestUser.GLOBAL_ADMIN}     | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin}
-      ${TestUser.SPACE_ADMIN}      | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin}
-      ${TestUser.SPACE_MEMBER}     | ${sorted_read_readAbout_readLicense_notifications}
-      ${TestUser.NON_SPACE_MEMBER} | ${sorted_read_readAbout_readLicense}
+      ${TestUser.GLOBAL_ADMIN}     | ${'platform-admin'}
+      ${TestUser.SPACE_ADMIN}      | ${'space-admin'}
+      ${TestUser.SPACE_MEMBER}     | ${MEMBER_PRIVILEGES}
+      ${TestUser.NON_SPACE_MEMBER} | ${PUBLIC_NON_MEMBER_PRIVILEGES}
     `(
       'User: "$user" has correct privileges for public space',
       async ({ user, spaceMyPrivileges }) => {
-        const request = await getPrivateSpaceData(baseScenario.space.id, user);
-        const result = request?.data?.lookup?.space;
-
-        expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-          spaceMyPrivileges
-        );
+        await expectPrivileges(user, spaceMyPrivileges);
       }
     );
 
     test('Non-member has read-only privileges for public space', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.NON_SPACE_MEMBER
-      );
-      const space = response?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.space.id, TestUser.NON_SPACE_MEMBER);
+      const space = response.data?.node;
 
-      expect(space).toBeDefined();
-
-      // Non-member should have read-only privileges for public space
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted_read_readAbout_readLicense
-      );
+      expect(space?.can.privileges).toEqual(expect.arrayContaining(['READ', 'READ_META']));
+      for (const p of ['UPDATE', 'DELETE', 'GRANT', 'CONTRIBUTE']) expect(space?.can.privileges).not.toContain(p);
+      expect(space?.settings).not.toBeNull();
     });
 
     test('Anonymous user can read public space basic data', async () => {
-      // Call graphqlErrorWrapper directly without a role for anonymous access.
-      // Omit the Authorization header entirely when no token is available.
-      const graphqlClient = getGraphqlClient();
-      const callback = (authToken: string | undefined) =>
-        graphqlClient.PrivateSpaceData(
-          { nameId: baseScenario.space.id },
-          authToken ? { authorization: `Bearer ${authToken}` } : {}
-        );
-      const request = await graphqlErrorWrapper(callback);
-      const result = request?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.space.id, 'anonymous');
+      const space = response.data?.node;
 
-      // Anonymous should get same read privileges as non-member for public space
-      expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted_read_readAbout_readLicense
-      );
+      expect(response.error).toBeUndefined();
+      expect(space?.id).toBe(baseScenario.space.id);
+      expect(space?.about.displayName).toBe(baseScenario.space.about.profile.displayName);
+      expect(space?.isContentPublic).toBe(true);
+      expect([...(space?.can.privileges ?? [])].sort()).toEqual(PUBLIC_ANONYMOUS_PRIVILEGES);
     });
   });
 
   describe('Private space access', () => {
     beforeAll(async () => {
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Private },
-      });
+      await setPrivacy('PRIVATE');
     });
 
     afterAll(async () => {
       // Restore to public for any following tests
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
+      await setPrivacy('PUBLIC');
     });
 
     test.each`
       user                         | spaceMyPrivileges
-      ${TestUser.SPACE_ADMIN}      | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin}
-      ${TestUser.SPACE_MEMBER}     | ${sorted_read_readAbout_readLicense_notifications}
-      ${TestUser.NON_SPACE_MEMBER} | ${readAboutPrivilege}
+      ${TestUser.SPACE_ADMIN}      | ${'space-admin'}
+      ${TestUser.SPACE_MEMBER}     | ${MEMBER_PRIVILEGES}
+      ${TestUser.NON_SPACE_MEMBER} | ${PRIVATE_NON_MEMBER_PRIVILEGES}
     `(
       'User: "$user" has correct privileges for private space',
       async ({ user, spaceMyPrivileges }) => {
-        const request = await getPrivateSpaceData(baseScenario.space.id, user);
-        const result = request?.data?.lookup?.space;
-
-        expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-          spaceMyPrivileges
-        );
+        await expectPrivileges(user, spaceMyPrivileges);
       }
     );
 
+    // GQL-16: the About card (READ_META, legacy READ_ABOUT) and the application door, nothing else.
     test('Non-member has only READ_ABOUT for private space', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.NON_SPACE_MEMBER
-      );
-      const space = response?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.space.id, TestUser.NON_SPACE_MEMBER);
+      const space = response.data?.node;
 
-      expect(space).toBeDefined();
-      // Non-member on private space should only have READ_ABOUT
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        readAboutPrivilege
-      );
+      expect([...(space?.can.privileges ?? [])].sort()).toEqual(PRIVATE_NON_MEMBER_PRIVILEGES);
+      expect(space?.about.displayName).toBe(baseScenario.space.about.profile.displayName);
+      expect(space?.settings).toBeNull();
     });
 
     test('Anonymous user cannot access private space data', async () => {
-      // Call graphqlErrorWrapper directly without a role for anonymous access.
-      // Omit the Authorization header entirely when no token is available.
-      const graphqlClient = getGraphqlClient();
-      const callback = (authToken: string | undefined) =>
-        graphqlClient.PrivateSpaceData(
-          { nameId: baseScenario.space.id },
-          authToken ? { authorization: `Bearer ${authToken}` } : {}
-        );
-      const request = await graphqlErrorWrapper(callback);
+      const response = await readGuardSpace(baseScenario.space.id, 'anonymous');
+      const space = response.data?.node;
 
-      // Anonymous user gets only READ_ABOUT for private space
-      const result = request?.data?.lookup?.space;
-      expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-        readAboutPrivilege
-      );
+      expect(response.error).toBeUndefined();
+      expect(space?.isContentPublic).toBe(false);
+      expect(space?.can.privileges).toEqual(PRIVATE_ANONYMOUS_PRIVILEGES);
+      expect(space?.settings).toBeNull();
+      expect(space?.subspaces).toBeNull();
     });
   });
 
   describe('Privacy toggle - immediate authorization update', () => {
+    // GQL-17: the switch takes effect on the very next request.
     test('Changing from public to private immediately restricts non-member access', async () => {
-      // Start public
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
-
-      const publicResponse = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.NON_SPACE_MEMBER
+      await setPrivacy('PUBLIC');
+      expect(await privilegesOn(baseScenario.space.id, TestUser.NON_SPACE_MEMBER)).toEqual(
+        PUBLIC_NON_MEMBER_PRIVILEGES
       );
-      const publicPrivs =
-        publicResponse?.data?.lookup?.space?.authorization?.myPrivileges ?? [];
 
-      // Non-member should have READ access to public space
-      expect(publicPrivs.sort()).toEqual(sorted_read_readAbout_readLicense);
-
-      // Switch to private
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Private },
-      });
-
-      const privateResponse = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.NON_SPACE_MEMBER
+      await setPrivacy('PRIVATE');
+      expect(await privilegesOn(baseScenario.space.id, TestUser.NON_SPACE_MEMBER)).toEqual(
+        PRIVATE_NON_MEMBER_PRIVILEGES
       );
-      const privatePrivs =
-        privateResponse?.data?.lookup?.space?.authorization?.myPrivileges ?? [];
 
-      // Non-member should lose READ access for private space
-      expect(privatePrivs.sort()).toEqual(readAboutPrivilege);
-
-      // Restore to public
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
+      await setPrivacy('PUBLIC');
+      expect(await privilegesOn(baseScenario.space.id, TestUser.NON_SPACE_MEMBER)).toEqual(
+        PUBLIC_NON_MEMBER_PRIVILEGES
+      );
     });
 
     test('Member access remains consistent through privacy toggle', async () => {
-      // Public mode
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
+      await setPrivacy('PUBLIC');
+      const publicPrivs = await privilegesOn(baseScenario.space.id, TestUser.SPACE_MEMBER);
 
-      const publicResponse = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.SPACE_MEMBER
-      );
-      const publicPrivs =
-        publicResponse?.data?.lookup?.space?.authorization?.myPrivileges?.sort() ??
-        [];
+      await setPrivacy('PRIVATE');
+      const privatePrivs = await privilegesOn(baseScenario.space.id, TestUser.SPACE_MEMBER);
 
-      // Switch to private
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Private },
-      });
+      expect(publicPrivs).toEqual(MEMBER_PRIVILEGES);
+      expect(privatePrivs).toEqual(MEMBER_PRIVILEGES);
 
-      const privateResponse = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.SPACE_MEMBER
-      );
-      const privatePrivs =
-        privateResponse?.data?.lookup?.space?.authorization?.myPrivileges?.sort() ??
-        [];
-
-      // Member should have same privileges in both modes
-      expect(publicPrivs).toEqual(sorted_read_readAbout_readLicense_notifications);
-      expect(privatePrivs).toEqual(sorted_read_readAbout_readLicense_notifications);
-
-      // Restore to public
-      await updateSpaceSettings(baseScenario.space.id, {
-        privacy: { mode: SpacePrivacyMode.Public },
-      });
+      await setPrivacy('PUBLIC');
     });
   });
 });

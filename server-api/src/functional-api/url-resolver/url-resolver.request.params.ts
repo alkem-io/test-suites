@@ -1,18 +1,7 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+import { TestUser, resolveUrl, type GraphqlActor } from '@alkemio/tests-lib';
 
-export const urlResolver = async (
-  url: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UrlResolver(
-      { url },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+/**
+ * Legacy `urlResolver(url)`. Phoenix: `resolve(url)` → `data.resolve` with `state` (OK / NOT_FOUND / FORBIDDEN),
+ * `node`, `space`, `ancestors` and `closestReadable`. A path (`/<l0>/challenges/<l1>`) or a full URL is accepted.
+ */
+export const urlResolver = (url: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => resolveUrl(url, userRole);

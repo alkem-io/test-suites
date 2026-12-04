@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+ 
 import { expect } from 'vitest';
 
 // Type augmentation for toContainObject is in src/types/vitest-extend.d.ts
