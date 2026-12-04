@@ -1,8 +1,9 @@
 name: Nightly Clean Up Environment and Trigger Tests
 # The test environment runs the Phoenix stack (alkem-io/phoenix, deployed from
-# dev-orchestration phoenix/overlays/test). The nightly moves it to the head of
-# phoenix develop, then runs the Phoenix test code, which
-# lives on this repo's `phoenix` branch until that branch is merged.
+# dev-orchestration phoenix/overlays/test). As the legacy nightly did, it
+# redeploys the stack (phoenix develop, client-web phoenix), resets every
+# database, then runs the Phoenix test code, which lives on this repo's
+# `phoenix` branch until that branch is merged.
 #
 # Surface which test code a run actually exercised.
 run-name: Nightly (tests @ ${{ inputs.test-ref || 'phoenix' }})
@@ -26,44 +27,17 @@ on:
         default: ""
 
 jobs:
-  # Phoenix on test: a manual run of the phoenix repository's "Build, Push &
-  # Deploy" for `test` moves core, file and collaboration to the head of develop.
-  # Test has no import (`import: never`): its database started empty and is
-  # kept between runs, so nothing is wiped here and the tests seed what they
-  # need. Manifests, routes, Kratos and PostgreSQL are not deployed here
-  # (dev-orchestration, phoenix/overlays/test).
-  deploy-phoenix:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      GH_TOKEN: ${{ secrets.PAT_GITHUB_WORKFLOWS }}
-      REPO: alkem-io/phoenix
-      WORKFLOW: build-push-deploy.yml
-    steps:
-      - name: Deploy phoenix develop to test
-        run: |
-          set -euo pipefail
-          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh workflow run "$WORKFLOW" --repo "$REPO" --ref develop -f environment=test -f import=never
-
-          run_id=""
-          for attempt in $(seq 1 24); do
-            sleep 5
-            run_id=$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch develop --event workflow_dispatch \
-              --limit 10 --json databaseId,createdAt \
-              --jq "[.[] | select(.createdAt >= \"$since\")] | sort_by(.createdAt) | .[0].databaseId // empty")
-            [ -n "$run_id" ] && break
-          done
-          [ -n "$run_id" ] || { echo "::error::the phoenix deployment run did not appear"; exit 1; }
-          echo "phoenix deployment: https://github.com/$REPO/actions/runs/$run_id"
-          gh run watch "$run_id" --repo "$REPO" --interval 30 --exit-status > /dev/null
+  # Phoenix and client-web on test move to the head of their branches (deploy-all-services.yml).
+  deploy-all-services:
+    uses: ./.github/workflows/deploy-all-services.yml
+    secrets: inherit
 
   # Take the shared test-cluster lock *after* our own deployment finishes, and
   # hold it across the tests, so a run that honors the lock cannot change the
-  # environment mid-run (test-suites#563). The phoenix deployment itself does
-  # not read the lock; its own concurrency group keeps deployments apart.
+  # environment mid-run (test-suites#563). The deployments themselves do not
+  # read the lock; their own concurrency groups keep them apart.
   acquire-lock:
-    needs: deploy-phoenix
+    needs: deploy-all-services
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -84,11 +58,17 @@ jobs:
           chmod +x .github/scripts/test-cluster-lock.sh
           .github/scripts/test-cluster-lock.sh acquire "nightly-${{ github.run_id }}"
 
-  run-e2e-tests:
+  # Every database dropped, recreated and migrated again: each nightly starts on an empty platform.
+  cleanup-db:
     needs: acquire-lock
+    uses: ./.github/workflows/cleanup-database.yml
+    secrets: inherit
+
+  run-e2e-tests:
+    needs: cleanup-db
     runs-on: arc-e2e-linux-x64
     permissions:
-      contents: read
+      contents: write
     steps:
       # test-ref is unreviewed code running on a self-hosted runner with
       # inherited secrets, so constrain it before checkout: branches and tags
@@ -120,6 +100,19 @@ jobs:
         with:
           ref: ${{ inputs.test-ref || 'phoenix' }}
 
+      - name: Checkout existing GitHub Pages content (gh-pages)
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: out
+          fetch-depth: 1
+
+      - name: Set run folder variables
+        run: |
+          echo "RUN_DATE=$(date +'%Y-%m-%d')" >> "$GITHUB_ENV"
+          echo "RUN_ID=${{ github.run_id }}" >> "$GITHUB_ENV"
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v7
@@ -143,34 +136,15 @@ jobs:
           echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > $HOME/.kube/config
           chmod 600 $HOME/.kube/config
 
-      # What runs against Phoenix today: the live contract of @alkemio/tests-lib.
-      # The server-api and client-web suites are still being ported to it, and
-      # the report on GitHub Pages returns with them.
-      #
       # The harness reaches Kratos admin, PostgreSQL and the mail catcher
       # directly, and only on loopback (lib/src/config/loopback-guard.ts), so
-      # each is port-forwarded for the whole run.
-      - name: Run the Phoenix tests-lib contract
-        env:
-          ALKEMIO_BASE_URL: ${{ vars.ALKEMIO_BASE_URL }}
-          KRATOS_ADMIN_URL: http://127.0.0.1:4434
-          MAIL_API_URL: http://127.0.0.1:8025
-          POSTGRES_HOST: 127.0.0.1
-          POSTGRES_PORT: "5432"
-          POSTGRES_DATABASE: alkemio
-          POSTGRES_USER: alkemio
-          # The POSTGRES_PASSWORD key of phoenix-secrets on the test cluster
-          # (dev-orchestration phoenix/base/bootstrap-secrets.sh generates it).
-          POSTGRES_PASSWORD: ${{ secrets.PHOENIX_POSTGRES_PASSWORD_TEST }}
-          AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
-          LOG_LEVEL: warn
+      # each is port-forwarded for the rest of the job. The forwards outlive
+      # this step; the runner kills them when the job ends.
+      - name: Port-forward Kratos admin, PostgreSQL and Swarmail
         run: |
           set -euo pipefail
-          pids=()
-          trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
           forward() { # <name> <namespace> <service> <local:remote>
-            kubectl port-forward -n "$2" "svc/$3" "$4" > "/tmp/$1-pf.log" 2>&1 &
-            pids+=($!)
+            nohup kubectl port-forward -n "$2" "svc/$3" "$4" > "/tmp/$1-pf.log" 2>&1 &
             for i in $(seq 1 20); do
               grep -q "Forwarding from" "/tmp/$1-pf.log" && return 0
               sleep 1
@@ -181,7 +155,60 @@ jobs:
           forward postgres default postgres 5432:5432
           forward swarmail default swarmail 8025:8025
 
-          pnpm --filter @alkemio/tests-lib run test:contract
+      - name: Set the Phoenix harness environment
+        run: |
+          {
+            echo "ALKEMIO_BASE_URL=${{ vars.ALKEMIO_BASE_URL }}"
+            echo "KRATOS_ADMIN_URL=http://127.0.0.1:4434"
+            echo "MAIL_API_URL=http://127.0.0.1:8025"
+            echo "POSTGRES_HOST=127.0.0.1"
+            echo "POSTGRES_PORT=5432"
+            echo "POSTGRES_DATABASE=alkemio"
+            echo "LOG_LEVEL=warn"
+          } >> "$GITHUB_ENV"
+
+      # The lib contract first: if it is red, the suites' failures say more
+      # about the harness than about Phoenix.
+      - name: Run the Phoenix tests-lib contract
+        env:
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
+        run: pnpm --filter @alkemio/tests-lib run test:contract
+
+      - name: Run server API nightly tests
+        id: server-api-tests
+        continue-on-error: true
+        env:
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
+        run: pnpm --filter @alkemio/test-suite-server-api run test:nightly
+
+      - name: Publish report to GitHub Pages
+        if: ${{ always() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
+        run: |
+          bash scripts/publish-report.sh \
+            "server-api" \
+            "Server API" \
+            "server-api/html-report" \
+            "${{ steps.server-api-tests.outcome }}"
+
+      - name: Fail job if server API tests failed
+        if: ${{ steps.server-api-tests.outcome == 'failure' }}
+        run: exit 1
+
+  deploy:
+    if: ${{ always() }}
+    needs: run-e2e-tests
+    uses: ./.github/workflows/deploy-github-pages.yml
+    with:
+      ref: gh-pages
+      path: gh-pages-root
 
   # Always release the lock after e2e — even on failure — so the next nightly or
   # deploy isn't blocked until the stale-TTL reclaim (60 min).
