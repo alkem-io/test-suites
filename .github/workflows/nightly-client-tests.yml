@@ -17,6 +17,15 @@ on:
         type: choice
         options: ['1', '2']
         default: '2'
+      test-ref:
+        description: >-
+          Branch or tag in this repo holding the TEST CODE. Dispatch from
+          develop and point test-ref at a feature branch: the workflow
+          definition stays develop's, which is what the arc-e2e-linux-x64
+          runner group's workflow allowlist matches on. Empty = the `phoenix`
+          branch, where the Phoenix test code lives until it is merged.
+        required: false
+        default: ''
 
 # The nightly is one configuration run in two lanes (see `Lane` in
 # client-web/config/playwright.shared.ts):
@@ -28,6 +37,10 @@ on:
 #             time, split over `parallel_shards` jobs that run at once.
 #
 # So the order is: serial, then every parallel job, then the report.
+#
+# The test environment runs the Phoenix stack (alkem-io/phoenix). The suites
+# reach Kratos admin, PostgreSQL and Swarmail directly, and only on loopback
+# (lib/src/config/loopback-guard.ts), so each test job port-forwards them.
 #
 # Each job writes a Playwright blob report and the report job merges them into
 # the one HTML report. The blobs travel as workflow artifacts. This repository
@@ -52,7 +65,25 @@ jobs:
     permissions:
       contents: read
     steps:
+      # test-ref is unreviewed code running on a self-hosted runner with
+      # inherited secrets: branches and tags in THIS repo only, never a
+      # pull-request ref or a bare SHA (either can reach a fork's code).
+      - name: Validate test-ref
+        if: inputs.test-ref != ''
+        env:
+          TEST_REF: ${{ inputs.test-ref }}
+        run: |
+          case "$TEST_REF" in
+            */pull/*|refs/pull/*)
+              echo "::error::test-ref must not be a pull-request ref"; exit 1 ;;
+          esac
+          git ls-remote --exit-code --heads --tags \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$TEST_REF" \
+            || { echo "::error::test-ref '$TEST_REF' is not a branch or tag in ${GITHUB_REPOSITORY}"; exit 1; }
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.test-ref || 'phoenix' }}
 
       - uses: pnpm/action-setup@v4
 
@@ -88,17 +119,45 @@ jobs:
             exit 1
           fi
 
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      # The forwards outlive this step; the runner kills them when the job ends.
+      - name: Port-forward Kratos admin, PostgreSQL and Swarmail
+        run: |
+          set -euo pipefail
+          forward() { # <name> <namespace> <service> <local:remote>
+            nohup kubectl port-forward -n "$2" "svc/$3" "$4" > "/tmp/$1-pf.log" 2>&1 &
+            for i in $(seq 1 20); do
+              grep -q "Forwarding from" "/tmp/$1-pf.log" && return 0
+              sleep 1
+            done
+            echo "$1 port-forward failed"; cat "/tmp/$1-pf.log"; exit 1
+          }
+          forward kratos-admin default kratos-admin 4434:80
+          forward postgres default postgres 5432:5432
+          forward swarmail default swarmail 8025:8025
+
       - name: Run Playwright tests (serial lane)
         id: tests
         continue-on-error: true
         env:
           ALKEMIO_BASE_URL: ${{ vars.ALKEMIO_BASE_URL }}
-          ALKEMIO_SERVER: ${{ vars.ALKEMIO_SERVER }}
-          ALKEMIO_SERVER_REST: ${{ vars.ALKEMIO_SERVER_REST }}
-          ALKEMIO_SERVER_URL: ${{ vars.ALKEMIO_SERVER_URL }}
-          ALKEMIO_SERVER_WS: ${{ vars.ALKEMIO_SERVER_WS }}
-          KRATOS_ENDPOINT: ${{ vars.KRATOS_ENDPOINT }}
-          MAIL_SLURPER_ENDPOINT: ${{ vars.MAIL_SLURPER_ENDPOINT }}
+          KRATOS_ADMIN_URL: http://127.0.0.1:4434
+          MAIL_API_URL: http://127.0.0.1:8025
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DATABASE: alkemio
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
           PW_LANE: serial
           PW_WORKERS: '1'
@@ -145,7 +204,25 @@ jobs:
       matrix:
         shard: ${{ fromJSON(inputs.parallel_shards == '2' && '[1, 2]' || '[1]') }}
     steps:
+      # test-ref is unreviewed code running on a self-hosted runner with
+      # inherited secrets: branches and tags in THIS repo only, never a
+      # pull-request ref or a bare SHA (either can reach a fork's code).
+      - name: Validate test-ref
+        if: inputs.test-ref != ''
+        env:
+          TEST_REF: ${{ inputs.test-ref }}
+        run: |
+          case "$TEST_REF" in
+            */pull/*|refs/pull/*)
+              echo "::error::test-ref must not be a pull-request ref"; exit 1 ;;
+          esac
+          git ls-remote --exit-code --heads --tags \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$TEST_REF" \
+            || { echo "::error::test-ref '$TEST_REF' is not a branch or tag in ${GITHUB_REPOSITORY}"; exit 1; }
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.test-ref || 'phoenix' }}
 
       - uses: pnpm/action-setup@v4
 
@@ -164,17 +241,45 @@ jobs:
           pdftotext -v 2>&1 | head -1
           pdffonts -v 2>&1 | head -1
 
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      # The forwards outlive this step; the runner kills them when the job ends.
+      - name: Port-forward Kratos admin, PostgreSQL and Swarmail
+        run: |
+          set -euo pipefail
+          forward() { # <name> <namespace> <service> <local:remote>
+            nohup kubectl port-forward -n "$2" "svc/$3" "$4" > "/tmp/$1-pf.log" 2>&1 &
+            for i in $(seq 1 20); do
+              grep -q "Forwarding from" "/tmp/$1-pf.log" && return 0
+              sleep 1
+            done
+            echo "$1 port-forward failed"; cat "/tmp/$1-pf.log"; exit 1
+          }
+          forward kratos-admin default kratos-admin 4434:80
+          forward postgres default postgres 5432:5432
+          forward swarmail default swarmail 8025:8025
+
       - name: Run Playwright tests (parallel lane, ${{ matrix.shard }} of ${{ inputs.parallel_shards }})
         id: tests
         continue-on-error: true
         env:
           ALKEMIO_BASE_URL: ${{ vars.ALKEMIO_BASE_URL }}
-          ALKEMIO_SERVER: ${{ vars.ALKEMIO_SERVER }}
-          ALKEMIO_SERVER_REST: ${{ vars.ALKEMIO_SERVER_REST }}
-          ALKEMIO_SERVER_URL: ${{ vars.ALKEMIO_SERVER_URL }}
-          ALKEMIO_SERVER_WS: ${{ vars.ALKEMIO_SERVER_WS }}
-          KRATOS_ENDPOINT: ${{ vars.KRATOS_ENDPOINT }}
-          MAIL_SLURPER_ENDPOINT: ${{ vars.MAIL_SLURPER_ENDPOINT }}
+          KRATOS_ADMIN_URL: http://127.0.0.1:4434
+          MAIL_API_URL: http://127.0.0.1:8025
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DATABASE: alkemio
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
           PW_LANE: parallel
           PW_WORKERS: ${{ inputs.parallel_workers }}
@@ -217,7 +322,25 @@ jobs:
     permissions:
       contents: write
     steps:
+      # test-ref is unreviewed code running on a self-hosted runner with
+      # inherited secrets: branches and tags in THIS repo only, never a
+      # pull-request ref or a bare SHA (either can reach a fork's code).
+      - name: Validate test-ref
+        if: inputs.test-ref != ''
+        env:
+          TEST_REF: ${{ inputs.test-ref }}
+        run: |
+          case "$TEST_REF" in
+            */pull/*|refs/pull/*)
+              echo "::error::test-ref must not be a pull-request ref"; exit 1 ;;
+          esac
+          git ls-remote --exit-code --heads --tags \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$TEST_REF" \
+            || { echo "::error::test-ref '$TEST_REF' is not a branch or tag in ${GITHUB_REPOSITORY}"; exit 1; }
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.test-ref || 'phoenix' }}
 
       # Pull the existing GitHub Pages site so we can append this run's report
       # and keep a full history (incremental runs) across deployments.
