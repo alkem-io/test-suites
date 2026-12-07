@@ -257,7 +257,7 @@ spaceAdminTest.describe('US2-AS1/AS2 — org admin A (default settings) is notif
       expect(resultText).toContain('Invitation sent');
 
       // AS1 — email.
-      const mail = await waitForMail({ to: adminA.email, subject: orgAS1.displayName, since }, DELIVERY_TIMEOUT_MS);
+      const mail = await waitForMail({ to: adminA.email, subject: invitationSubject(orgAS1), since }, DELIVERY_TIMEOUT_MS);
       const spaceName = baseScenario.space.about.profile.displayName;
       expect(mail.subject).toContain(spaceName);
       const body = mail.html ?? mail.text ?? '';
@@ -325,6 +325,15 @@ baseTest.skip(
   }
 );
 
+/**
+ * The start of the Space-invitation mail's subject ("Invitation for <organisation> to join <Space>"). The
+ * organisation's name alone also matches its other mails — "… accepted the invitation to associate with
+ * <organisation>" is delivered to its admins moments after the set-up and was once picked up here instead.
+ */
+function invitationSubject(organization: { displayName: string }): string {
+  return `Invitation for ${organization.displayName}`;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -340,7 +349,7 @@ spaceAdminTest.describe('US2-AS3 — org admin B (not an associate) is notified 
     // B holds Admin and nothing else on the organization at the moment of the invitation.
     expect(await readRolesOf(orgAS3.id, adminB.id, TestUser.GLOBAL_ADMIN)).toEqual([OrganizationRole.ADMIN]);
 
-    const mail = await waitForMail({ to: adminB.email, subject: orgAS3.displayName, since }, DELIVERY_TIMEOUT_MS);
+    const mail = await waitForMail({ to: adminB.email, subject: invitationSubject(orgAS3), since }, DELIVERY_TIMEOUT_MS);
     expect(mail.html ?? mail.text ?? '').toContain(`/organization/${orgAS3.nameID}/settings/invitations`);
 
     await expect
@@ -442,7 +451,7 @@ spaceAdminTest.describe('US2-AS7 — a plain associate receives nothing on any c
     // The organization's admin (its creator) IS mailed — so the invitation notification was dispatched — and the
     // associate is a Member of the Space, as an admin would have to be to get it; what the associate lacks is the
     // Admin role.
-    await waitForMail({ to: 'admin@alkem.io', subject: orgAS7.displayName, since }, DELIVERY_TIMEOUT_MS);
+    await waitForMail({ to: 'admin@alkem.io', subject: invitationSubject(orgAS7), since }, DELIVERY_TIMEOUT_MS);
     await expectNoMail({ to: plainAssociate.email, subject: orgAS7.displayName, since }, NEGATIVE_WINDOW_MS);
 
     const notifications = await getOrgInvitedNotifications(actorOf(plainAssociate));
