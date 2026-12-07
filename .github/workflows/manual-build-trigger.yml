@@ -2,7 +2,7 @@ name: Manual Clean Up Environment and Trigger Tests
 # On-demand run of the server-api nightly against the Phoenix stack on test, as
 # the legacy one did: the databases are reset (cleanup-database.yml), then the
 # tests run. Nothing is deployed; the nightly also moves test to the head.
-run-name: Manual e2e (tests @ ${{ inputs.test-ref || 'phoenix' }})
+run-name: Manual e2e (tests @ ${{ inputs.test-ref || github.ref_name }})
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ on:
           Dispatch from develop and point test-ref at a feature branch: the
           workflow definition stays develop's, which is what the
           arc-e2e-linux-x64 runner group's workflow allowlist matches on.
-          Empty = the `phoenix` branch.
+          Empty = the dispatched ref itself.
         required: false
         default: ""
 
@@ -69,10 +69,11 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}.git" "$TEST_REF" \
             || { echo "::error::test-ref '$TEST_REF' is not a branch or tag in ${GITHUB_REPOSITORY}"; exit 1; }
 
-      # The Phoenix test code lives on the `phoenix` branch until it is merged.
+      # The code under test — honors the test-ref dispatch input so a feature
+      # branch's tests can run under develop's reviewed workflow definition.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.test-ref || 'phoenix' }}
+          ref: ${{ inputs.test-ref || github.ref }}
 
       - uses: pnpm/action-setup@v4
 
@@ -129,6 +130,8 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run the Phoenix tests-lib contract
+        id: contract
+        continue-on-error: true
         env:
           POSTGRES_USER: alkemio
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
@@ -141,6 +144,10 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
         run: pnpm --filter @alkemio/test-suite-server-api run test:nightly
+
+      - name: Fail job if the contract failed
+        if: ${{ steps.contract.outcome == 'failure' }}
+        run: exit 1
 
   release-lock:
     needs: [acquire-lock, run-e2e-tests]

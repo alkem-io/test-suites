@@ -22,8 +22,8 @@ on:
           Branch or tag in this repo holding the TEST CODE. Dispatch from
           develop and point test-ref at a feature branch: the workflow
           definition stays develop's, which is what the arc-e2e-linux-x64
-          runner group's workflow allowlist matches on. Empty = the `phoenix`
-          branch, where the Phoenix test code lives until it is merged.
+          runner group's workflow allowlist matches on. Empty = the
+          dispatched ref itself.
         required: false
         default: ''
 
@@ -83,7 +83,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.test-ref || 'phoenix' }}
+          ref: ${{ inputs.test-ref || github.ref }}
 
       - uses: pnpm/action-setup@v4
 
@@ -222,7 +222,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.test-ref || 'phoenix' }}
+          ref: ${{ inputs.test-ref || github.ref }}
 
       - uses: pnpm/action-setup@v4
 
@@ -340,7 +340,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.test-ref || 'phoenix' }}
+          ref: ${{ inputs.test-ref || github.ref }}
 
       # Pull the existing GitHub Pages site so we can append this run's report
       # and keep a full history (incremental runs) across deployments.

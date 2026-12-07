@@ -11,7 +11,27 @@ name: Database cleanup
 
 on:
   workflow_call:
+    inputs:
+      start_services:
+        description: >-
+          Start core, file, collaboration and Kratos again on the images they
+          have. false leaves them stopped for a deployment that follows: Core
+          refuses a database another schema version initialized, so the new
+          images must be the first to start on the empty one.
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
+    inputs:
+      start_services:
+        description: >-
+          Start core, file, collaboration and Kratos again on the images they
+          have. false leaves them stopped for a deployment that follows: Core
+          refuses a database another schema version initialized, so the new
+          images must be the first to start on the empty one.
+        required: false
+        type: boolean
+        default: true
 
 jobs:
   cleanup-db:
@@ -34,10 +54,6 @@ jobs:
       - name: Scale down services that hold database connections
         run: |
           set -euo pipefail
-          for d in core file collaboration hydra kratos; do
-            kubectl get deployment "$d" -o jsonpath='{.spec.replicas}' > "/tmp/replicas-$d"
-            echo "$d: $(cat /tmp/replicas-$d) replicas"
-          done
           kubectl scale deployment core file collaboration hydra kratos --replicas=0
           kubectl wait --for=delete pod -l 'app in (core, file, collaboration, hydra)' --timeout=180s || true
           kubectl wait --for=delete pod -l app.kubernetes.io/instance=kratos,app.kubernetes.io/name=kratos --timeout=180s || true
@@ -77,6 +93,7 @@ jobs:
                 containers:
                   - name: migrate
                     image: $image
+                    command: [kratos]
                     args: [migrate, sql, -e, --yes]
                     env:
                       - name: DSN
@@ -90,16 +107,21 @@ jobs:
           wait -n
           kubectl logs "job/$job" --tail=5
 
-      # Hydra and Core migrate in their init containers; Core then seeds the platform.
-      - name: Scale the services back up
+      # No deployment touches Hydra, so it always comes back here; it migrates in its init container.
+      - name: Start Hydra
         if: ${{ always() }}
         run: |
           set -euo pipefail
-          for d in hydra kratos core file collaboration; do
-            replicas=$(cat "/tmp/replicas-$d" 2>/dev/null || echo 1)
-            [ "$replicas" -gt 0 ] || replicas=1
-            kubectl scale deployment "$d" --replicas="$replicas"
-          done
-          for d in hydra kratos core file collaboration; do
-            kubectl rollout status "deployment/$d" --timeout=10m
-          done
+          kubectl scale deployment hydra --replicas=1
+          kubectl rollout status deployment/hydra --timeout=10m
+
+      # Kratos first: its init containers install the capture Core requires. A failed cleanup starts them too, so
+      # that test is not left down.
+      - name: Start the services
+        if: ${{ always() && (inputs.start_services || failure() || cancelled()) }}
+        run: |
+          set -euo pipefail
+          kubectl scale deployment kratos --replicas=1
+          kubectl rollout status deployment/kratos --timeout=10m
+          kubectl scale deployment core file collaboration --replicas=1
+          for d in core file collaboration; do kubectl rollout status "deployment/$d" --timeout=10m; done

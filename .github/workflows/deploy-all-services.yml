@@ -4,11 +4,17 @@ name: Deploy All Services to Test Environment
 #
 #   phoenix     "Build, Push & Deploy" with environment=test and import=never: core, file and collaboration.
 #               import=never is load-bearing: any other value can replace test's databases with legacy data.
-#   client-web  "Build & Deploy to Test on Hetzner", run on the `phoenix` branch: the branch's version only moves
-#               alkemio-web-deployment. Never run it on develop: that version applies the legacy manifests.
+#   client-web  "Build & Deploy to Test on Hetzner": moves alkemio-web-deployment.
+#   documentation  "Build & Deploy to Test on Hetzner" on develop: the documentation site, which stays on test.
+#
+# The other legacy services (server, notifications, matrix-adapter, oidc-service, file-service,
+# authorization-evaluation-service, virtual-contributor-engine-libra-flow, kratos-webhooks, wopi-service,
+# collaboration-service) are no longer on test: Phoenix replaced them, and their test deployment workflows are
+# disabled (dev-orchestration phoenix/README.md, "Taking the host over").
 #
 # Manifests, routes, Kratos, Hydra and PostgreSQL are not deployed here (dev-orchestration, phoenix/overlays/test).
-# Needs PAT_GITHUB_WORKFLOWS with Actions read/write and Contents read on alkem-io/phoenix and alkem-io/client-web.
+# Needs PAT_GITHUB_WORKFLOWS with Actions read/write and Contents read on alkem-io/phoenix, alkem-io/client-web
+# and alkem-io/documentation.
 
 on:
   workflow_call:
@@ -19,10 +25,15 @@ on:
         type: string
         default: develop
       client_web_branch:
-        description: Branch of alkem-io/client-web to deploy (its deployment workflow must be the Phoenix one)
+        description: Branch of alkem-io/client-web to deploy
         required: false
         type: string
-        default: phoenix
+        default: develop
+      documentations_branch:
+        description: Branch of alkem-io/documentation to deploy
+        required: false
+        type: string
+        default: develop
   workflow_dispatch:
     inputs:
       phoenix_branch:
@@ -31,10 +42,15 @@ on:
         type: string
         default: develop
       client_web_branch:
-        description: Branch of alkem-io/client-web to deploy (its deployment workflow must be the Phoenix one)
+        description: Branch of alkem-io/client-web to deploy
         required: false
         type: string
-        default: phoenix
+        default: develop
+      documentations_branch:
+        description: Branch of alkem-io/documentation to deploy
+        required: false
+        type: string
+        default: develop
 
 jobs:
   deploy:
@@ -47,15 +63,21 @@ jobs:
         include:
           - repo: phoenix
             workflow: build-push-deploy.yml
+            branch: ${{ inputs.phoenix_branch || 'develop' }}
             args: -f environment=test -f import=never
           - repo: client-web
             workflow: build-deploy-k8s-test-hetzner.yml
+            branch: ${{ inputs.client_web_branch || 'develop' }}
+            args: ""
+          - repo: documentation
+            workflow: build-deploy-k8s-test-hetzner.yml
+            branch: ${{ inputs.documentations_branch || 'develop' }}
             args: ""
     env:
       GH_TOKEN: ${{ secrets.PAT_GITHUB_WORKFLOWS }}
       REPO: alkem-io/${{ matrix.repo }}
       WORKFLOW: ${{ matrix.workflow }}
-      BRANCH: ${{ matrix.repo == 'phoenix' && (inputs.phoenix_branch || 'develop') || (inputs.client_web_branch || 'phoenix') }}
+      BRANCH: ${{ matrix.branch }}
       ARGS: ${{ matrix.args }}
     steps:
       - name: Deploy ${{ matrix.repo }} to test

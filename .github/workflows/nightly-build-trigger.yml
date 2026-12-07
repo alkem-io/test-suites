@@ -1,12 +1,10 @@
 name: Nightly Clean Up Environment and Trigger Tests
-# The test environment runs the Phoenix stack (alkem-io/phoenix, deployed from
-# dev-orchestration phoenix/overlays/test). As the legacy nightly did, it
-# redeploys the stack (phoenix develop, client-web phoenix), resets every
-# database, then runs the Phoenix test code, which lives on this repo's
-# `phoenix` branch until that branch is merged.
+# The test environment runs the Phoenix stack (dev-orchestration
+# phoenix/overlays/test). The nightly resets its databases, deploys every
+# service from develop, then runs the server-api suite.
 #
 # Surface which test code a run actually exercised.
-run-name: Nightly (tests @ ${{ inputs.test-ref || 'phoenix' }})
+run-name: Nightly (tests @ ${{ inputs.test-ref || github.ref_name }})
 
 on:
   schedule:
@@ -22,22 +20,15 @@ on:
           branch: the workflow definition — secret exposure, lock handling,
           runner-group routing — stays develop's, which is what the
           arc-e2e-linux-x64 runner group's workflow allowlist matches on.
-          Empty = the `phoenix` branch.
+          Empty = the dispatched ref itself.
         required: false
         default: ""
 
 jobs:
-  # Phoenix and client-web on test move to the head of their branches (deploy-all-services.yml).
-  deploy-all-services:
-    uses: ./.github/workflows/deploy-all-services.yml
-    secrets: inherit
-
-  # Take the shared test-cluster lock *after* our own deployment finishes, and
-  # hold it across the tests, so a run that honors the lock cannot change the
-  # environment mid-run (test-suites#563). The deployments themselves do not
-  # read the lock; their own concurrency groups keep them apart.
+  # Held from the database reset to the end of the tests, so a run that honors
+  # the lock cannot change the environment mid-run (test-suites#563). The
+  # deployments below do not read the lock, so they cannot deadlock on it.
   acquire-lock:
-    needs: deploy-all-services
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -58,14 +49,51 @@ jobs:
           chmod +x .github/scripts/test-cluster-lock.sh
           .github/scripts/test-cluster-lock.sh acquire "nightly-${{ github.run_id }}"
 
-  # Every database dropped, recreated and migrated again: each nightly starts on an empty platform.
+  # Every database dropped and recreated: each nightly starts on an empty
+  # platform. Before the deployment, not after it: Core refuses to start on a
+  # database another schema version initialized, so deploying first would fail
+  # whenever phoenix changed its schema. The services stay stopped; the
+  # deployment starts them on the new images.
   cleanup-db:
     needs: acquire-lock
     uses: ./.github/workflows/cleanup-database.yml
+    with:
+      start_services: false
     secrets: inherit
 
-  run-e2e-tests:
+  # phoenix, client-web and documentation move to the head of develop.
+  deploy-all-services:
     needs: cleanup-db
+    uses: ./.github/workflows/deploy-all-services.yml
+    secrets: inherit
+
+  # A failed deployment can leave the services stopped: start them on the
+  # images they have, so test is not down until the next run.
+  start-services:
+    needs: [cleanup-db, deploy-all-services]
+    if: always() && needs.cleanup-db.result == 'success' && needs.deploy-all-services.result != 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Start the services
+        run: |
+          set -euo pipefail
+          kubectl -n default scale deployment kratos --replicas=1
+          kubectl -n default rollout status deployment/kratos --timeout=10m
+          kubectl -n default scale deployment core file collaboration --replicas=1
+
+  run-e2e-tests:
+    needs: deploy-all-services
     runs-on: arc-e2e-linux-x64
     permissions:
       contents: write
@@ -94,11 +122,10 @@ jobs:
       # them) can run under develop's reviewed workflow definition. The lock
       # jobs deliberately do NOT honor test-ref: test-cluster-lock.sh always
       # comes from the dispatched (trusted) ref. `inputs` is empty on schedule
-      # events, so nightlies run the `phoenix` branch: the Phoenix test code is
-      # not on develop yet.
+      # events, so nightlies always run the default branch.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.test-ref || 'phoenix' }}
+          ref: ${{ inputs.test-ref || github.ref }}
 
       - name: Checkout existing GitHub Pages content (gh-pages)
         continue-on-error: true
@@ -167,9 +194,11 @@ jobs:
             echo "LOG_LEVEL=warn"
           } >> "$GITHUB_ENV"
 
-      # The lib contract first: if it is red, the suites' failures say more
-      # about the harness than about Phoenix.
+      # A red contract fails the job at the end, but never hides the suite's
+      # own results.
       - name: Run the Phoenix tests-lib contract
+        id: contract
+        continue-on-error: true
         env:
           POSTGRES_USER: alkemio
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
@@ -198,8 +227,8 @@ jobs:
             "server-api/html-report" \
             "${{ steps.server-api-tests.outcome }}"
 
-      - name: Fail job if server API tests failed
-        if: ${{ steps.server-api-tests.outcome == 'failure' }}
+      - name: Fail job if the contract or the server API tests failed
+        if: ${{ steps.contract.outcome == 'failure' || steps.server-api-tests.outcome == 'failure' }}
         run: exit 1
 
   deploy:
@@ -213,7 +242,7 @@ jobs:
   # Always release the lock after e2e — even on failure — so the next nightly or
   # deploy isn't blocked until the stale-TTL reclaim (60 min).
   release-lock:
-    needs: [acquire-lock, run-e2e-tests]
+    needs: [acquire-lock, start-services, run-e2e-tests]
     if: always() && needs.acquire-lock.result == 'success'
     runs-on: ubuntu-latest
     steps:
