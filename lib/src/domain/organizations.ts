@@ -3,10 +3,11 @@ import type { GraphqlActor } from '../client/actor';
 import type { Blueprint } from './blueprint';
 
 /**
- * Organizations and agents (virtual contributors): creation and the organization face.
+ * Organizations: creation and the organization face; actor deletion (`parkActor`); innovation packs; a user's profile.
+ * (Virtual contributors are in ./crud.ts.)
  *
- * Phoenix creates both from a blueprint (phoenix internal/adapter/graphql/schema/creations.graphql;
- * the organization shape of phoenix/cmd/core/actor_organization_http_test.go, which client-web sends from
+ * Phoenix creates an organization from a blueprint (phoenix internal/adapter/graphql/schema/creations.graphql; the
+ * shape of phoenix/cmd/core/actor_organization_http_test.go, which client-web sends from
  * CreateOrganization.v2.graphql). The operations are plain documents, not generated ones, so this file needs no
  * `pnpm codegen` run.
  */
@@ -162,42 +163,6 @@ export const leaveRole = (resource: string, role: string, actor: GraphqlActor, s
     actor,
   );
 
-export type AgentInit = { displayName: string; tagline?: string; description?: string };
-
-export const agentBlueprint = (init: AgentInit, type = 'virtual_contributor'): Blueprint => ({
-  v: 1,
-  root: 'agent',
-  nodes: [
-    {
-      key: 'agent',
-      parent: null,
-      type,
-      attributes: [],
-      profile: {
-        display_name: init.displayName,
-        ...(init.tagline !== undefined ? { tagline: init.tagline } : {}),
-        ...(init.description !== undefined ? { description: init.description } : {}),
-      },
-      data: {},
-    },
-  ],
-});
-
-const CREATE_AGENT = `mutation CreateAgent($account: UUID!, $blueprint: JSON!, $handle: String) {
-  createAgent(account: $account, blueprint: $blueprint, handle: $handle) {
-    node { id ... on Agent { handle url about { displayName } } }
-    omissions { path code }
-  }
-}`;
-
-/** Creates an agent (a virtual contributor) on `account` from a blueprint. */
-export const createAgent = (account: string, blueprint: Blueprint, actor: GraphqlActor, handle?: string) =>
-  execute<CreateActorData<'createAgent'>, { account: string; blueprint: Blueprint; handle?: string }>(
-    CREATE_AGENT,
-    { account, blueprint, handle },
-    actor,
-  );
-
 export const ParkMode = { SCRUB: 'SCRUB', KEPT: 'KEPT' } as const;
 export type ParkMode = (typeof ParkMode)[keyof typeof ParkMode];
 
@@ -213,3 +178,67 @@ const PARK_ACTOR = `mutation ParkActor($id: UUID!, $mode: ParkMode!) {
  */
 export const parkActor = (id: string, actor: GraphqlActor, mode: ParkMode = ParkMode.SCRUB) =>
   execute<{ parkActor: { id: string; mode: ParkMode } }, { id: string; mode: ParkMode }>(PARK_ACTOR, { id, mode }, actor);
+
+const CREATE_CATALOGUE = `mutation CreateCatalogue($input: CreateCatalogueInput!) {
+  createCatalogue(input: $input) { id ... on InnovationPack { url about { displayName } } }
+}`;
+
+/**
+ * Creates an innovation pack (template pack) on `account` (phoenix catalogue_writes.graphql `createCatalogue`,
+ * type INNOVATION_PACK; blueprint shape of phoenix/cmd/core/catalogue_write_http_test.go).
+ */
+export const createInnovationPack = (account: string, displayName: string, actor: GraphqlActor) =>
+  execute<
+    { createCatalogue: { id: string; url?: string | null; about?: { displayName: string } | null } },
+    { input: { account: string; type: 'INNOVATION_PACK'; blueprint: Blueprint } }
+  >(
+    CREATE_CATALOGUE,
+    {
+      input: {
+        account,
+        type: 'INNOVATION_PACK',
+        blueprint: {
+          v: 1,
+          root: 'catalogue',
+          nodes: [{ key: 'catalogue', type: 'innovation_pack', profile: { display_name: displayName } }],
+        },
+      },
+    },
+    actor,
+  );
+
+export type UserProfileRead = {
+  node: {
+    id: string;
+    handle?: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email?: string | null;
+    skills?: string[];
+    keywords?: string[];
+    about?: {
+      displayName: string;
+      tagline: string | null;
+      description: string | null;
+      location: { city?: string; country?: string } | null;
+    } | null;
+  } | null;
+};
+
+const USER_PROFILE = `query UserProfile($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on User {
+      handle firstName lastName email skills keywords
+      about { displayName tagline description location }
+    }
+  }
+}`;
+
+/**
+ * A user's profile as `actor` reads it: names, About (bio, location) and the skills / keywords labels. Selects no
+ * `can` flag: `readActor` (domain/actors.ts) asks for `can { read update delete invite }`, which Phoenix answers
+ * UNAVAILABLE for a user node.
+ */
+export const readUserProfile = (id: string, actor: GraphqlActor): Promise<GraphqlResult<UserProfileRead>> =>
+  execute<UserProfileRead, { id: string }>(USER_PROFILE, { id }, actor);

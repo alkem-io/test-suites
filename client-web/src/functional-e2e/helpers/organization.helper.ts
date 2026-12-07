@@ -1,6 +1,10 @@
 import {
+  assignPlan,
+  HARNESS_ACCOUNT_PLAN,
   invite,
+  PlanScope,
   readMembers,
+  readPlans,
   readRequests,
   RequestEvent,
   respondToRequest,
@@ -99,3 +103,20 @@ export const readOrganizationRequests = async (organizationId: string, actor: Gr
   must(await readRequests({ resource: organizationId }, actor), `requests(${organizationId})`).requests.edges.map(
     e => e.node
   );
+
+/**
+ * Gives an account (a new organization's, a throwaway user's) room to host Spaces, packs and virtual contributors:
+ * the harness account plan the global set-up seeds, assigned through the API as the platform admin (license
+ * manager). A new organization's account has no Space entitlement of its own ("Hosted Spaces 0/0"), so creating a
+ * Space on it, or transferring one to it, is refused with ENTITLEMENT until it has a plan.
+ */
+export const grantHarnessPlanTo = async (accountId: string): Promise<void> => {
+  const plan = must(await readPlans(TestUser.GLOBAL_ADMIN, PlanScope.Account), 'read account plans').plans.find(
+    candidate => candidate.name === HARNESS_ACCOUNT_PLAN
+  );
+  if (!plan) throw new Error(`grantHarnessPlanTo: no ${HARNESS_ACCOUNT_PLAN} plan on this stack`);
+  must(
+    await assignPlan({ plan: plan.id, target: accountId }, TestUser.GLOBAL_ADMIN),
+    `assign the harness plan to ${accountId}`
+  );
+};
