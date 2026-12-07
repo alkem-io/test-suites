@@ -8,29 +8,39 @@
 // @forge-acceptance
 //
 // Ported to Phoenix. Phoenix has one membership-request model for a Space and an
-// organization (`invite` with emails → `resendInvitation` → `respondToRequest`),
-// so the Space half of the story runs; the organization half cannot:
+// organization (`invite` with emails → `resendInvitation` → `respondToRequest`).
+// Re-checked on the local stack, 2026-12-07 (Phoenix 78226a9, client 60a2f211f):
+// organizations can be created now, so the organization half was revisited.
 //
-// PHOENIX GAP: organizations cannot be created (the scenario's `organization` is
-// an empty placeholder), so AS1 and the organization half of AS5 are skipped.
-// PHOENIX GAP: there is no user deletion, so AS6 (the original inviter deleted)
-// is skipped.
+// PHOENIX DEFECT (DEFECT-1): AS1 and the organization rows of AS3 are driven
+// through the organization's Associates pending table, and every organization
+// page shows the error page — they stay skipped.
+// PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email at
+// all (neither on creation nor on resend), so every "one more email" claim is
+// made on a Space email invitation, where the same request model does mail.
 //
-// The Space walks: AS2 (one resend from the Space community pending table, UI),
-// AS3 on the Space row (the recipient's resend interval and its independence per
-// address, API — the readable "already resent" toast is a CLIENT GAP, below), AS4
-// (a consumed invitation cannot be resent: the address registers, which converts
-// the invitation) and AS5's Space half (a plain member and a non-member are refused).
+// The walks that run: AS2 (one resend from the Space community pending table,
+// UI), AS3 on the Space row (the recipient's resend interval and its
+// independence per address, API — the readable "already resent" toast is a
+// CLIENT GAP, below), AS4 (a consumed invitation cannot be resent: the address
+// registers, which converts the invitation), AS5 (a plain associate and a
+// registered non-admin are refused on the organization, a plain member and a
+// non-member on the Space) and AS6 (the inviter's account is deleted — Phoenix
+// `parkActor` — and another admin resends).
 //
 // Serial: one scenario, one Swarmail inbox per run-unique address.
 
 import { expect, test as baseTest, type Page } from '@playwright/test';
-import { PhoenixErrorCode, registerTestUser, SpaceRole, TestUser } from '@alkemio/tests-lib';
+import { addToSpaceByInvitation, PhoenixErrorCode, registerTestUser, SpaceRole, TestUser } from '@alkemio/tests-lib';
+import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { must, userStillPresent } from '../helpers/lib-actor.helper';
+import { addOrganizationAssociate, createTestOrganization, type TestOrganization } from '../helpers/organization.helper';
 import {
   adminToken,
   baseUrl,
   createEmailInvitation,
+  decodeMailBody,
   errorCodeOf,
   escapeRegExp,
   lookupRequest,
@@ -56,8 +66,14 @@ let spaceId: string;
 const spaceEmail = address('space');
 const spaceEmail2 = address('space2');
 const consumedEmail = address('consumed');
+const orgEmail2 = address('org2');
 let spaceInvitationId = '';
 let spaceInvitation2Id = '';
+
+// AS5's organization half: an organization, one of its plain associates and an open email invitation on it.
+let organization: TestOrganization;
+let plainAssociateEmail = '';
+let orgInvitation2Id = '';
 
 /** The fields of the request a resend must leave untouched. */
 const requestShape = async (id: string) => {
@@ -90,6 +106,14 @@ baseTest.beforeAll(async () => {
   spaceInvitation2Id = await createEmailInvitation(spaceId, spaceEmail2, globalAdminToken, { message });
   // Let the creation mails land so every later count is a true delta.
   await Promise.all([settledMailsTo(spaceEmail, 1), settledMailsTo(spaceEmail2, 1)]);
+
+  // AS5's organization half. The platform admin persona creates the organization (and is its admin); the plain
+  // associate is a throwaway user.
+  organization = await createTestOrganization({ displayName: `EmailResend ${runSuffix}` });
+  const plainAssociate = await registerTestUser({ name: { first: `Us081cPlain${runSuffix}`, last: 'E2E' } });
+  plainAssociateEmail = plainAssociate.email;
+  await addOrganizationAssociate(organization.id, { id: plainAssociate.id, actor: { session: plainAssociate.session } });
+  orgInvitation2Id = await createEmailInvitation(organization.id, orgEmail2, globalAdminToken, { message });
 });
 
 baseTest.afterAll(async () => {
@@ -104,7 +128,18 @@ const resendButton = (page: Page, email: string) =>
 // ─── US3-AS1 + US3-AS3 — the organization table ───────────────────────────
 
 baseTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associates pending table', () => {
-  baseTest.skip(true, 'PHOENIX GAP: organizations cannot be created (scenario organization is an empty placeholder)');
+  // PHOENIX DEFECT (DEFECT-1): the pending table is on /organization/<nameID>/settings/community, and every
+  // organization page shows the error page "Oops! Looks like something went wrong: unavailable" — the client's
+  // NativeOrganizationProfile query selects `can { … invite … }` and Phoenix answers the node UNAVAILABLE (walked
+  // as an organization admin, 2026-12-07). Behind it two more things stand in the way of these walks: the
+  // invitation offers "Associate + Admin" (DEFECT-2: NOT_ALLOWED), and an organization email invitation sends no
+  // email, on creation or on resend (DEFECT-11), so "exactly one more email" cannot hold. Through the API the
+  // organization resend itself answers: the first `resendInvitation` succeeds, a second one inside the interval
+  // is refused INVITATION_RESEND_TOO_SOON (probed 2026-12-07).
+  baseTest.skip(
+    true,
+    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+  );
   baseTest(
     'US3-AS1: one click sends exactly one more email naming the resending admin and leaves the row unchanged',
     async () => {}
@@ -159,14 +194,28 @@ baseTest.describe('US3-AS3 (Space row) — a second resend inside the interval i
     expect(await settledMailsTo(spaceEmail2, otherBefore + 1)).toHaveLength(otherBefore + 1);
   });
 
-  // CLIENT GAP: the pending table maps a throttled resend to "Already resent recently — try again in a few
-  // minutes" only for extensions.code ROLESET_INVITATION_RESEND_THROTTLED
-  // (client-web domain/access/ApplicationsAndInvitations/resendPlatformInvitationFeedback.ts); Phoenix answers
-  // INVITATION_RESEND_TOO_SOON (phoenix internal/app/membership_invite.go ErrResendTooSoon), so the UI shows the
-  // generic resend error instead. The refusal itself is asserted above.
-  baseTest.skip(
+  // CLIENT GAP: the pending table maps a refused resend to "Already resent recently — try again in a few minutes"
+  // only for extensions.code ROLESET_INVITATION_RESEND_THROTTLED (client-web domain/access/
+  // ApplicationsAndInvitations/resendPlatformInvitationFeedback.ts); Phoenix answers INVITATION_RESEND_TOO_SOON
+  // (phoenix internal/app/membership_invite.go ErrResendTooSoon), which the client treats as any other failure.
+  // Run with the skip lifted (2026-12-07): the second click's ResendMembershipInvitation is answered
+  // INVITATION_RESEND_TOO_SOON and the toast reads "An error occurred with code INVITATION_RESEND_TOO_SOON
+  // invitation resend too soon — Contact Support" instead of the readable message, so the walk stops at that
+  // text. The refusal itself and "sends nothing" are asserted above.
+  spaceAdminTest.skip(
     'a second click on the same row shows the readable "Already resent recently" message (CLIENT GAP: throttle code mismatch)',
-    async () => {}
+    async ({ page }) => {
+      spaceAdminTest.setTimeout(150_000);
+      const mailsBefore = (await mailsTo(spaceEmail)).length;
+
+      await page.goto(`${baseUrl}/${scenario.space.nameId}/settings/community`);
+      await expect(pendingRow(page, spaceEmail)).toBeVisible({ timeout: 25_000 });
+      await resendButton(page, spaceEmail).click();
+      await expect(page.getByText('Already resent recently — try again in a few minutes')).toBeVisible({
+        timeout: 15_000,
+      });
+      expect(await settledMailsTo(spaceEmail, mailsBefore)).toHaveLength(mailsBefore);
+    }
   );
 });
 
@@ -177,8 +226,11 @@ baseTest.describe('US3-AS4 — a consumed invitation cannot be resent', () => {
     'once the address has registered, resending its id is refused with a typed error (not the throttle) and sends nothing',
     async () => {
       baseTest.setTimeout(180_000);
-      // Ported onto a Space email invitation (the organization one is a PHOENIX GAP); the rule is the same request
-      // model's (`pendingEmailInvitation` in phoenix internal/app/membership_resend.go).
+      // Ported onto a Space email invitation: the rule is the same request model's (`pendingEmailInvitation` in
+      // phoenix internal/app/membership_resend.go), and on an organization "sends nothing" would prove nothing —
+      // an organization email invitation mails nobody in the first place (DEFECT-11). The organization refusal
+      // itself reads the same: resending a consumed organization email invitation answered VALIDATION (probed
+      // 2026-12-07).
       const id = await createEmailInvitation(spaceId, consumedEmail, globalAdminToken);
       await settledMailsTo(consumedEmail, 1);
       await registerTestUser({ email: consumedEmail, name: { first: `Consumed${runSuffix}`, last: 'E2E' } });
@@ -200,8 +252,20 @@ baseTest.describe('US3-AS5 — only someone who may invite may resend', () => {
   baseTest(
     'a plain associate and a registered non-admin are refused on the organization, a plain member on the Space; nothing is sent',
     async () => {
-      // PHOENIX GAP: the organization half (a plain associate, a registered non-admin on an organization) needs an
-      // organization; only the Space half runs, with a registered non-member added as a second refused caller.
+      baseTest.setTimeout(120_000);
+      // The organization: a plain associate (reads the organization, may not manage its invitations) and a
+      // registered user with no role on it. Phoenix refuses the associate outright; a caller who may not even see
+      // the request reads it as missing.
+      const orgBefore = (await mailsTo(orgEmail2)).length;
+      for (const email of [plainAssociateEmail, TestUserManager.users.qaUser.email]) {
+        const res = await resendEmailInvitationRaw(orgInvitation2Id, email);
+        expect(res.errors.length, email).toBeGreaterThan(0);
+        expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.NOT_FOUND], `${email}: ${res.raw}`).toContain(
+          errorCodeOf(res)
+        );
+      }
+
+      // The Space: a plain member, and a registered non-member as a second refused caller.
       const spaceBefore = (await mailsTo(spaceEmail2)).length;
       for (const persona of [TestUserManager.users.spaceMember, TestUserManager.users.nonSpaceMember]) {
         const res = await resendEmailInvitationRaw(spaceInvitation2Id, persona.email);
@@ -212,14 +276,68 @@ baseTest.describe('US3-AS5 — only someone who may invite may resend', () => {
         );
       }
       expect(await settledMailsTo(spaceEmail2, spaceBefore)).toHaveLength(spaceBefore);
+      // On the organization this count cannot move today whoever resends (DEFECT-11: an organization email
+      // invitation sends no email), so it is the Space count above that proves "nothing is sent".
+      expect(await settledMailsTo(orgEmail2, orgBefore)).toHaveLength(orgBefore);
     }
   );
 });
 
 baseTest.describe('US3-AS6 — the original inviter was deleted', () => {
-  baseTest.skip(true, 'PHOENIX GAP: no user deletion (and the walk is organization-bound)');
   baseTest(
     'another admin can still resend: the email goes out naming the resending admin and the recorded inviter is unchanged',
-    async () => {}
+    async () => {
+      baseTest.setTimeout(240_000);
+      // Ported onto a Space email invitation, like AS4: the legacy walk used an organization invitation offering
+      // Admin, which Phoenix can neither create (DEFECT-2) nor mail (DEFECT-11); the rule under test — a resend
+      // survives the inviter's deletion and does not rewrite the inviter — is the shared request model's.
+      // Deletion is Phoenix's `parkActor` (SCRUB), as the platform admin.
+      const goneAdmin = await registerTestUser({ name: { first: `GoneAdmin${runSuffix}`, last: 'E2E' } });
+      await addToSpaceByInvitation(
+        spaceId,
+        { id: goneAdmin.id, actor: { session: goneAdmin.session } },
+        [SpaceRole.MEMBER, SpaceRole.ADMIN],
+        TestUser.GLOBAL_ADMIN
+      );
+      const resender = TestUserManager.users.spaceAdmin;
+      const profileLink = (handle: string | null | undefined) => `/user/${handle}"`;
+      expect(goneAdmin.handle).toBeTruthy();
+      expect(resender.handle).toBeTruthy();
+
+      const inviteeEmail = address('orphan');
+      const id = await createEmailInvitation(spaceId, inviteeEmail, goneAdmin.email, {
+        roles: [SpaceRole.MEMBER],
+        message: `US3 orphan ${runSuffix}`,
+      });
+      const original = await settledMailsTo(inviteeEmail, 1);
+      expect(original).toHaveLength(1);
+      // The original mail names the inviter (a link to their profile).
+      expect(decodeMailBody(original[0].body)).toContain(profileLink(goneAdmin.handle));
+      const before = await requestShape(id);
+      expect(before?.createdBy).toEqual(goneAdmin.id);
+
+      // The inviter's account goes away; the invitation addressed to someone else stays.
+      expect(must(await parkActor(goneAdmin.id, TestUser.GLOBAL_ADMIN), 'parkActor').parkActor.mode).toEqual('SCRUB');
+      expect(await userStillPresent(goneAdmin.id)).toBe(false);
+      expect((await requestShape(id))?.state).toEqual('INVITED');
+
+      const mailsBefore = (await mailsTo(inviteeEmail)).length;
+      const res = await resendEmailInvitationRaw(id, resender.email);
+      expect(res.errors, res.raw).toEqual([]);
+
+      const mails = await settledMailsTo(inviteeEmail, mailsBefore + 1);
+      expect(mails).toHaveLength(mailsBefore + 1);
+      // The original mail names the deleted inviter's account, the resent one names the resending admin.
+      const bodies = mails.map(m => decodeMailBody(m.body));
+      expect(bodies.filter(b => b.includes(profileLink(resender.handle)))).toHaveLength(1);
+      expect(bodies.filter(b => b.includes(profileLink(goneAdmin.handle)))).toHaveLength(1);
+
+      // The row is exactly what it was. The recorded inviter is a reference to an account that no longer resolves
+      // through the API (`createdBy` reads null once the user is parked); a resend that rewrote it to the resender
+      // would resolve to that admin, so "not the resender" is what can be read.
+      const after = await requestShape(id);
+      expect({ ...after, createdBy: undefined }).toEqual({ ...before, createdBy: undefined });
+      expect(after?.createdBy).not.toEqual(resender.id);
+    }
   );
 });

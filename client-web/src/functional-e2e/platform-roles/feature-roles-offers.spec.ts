@@ -66,6 +66,8 @@ asVcCampaign.beforeEach(rolesAreSeeded);
 // CLOSED while the TEMP code is still on develop, so nothing open tracks the
 // restore: the tripwire below goes red when the gate is lifted. Then un-skip
 // this test and delete the tripwire.
+// Confirmed still true 2026-12-07 (client 60a2f211f): `VC_CAMPAIGN_PAUSED = true` in
+// src/main/crdPages/dashboard/isVcCampaignTargeted.ts.
 asVcCampaign.skip('FEATURE_VC_CAMPAIGN: the dashboard shows the Virtual Contributor campaign (client-web#10398)', async ({ page }) => {
   await page.goto(`${baseUrl}/home`);
   await expect(campaignBanner(page)).toBeVisible({ timeout: 20_000 });
@@ -76,13 +78,10 @@ asVcCampaign.skip('FEATURE_VC_CAMPAIGN: the dashboard shows the Virtual Contribu
 // entitlement are proven from what the client itself received, so the only
 // thing that can withhold the banner is the client's TEMP gate. Without this,
 // the "no campaign" negatives below could never fail: nobody sees the banner.
-// PHOENIX GAP: the tripwire needs the campaign user to hold BOTH the role and the VC entitlement, so that only the
-// client's TEMP gate can withhold the banner. On Phoenix the feature-vc-campaign role confers no
-// account-virtual-contributor entitlement: the viewer document the client reads at start-up (V2Foundation) carries
-// `platformRoles: ["feature-vc-campaign"]` but `account.entitlements: []` (run 2026-12-03), and the entitlement can only
-// come from an account plan, which `assignPlan` cannot grant (not mounted in core). Without it the banner is withheld
-// for a second reason and the tripwire cannot discriminate.
-asVcCampaign.skip('FEATURE_VC_CAMPAIGN: while the client-web#10398 TEMP gate holds, the campaign is withheld despite role and entitlement (PHOENIX GAP: role confers no VC entitlement)', async ({ page }) => {
+// Switched back on 2026-12-07: Phoenix now maps the feature-vc-campaign role to an account plan that carries the
+// account-virtual-contributor entitlement (`account_plan_by_platform_role`), so the role AND the entitlement are in
+// the viewer document the client reads at start-up, and only the TEMP gate withholds the banner.
+asVcCampaign('FEATURE_VC_CAMPAIGN: while the client-web#10398 TEMP gate holds, the campaign is withheld despite role and entitlement', async ({ page }) => {
   const { roles, entitlements } = await openHomeReadingCampaignInputs(page);
   expect(roles, 'platform roles the client received').toContain(phoenixRoleOf('FEATURE_VC_CAMPAIGN'));
   expect(entitlements, 'account entitlements the client received').toContain(ACCOUNT_VIRTUAL_CONTRIBUTOR);

@@ -26,33 +26,50 @@
 // whole file (061/us1 precedent) so `beforeAll` cannot run twice under
 // `fullyParallel`.
 //
-// PHOENIX GAP: organization associates (invite, apply, editor) need an organization, and organizations cannot be created.
-// Evidence: phoenix internal/adapter/graphql/schema/actors.graphql:6 "createOrganization is deferred"; the
-// scenario's organization is an empty placeholder (client-web/src/functional-e2e/helpers/scenario.helper.ts).
-// The pre-port file is in git history (git show HEAD:client-web/src/functional-e2e/organization-user-associates/us5-associates-editor.spec.ts).
+// Ported to Phoenix (2026-12-07): nothing in this file runs yet. Every walk opens an organization settings tab
+// (`/organization/<handle>/settings/associates`, `/settings/authorization`, `/settings/settings`), and all of them
+// show "Oops! … unavailable": PHOENIX DEFECT (DEFECT-1). The client's NativeOrganizationProfile query selects
+// `can { invite }`, which Phoenix answers UNAVAILABLE for an organization (re-checked 2026-12-07 on a run-owned
+// organization, as its admin and as a plain user).
+//
+// What is known behind the page, probed on 2026-12-07 so the walks can be ported as soon as the tabs load:
+//   - AS1: the route already rewrites `/settings/authorization` to `/settings/associates`; the page under it is the
+//     error page.
+//   - AS2: an ADMIN who is not an associate exists in Phoenix: `setRoles(org, user, ["admin"])` on an
+//     associate + admin leaves `members` reporting roles ["admin"].
+//   - AS3: the server refuses all three through `setRoles`: a seventh Admin and a fourth Owner answer CONFLICT,
+//     removing the sole Owner answers VALIDATION (`leave` for that Owner: FORBIDDEN); `rolePolicies` reports
+//     admin max 6, owner min 1 max 3. What the row editor shows for them could not be read.
+//   - AS4: the three membership switches are the `core.org_settings` keys `membership.allow_space_invitations`,
+//     `allow_domain_join` and `allow_applications`.
+// The pre-port bodies are in git history
+// (git show d0a79b7:client-web/src/functional-e2e/organization-user-associates/us5-associates-editor.spec.ts).
 
 import { test } from '@playwright/test';
 
+const DEFECT_1 =
+  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+
 test.describe('US5-AS1 — the retired Authorization URL lands on the Associates tab', () => {
-  test.skip(true, 'PHOENIX GAP: organization associates (invite, apply, editor) need an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('/settings/authorization redirects to /settings/associates and shows the Associates card', async () => {});
   test('the tab strip is Profile / Account / Associates / Membership / Invitations / Settings — no Authorisation tab', async () => {});
 });
 
 test.describe('US5-AS2 — the list is the badged union of associates, admins and owners', () => {
-  test.skip(true, 'PHOENIX GAP: organization associates (invite, apply, editor) need an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('an ADMIN who is not an associate is listed with an Admin badge and no Associate badge', async () => {});
 });
 
 test.describe('US5-AS3 — the row editor refuses the seventh Admin, the fourth Owner and removing the last Owner, readably', () => {
-  test.skip(true, 'PHOENIX GAP: organization associates (invite, apply, editor) need an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('(a) toggling Admin on for a seventh admin shows the Admin-limit message and grants nothing', async () => {});
   test('(b) toggling Owner on for a fourth owner shows the Owner-limit message and grants nothing', async () => {});
   test('(c) confirming Remove on the sole Owner shows the Owner-minimum message and removes nothing', async () => {});
 });
 
 test.describe('US5-AS4 — the three membership switches live on Settings, none on Associates', () => {
-  test.skip(true, 'PHOENIX GAP: organization associates (invite, apply, editor) need an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('the Settings tab Membership card renders exactly the three switches, once each', async () => {});
   test('the Associates tab carries no settings switch at all', async () => {});
 });

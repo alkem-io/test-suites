@@ -22,24 +22,38 @@
 // All Spaces are PUBLIC: the server drops Spaces the viewer cannot read from
 // `rolesUser` / `rolesOrganization`.
 
-// PORTED TO PHOENIX AS GAPS ONLY. The legacy walk (seeding over the legacy API, 1.3k lines) is in git history
-// before the Phoenix port (test-suites 3156a764). It cannot run on Phoenix and must be rewritten when the gaps close:
+// STILL BLOCKED ON PHOENIX (re-checked 2026-12-07 on phoenix 78226a9 + client-web 60a2f211f). The legacy walk
+// (seeding over the legacy API, 1.4k lines) is in git history before the Phoenix port (test-suites d0a79b7). Two
+// things stop it today; neither is the old reason (the page no longer reads the legacy UserModelFull /
+// UserHostedResources queries, and organisations, agents, packs and hubs can be created: `createOrganization`,
+// `createAgent`, `createCatalogue` are in the Phoenix schema).
 //
-//   CLIENT GAP: the public profile page (`/user/<handle>`, `/organization/<handle>`) never leaves its loading
-//     skeleton on the phoenix client: it reads the profile and its resource tabs through the legacy
-//     `UserModelFull`, `UserHostedResources`, `UserContributions` and `UserOrganizationIds` queries, which Phoenix
-//     answers with VALIDATION errors (seen on /user/admin-alkemio as the platform admin, 2026-12-03). No tab ever
-//     renders, so no tablist assertion can pass.
-//   PHOENIX GAP: most fixtures cannot be created on Phoenix: organisations (`createOrganization` is deferred, see
-//     phoenix schema actors.graphql), virtual contributors, innovation packs and hubs (creation), licence plan
-//     assignment (`assignPlan` is not mounted), and space / org / VC / pack deletion for the teardown. Only the
-//     user-side PT-2/PT-3 preconditions (a bare user; a user leading a subspace) could be seeded today.
+//   PHOENIX GAP — `User.hosted` / `Organization.hosted` are not served on an actor node. The profile page reads its
+//     Other Resources through the native `NativePublicProfileHosted` query (`node(id) { ... on User { hosted { agents
+//     packs homepages } } }`); Phoenix answers the whole node UNAVAILABLE for every viewer (the owner, the platform
+//     admin, an unrelated registered user alike), also when only `hosted { __typename }` is selected. `hosted` is
+//     outside the actor face Phoenix has built (phoenix internal/app/boot.go `ActorFaceFields` → `CheckActorFace`
+//     answers the not-built marker; phoenix specs/024-actor-community-reads tasks.md T006 "Hosted on profiles" is
+//     open). `node.account.hosted` and `viewer.account.hosted` ARE served, but only to the owner and admins.
+//     What the page shows instead: the client keeps the Other Resources tab whenever that read fails, so EVERY user
+//     profile has an "Other Resources" tab reading "This content is not available yet." for every signed-in viewer:
+//       /user/<bare user>            → tabs [Member Of, Other Resources]            (PT-2, PT-2o expect [Member Of])
+//       /user/<user leading spaces>  → tabs [Leading, Member Of, Other Resources]   (PT-3 expects [Leading, Member Of])
+//     and the tab never lists a pack, hub or VC (PT-1, PT-1o, PT-12 expect the "Template Packs" heading and the pack).
+//     The rest of the strip works: Leading comes first and is the landing tab, Member Of shows "No memberships yet."
+//     when empty, the old "Resources Hosted" name is gone.
+//   PHOENIX DEFECT (DEFECT-1) — every `/organization/<handle>` page shows the error page ("Oops! … unavailable"), for
+//     a guest and a signed-in visitor alike: the client's `NativeOrganizationProfile` selects `can { invite }`, which
+//     Phoenix answers UNAVAILABLE on an organization. No organisation tab strip renders at all, so every organisation
+//     case stops at its first step; behind it the same `hosted` gap waits.
 
 import { test } from '@playwright/test';
 
-const GAP =
-  'CLIENT GAP: public profile page reads legacy UserModelFull/UserHostedResources (VALIDATION); ' +
-  'PHOENIX GAP: organisations, VCs, packs, hubs cannot be created';
+const HOSTED_GAP =
+  'PHOENIX GAP: User.hosted is not served on an actor node (NativePublicProfileHosted → UNAVAILABLE), so every ' +
+  'user profile shows an "Other Resources" tab reading "This content is not available yet." and lists no resource';
+const ORG_DEFECT =
+  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
 
 const CASES = {
   user: [
@@ -69,13 +83,14 @@ const CASES = {
 };
 
 test.describe('Public profile resource tabs — user (client-web#10179)', () => {
-  for (const title of CASES.user) test.skip(`${title} (${GAP})`, () => {});
+  for (const title of CASES.user) test.skip(`${title} (${HOSTED_GAP})`, () => {});
 });
 
 test.describe('Public profile resource tabs — organisation (client-web#10179)', () => {
-  for (const title of CASES.organisation) test.skip(`${title} (${GAP})`, () => {});
+  for (const title of CASES.organisation) test.skip(`${title} (${ORG_DEFECT})`, () => {});
 });
 
 test.describe('Public profile resource tabs — visibility tiers', () => {
-  for (const title of CASES.tiers) test.skip(`${title} (${GAP})`, () => {});
+  // PT-12 is a user-profile case; every other tier case opens an organisation page.
+  for (const title of CASES.tiers) test.skip(`${title} (${title.startsWith('PT-12 ') ? HOSTED_GAP : ORG_DEFECT})`, () => {});
 });
