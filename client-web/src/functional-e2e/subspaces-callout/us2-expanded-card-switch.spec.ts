@@ -42,7 +42,8 @@ import {
   createSpacesPost,
   deleteFixtureTree,
   newFixtureTree,
-  SPACES_CONTENT_GAP,
+  readSpacesPostSettings,
+  EXPANDED_EXCERPTS_DEFECT,
 } from './subspaces-callout.helpers';
 
 // Legacy enum values, kept local (the Phoenix lib has no callout framing types; a Subspaces callout is a post of
@@ -134,11 +135,19 @@ type CalloutSettingsRead = {
 };
 
 /**
- * PHOENIX GAP: a `spaces` post's settings are served only inside `SpacesContent.settings`, and `Post.content` is
- * null for that kind (SPACES_CONTENT_GAP), so the stored card variant / selection cannot be read back.
+ * Phoenix port of the legacy `lookup.callout.settings.framing` read: the stored card variant and selection are the
+ * post's `SpacesContent.settings` (card_variant, selection.mode), and a custom selection's ids are the spaces the
+ * content serves the fixture admin, who reads every fixture subspace (readSpacesPostSettings).
  */
-async function readCalloutSettings(_calloutId: string): Promise<CalloutSettingsRead> {
-  throw new Error(SPACES_CONTENT_GAP);
+async function readCalloutSettings(calloutId: string): Promise<CalloutSettingsRead> {
+  const { cardVariant, selection } = await readSpacesPostSettings(calloutId);
+  return {
+    lookup: {
+      callout: {
+        settings: { framing: { spaces: cardVariant ? { cardVariant } : null, selection } },
+      },
+    },
+  };
 }
 
 async function gotoFixtureSpace(page: Page) {
@@ -275,11 +284,10 @@ test.describe(
       page,
       browser,
     }) => {
-      // CLIENT GAP: the phoenix client's Create Post dialog still publishes through the legacy
-      // `createCalloutOnCalloutsSet` (worktrees/phoenix/client-web src/domain/collaboration/calloutsSet/useCalloutCreation/
-      // useCalloutCreation.ts → generated/apollo-hooks useCreateCalloutMutation); Phoenix does not serve it, so Post
-      // leaves the dialog open and no post appears. The rendering half is also PHOENIX GAP (SPACES_CONTENT_GAP).
-      test.skip(true, 'CLIENT GAP: Create Post sends legacy createCalloutOnCalloutsSet; PHOENIX GAP: spaces content null');
+      // The write half works on Phoenix (2026-12-07): Post publishes the post and it stores
+      // `card_variant: "expanded"` (read back through the API). The cards then show no What excerpt, for the admin
+      // already: the first excerpt assertion below is where the walk stops.
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await gotoFixtureSpace(page);
       const title = `US2 AS2 Expanded ${runSuffix}`;
       const dialog = await openAddPostDialog(page);
@@ -329,8 +337,9 @@ test.describe(
     test('US2-AS3: editing an existing post shows the saved switch state and flips both directions without a full page reload', async ({
       page,
     }) => {
-      // PHOENIX GAP: the saved card variant cannot be read back (SPACES_CONTENT_GAP) and the post renders no card.
-      test.skip(true, SPACES_CONTENT_GAP);
+      // Stops at the first read: the expanded post's Alpha card shows no What excerpt, so "excerpt there while
+      // expanded, gone once compact" has nothing to observe (2026-12-07, twice, the second time alone).
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       const title = `US2 AS3 Toggle ${runSuffix}`;
       const calloutId = await createSubspacesPost(title, {
         framing: { spaces: { cardVariant: SpaceCollectionCardVariant.Expanded } },
@@ -402,8 +411,6 @@ test.describe(
     test('US2-AS4: flipping Expanded card never touches a curated Manual selection (selection.mode/selectedIds survive on an API re-read)', async ({
       page,
     }) => {
-      // PHOENIX GAP: the stored selection cannot be read back (SPACES_CONTENT_GAP).
-      test.skip(true, SPACES_CONTENT_GAP);
       const title = `US2 AS4 Curated ${runSuffix}`;
       const calloutId = await createSubspacesPost(title, {
         framing: {
@@ -451,6 +458,10 @@ test.describe(
       await heading.scrollIntoViewIfNeeded();
       const list = subspacesListOfPost(page, title);
       await expect(list.locator('article')).toHaveCount(2);
+      // Everything above runs and holds on Phoenix (2026-12-07): the flip saves, the stored selection is untouched
+      // and the list shows exactly the two curated cards. Only "as expanded cards" cannot be shown: neither card
+      // has a What excerpt, so the case stops here and reports the defect.
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       for (const name of ['Alpha', 'Beta']) {
         const card = await findArticleByName(list, name);
         await expect(card.locator(EXCERPT_SELECTOR.what)).toBeVisible();
@@ -476,9 +487,10 @@ test.describe(
     test('US2-AS6: a legacy-shaped Subspaces post (stripped `framing.spaces`) reads as compact without error, and fetches no `who`/`description`', { tag: '@local-stack' }, async ({
       page,
     }) => {
-      // PHOENIX GAP: stripping a legacy `callout.settings` row has no Phoenix equivalent, and the settings read and the
-      // SpaceCollectionSubspaces request do not exist (SPACES_CONTENT_GAP).
-      test.skip(true, SPACES_CONTENT_GAP);
+      // PHOENIX GAP (unchanged by the 2026-12-07 revisit): the walk strips `framing.spaces` from a legacy `callout`
+      // row in SQL and listens for the legacy `SpaceCollectionSubspaces` request. Phoenix has neither that table
+      // nor that operation, and `createPost` always materializes `card_variant` (a post created with empty
+      // settings reads back `card_variant: "compact"`), so a variant-less post cannot be made through the API.
       test.skip(
         !harnessPostgresConfigured(),
         'needs loopback Postgres to strip the stored framing.spaces block'
@@ -537,8 +549,6 @@ test.describe(
     test('US2-AS7: saving a title-only edit on an expanded post leaves the stored card variant unchanged', async ({
       page,
     }) => {
-      // PHOENIX GAP: the stored card variant cannot be read back (SPACES_CONTENT_GAP).
-      test.skip(true, SPACES_CONTENT_GAP);
       const title = `US2 AS7 TitleOnly ${runSuffix}`;
       const newTitle = `${title} (renamed)`;
       const calloutId = await createSubspacesPost(title, {

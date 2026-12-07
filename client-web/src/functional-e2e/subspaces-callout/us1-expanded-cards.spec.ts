@@ -30,12 +30,11 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   showMoreOf,
+  EXPANDED_EXCERPTS_DEFECT,
   FIXTURE_ADMIN,
-  SPACES_CONTENT_GAP,
-  SPACES_POST_ABOUT,
-  SPACE_ABOUT,
 } from './subspaces-callout.helpers';
-import { execute, TestUser, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
+import { TestUser, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
+import { readSpaceAbout, readSpacesPost, type SpaceAboutFace } from '@alkemio/tests-lib/domain/subspaces-post';
 import { must } from '../helpers/lib-actor.helper';
 import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
 
@@ -154,16 +153,7 @@ async function createSubspace(
   return { id: created.id, nameID: created.handle };
 }
 
-type PhoenixAbout = {
-  displayName: string;
-  tagline?: string | null;
-  description?: string | null;
-  facets?: { namespace: string; name: string; value: { why?: string; who?: string } | null }[] | null;
-};
-type SpacesPostAboutResult = {
-  node: { content: { spaces: { id: string; about: PhoenixAbout }[] } | null } | null;
-};
-type SpaceAboutResult = { node: { id: string; about?: PhoenixAbout } | null };
+type PhoenixAbout = SpaceAboutFace;
 
 test.describe(
   'See richer subspace cards (US1)',
@@ -176,9 +166,8 @@ test.describe(
     // fixture's own 240s allowance — the default config's 30s test timeout
     // otherwise applies regardless of a longer hook timeout.
     test.describe.configure({ mode: 'serial', timeout: 240_000 });
-    // PHOENIX GAP: see SPACES_CONTENT_GAP — a Subspaces post renders "No subspaces found" on Phoenix
-    // (observed: the fixture's EXPANDED post on a public space with seven subspaces shows the empty state).
-    test.skip(true, SPACES_CONTENT_GAP);
+    // Phoenix, 2026-12-07: the post serves its spaces and the cards render, so the cases that need no excerpt run
+    // (AS3, AS5, AS7). The four that read a What / Why / Who excerpt are skipped on EXPANDED_EXCERPTS_DEFECT.
 
     test.beforeAll(async () => {
       test.setTimeout(240_000);
@@ -292,6 +281,8 @@ test.describe(
     test('US1-AS1: one card per row; identity block left; What, Why and Who (≤5 lines each) right with ellipsis; one label style; leads and the Open subspace cue at the foot of the identity block', async ({
       page,
     }) => {
+      // The one-column layout below holds; Alpha's card has no excerpt panel (`[data-testid^="excerpt-"]` absent).
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       const list = await gotoFixtureSpace(page);
       const alpha = cardNamed(list, 'Alpha');
@@ -398,6 +389,8 @@ test.describe(
     test('US1-AS2: a subspace with only What filled shows only the What section — no Why/Who label, placeholder or gap', async ({
       page,
     }) => {
+      // Beta's card has no What section either: the excerpt panel is absent.
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       const list = await gotoFixtureSpace(page);
       const beta = cardNamed(list, 'Beta');
@@ -484,6 +477,9 @@ test.describe(
     test('US1-AS4: the card is exactly one link named after the subspace; click and Enter navigate; no "Read more"; the tag row +N opens by keyboard without navigating', async ({
       page,
     }) => {
+      // Alpha renders as the compact fallback, which is wrapped BY its link instead of holding one (0 anchors
+      // inside the article, expected 1), and there is no excerpt to click for the pointer leg.
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       let list = await gotoFixtureSpace(page);
       let alpha = cardNamed(list, 'Alpha');
@@ -579,7 +575,7 @@ test.describe(
         id: string,
         viewer: GraphqlActor
       ): Promise<About | null> => {
-        const res = await execute<SpaceAboutResult, { id: string }>(SPACE_ABOUT, { id }, viewer);
+        const res = await readSpaceAbout(id, viewer);
         if (res.error || !res.data?.node?.about) return null;
         return projectAbout(res.data.node.about);
       };
@@ -589,14 +585,7 @@ test.describe(
       // who is a member of nothing in this fixture, and the anonymous viewer.
       const viewers: GraphqlActor[] = [admin(), TestUser.NON_SPACE_MEMBER, anonymous];
       for (const viewer of viewers) {
-        const full = must(
-          await execute<SpacesPostAboutResult, { id: string }>(
-            SPACES_POST_ABOUT,
-            { id: fixture.expandedCalloutId },
-            viewer
-          ),
-          'post spaces'
-        );
+        const full = must(await readSpacesPost(fixture.expandedCalloutId, viewer), 'post spaces');
         const spaces = full.node?.content?.spaces ?? [];
         const set = spaces.map(s => s.id).sort();
         for (const raw of spaces) {
@@ -621,6 +610,11 @@ test.describe(
         const directEps = await directAbout(epsilonId, viewer);
         expect(set.includes(epsilonId)).toBe(directEps != null);
       }
+
+      // The API parity above runs and holds for all three viewers on Phoenix (2026-12-07). The browser leg below
+      // cannot: Epsilon's card carries no excerpt to compare with its About panel, so the case stops here and
+      // reports the defect.
+      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
 
       // Anonymous browser: the card shows Epsilon's About text exactly where the
       // About panel shows it, and the compact post lists Epsilon iff the expanded one does.
