@@ -2,23 +2,28 @@
 // W2 journey 5 (docs/qa/server-rebuild/plan.md § W2), memo: E10-1, E10-2.
 //
 // The author types a paragraph into a seeded memo; the oracle is the platform's
-// stored content (`Memo.markdown`, the checkpoint the server reads by the memo's
-// content pointer, NOT the live room), polled until the collaboration service
-// has saved. Then a colleague opens it in a fresh session after the author left,
-// appends, and the author reopens: every session gets the text back, and the
-// stored markdown holds all of it. The reopens are served by the memo room,
-// which outlives its last editor by the idle release (30 s by default), so they
-// are not loads from storage.
+// stored content (`readMemoContent`: the checkpoint the memo document's content
+// pointer names, downloaded from the file service and decoded, NOT the live
+// room), polled until the collaboration service has saved. Then a colleague
+// opens it in a fresh session after the author left, appends, and the author
+// reopens: every session gets the text back, and the stored content holds all of
+// it. The reopens are served by the memo room, which outlives its last editor by
+// the idle release (30 s by default), so they are not loads from storage.
 //
 //   author `space.admin` · colleague `space.member` · private Space, own seed
+//
+// Phoenix (2026-12-07): the seed sets the memo's editing mode to CONTRIBUTORS,
+// because a new memo is ADMINS-only there (`letContributorsEditMemo`), and the
+// memo dialog is located without its name, because it has none (`memoDialog`).
+// Both are reported defects; see memo.helpers.ts.
 //
 // Not here: signing (deferred, no Cleverbase identity), live relay to a second
 // open editor (memo-pdf-download US1-AS4), the authorization negatives (API).
 
 import { expect, test } from '@playwright/test';
-import { TestUserManager } from '@alkemio/tests-lib';
-import { AuthorizationPrivilege, readMemoContent } from './phoenix-gaps';
-import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { sessionActor } from '../helpers/lib-actor.helper';
+import { readMemoContent } from './memo.helpers';
 import {
   openPersonaPage,
   type PersonaPage,
@@ -27,7 +32,6 @@ import {
   appendMemoParagraph,
   newUid,
   openMemo,
-  paragraphsOf,
   seedContentSpace,
   teardownContent,
   type SeededContent,
@@ -44,9 +48,6 @@ let seeded: SeededContent;
 let author: PersonaPage | undefined;
 
 test.describe.configure({ mode: 'serial' });
-
-// The whole walk needs the editor session; its seed (a document post) is ported and works.
-test.skip(true, 'PHOENIX GAP: the memo editor cannot open on the local stack (core: "COLLAB_PUBLIC_BASE_URL is not set: collaborative documents cannot be opened"; openDocument → UNAVAILABLE), and the lib has no memo markdown read to replace readMemoContent');
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('memo', uid, s => {
@@ -71,12 +72,9 @@ test.describe('W2 journey 5 — a memo is edited, then reopened', () => {
   test('E10-1 the author types a paragraph and the platform stores it (stored markdown holds the seed and then the paragraph, in order)', async () => {
     const page = author!.page;
     // Precondition (positive control): the read works, and the create path stored the seed.
-    const before = must(
-      await readMemoContent(memoId()),
-      'readMemoContent (before)'
-    ).lookup.memo!;
+    const before = await readMemoContent(memoId(), TestUser.SPACE_ADMIN);
     expect(
-      paragraphsOf(before.markdown),
+      before.paragraphs,
       'the seeded memo reads back its seed'
     ).toEqual([SEED]);
 
@@ -89,30 +87,26 @@ test.describe('W2 journey 5 — a memo is edited, then reopened', () => {
     await expect(editor.getByRole('paragraph')).toHaveText([SEED, AUTHOR_TEXT]);
 
     // The stored checkpoint, read as the author's own session: exact, in order, nothing else.
-    // Guards: the collaborator's edit never reaching the checkpoint, a stale pointer, an empty or stale resolver.
+    // Guards: the collaborator's edit never reaching the checkpoint, a stale pointer, an empty or stale read.
     await expect
       .poll(
         async () =>
-          paragraphsOf(
-            must(
-              await readMemoContent(memoId(), await sessionActor(page)),
-              'readMemoContent'
-            ).lookup.memo!.markdown
-          ),
+          (await readMemoContent(memoId(), await sessionActor(page)))
+            .paragraphs,
         {
           message:
-            'the stored markdown holds the seed, then the typed paragraph',
+            'the stored content holds the seed, then the typed paragraph',
         }
       )
       .toEqual([SEED, AUTHOR_TEXT]);
-    const after = must(
-      await readMemoContent(memoId(), await sessionActor(page)),
-      'readMemoContent (after)'
-    ).lookup.memo!;
+    const after = await readMemoContent(
+      memoId(),
+      await sessionActor(page)
+    );
     expect(
-      Date.parse(String(after.updatedDate)),
+      Date.parse(after.updatedAt),
       'the memo row moved when the edit was stored'
-    ).toBeGreaterThan(Date.parse(String(before.updatedDate)));
+    ).toBeGreaterThan(Date.parse(before.updatedAt));
 
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -131,14 +125,14 @@ test.describe('W2 journey 5 — a memo is edited, then reopened', () => {
     );
     try {
       // Precondition: the member may edit the memo in this Space (CONTRIBUTE), read as the member's own session.
-      const mine = must(
-        await readMemoContent(memoId(), await sessionActor(member.page)),
-        'readMemoContent as the member'
-      ).lookup.memo!;
+      const mine = await readMemoContent(
+        memoId(),
+        await sessionActor(member.page)
+      );
       expect(
-        mine.authorization?.myPrivileges,
+        mine.privileges,
         'a member holds UPDATE_CONTENT on the memo'
-      ).toContain(AuthorizationPrivilege.UpdateContent);
+      ).toContain('UPDATE_CONTENT');
 
       const { dialog, editor } = await openMemo(member.page, seeded);
       // Fails (rather than adapting) when the author's closed dialog left the memo room: the member would be admitted read-only.
@@ -166,17 +160,10 @@ test.describe('W2 journey 5 — a memo is edited, then reopened', () => {
       await expect
         .poll(
           async () =>
-            paragraphsOf(
-              must(
-                await readMemoContent(
-                  memoId(),
-                  await sessionActor(member.page)
-                ),
-                'readMemoContent'
-              ).lookup.memo!.markdown
-            ),
+            (await readMemoContent(memoId(), await sessionActor(member.page)))
+              .paragraphs,
           {
-            message: 'the stored markdown holds all three paragraphs, in order',
+            message: 'the stored content holds all three paragraphs, in order',
           }
         )
         .toEqual([SEED, AUTHOR_TEXT, MEMBER_TEXT]);
