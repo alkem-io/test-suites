@@ -33,19 +33,24 @@ import {
  * - a Form callout is a post of kind `form` whose `response_defaults` hold the definition
  *   (`{ title?, description?, default_collapsed?, questions: [{ id, prompt, type, required?, explanation?,
  *   options?: [{ id, label }] }] }`, question types `short_text | long_text | single_choice | multiple_choice`)
- *   and whose `response_policy` holds the settings (`read: admins | all | own`, `max_per_contributor: 1` = SINGLE,
- *   `accept_new: false` = CLOSED, `who: members`);
+ *   and whose `response_policy` holds the settings (`read: admins | all | own`, `max_per_contributor: 1` = SINGLE and
+ *   `null` = MULTIPLE (an absent key means 1), `accept_new: false` = CLOSED, `who: members`);
  * - a response is a child post of kind `form_response` carrying one `core.form_answers` attribute
  *   (`[{ questionID, text?, selectedOptionIDs? }]`) and `acknowledged_visibility` in its data;
  * - responses are read as the post's `responses` (each one's answers in `FormResponseContent.answers`).
  *
- * CLIENT GAP (verified on the phoenix client worktree, src/main/crdPages/space/callout/CalloutFramingFormConnector.tsx
- * and the Create Post dialog): the browser still creates/edits a Form callout (`createCalloutOnCalloutsSet`,
- * `updateCalloutForm`, `updateCalloutVisibility`), submits/withdraws a response (`submitCalloutFormResponse`,
- * `deleteCalloutFormResponse`) and lists responses (`calloutFormResponses`) on the LEGACY GraphQL schema, which
- * Phoenix answers with VALIDATION "invalid". Only the Form's rendering (questions, header, collapse) comes from the
- * native `FormContent` read. So every walk step that writes a Form or a response through the UI, or reads responses
- * in the UI, is a CLIENT GAP.
+ * The client (client-web 60a2f211f, src/main/crdPages/space/callout/CalloutFramingFormConnector.tsx; observed live on
+ * 2026-12-07) runs the Form box on the native schema: it submits with CalloutFormSubmitResponse (`createPost` of a
+ * `form_response`), lists the viewer's own responses with SpacePostResponses (`mine: true`, the newest one, the
+ * earlier ones behind "Show earlier responses"), withdraws with `deletePost` and reviews every response with
+ * CalloutFormResponsePage (pages of 50). By source the create and edit dialogs write natively too (calloutBlueprint.ts,
+ * useCalloutFormDefinitionSave.ts). The walk steps still marked CLIENT GAP in us2 / us3 / us4a were cut on 3 December,
+ * when all of this ran on the legacy schema.
+ *
+ * PHOENIX DEFECT (2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }` answers false
+ * for the Form's Subspace admin and the platform admin, who get true for the same Form through `node(id)` and
+ * `subtree`. The client reads the two flags through `post(id)` (query CalloutFormSummary), so "View responses" is
+ * offered to nobody; the lib's `readPost` reads through `post(id)` as well.
  *
  * Identities are disposable (Kratos self-service registration + verification) and signed in through the harness
  * storage state (`ensurePersonaState`). PHOENIX GAP: spaces and users cannot be deleted; teardown removes the Kratos
@@ -186,7 +191,9 @@ export async function createFormPost(
         read: settings.visibility === 'MEMBERS' ? 'all' : 'admins',
         who: 'members',
         accept_new: settings.state !== 'CLOSED',
-        ...(settings.mode === 'SINGLE' ? { max_per_contributor: 1 } : {}),
+        // SINGLE is 1; MULTIPLE must be an explicit null: Phoenix reads an absent key as the `form` kind's default of 1
+        // (internal/app/content_create.go `responseCapacity`, kind option `max_per_contributor_default`).
+        max_per_contributor: settings.mode === 'MULTIPLE' ? null : 1,
       },
     },
     actor
@@ -314,7 +321,7 @@ export async function updateFormDefinition(
  * The responses `actor` may list on the Form with the text of each one's first answer (legacy
  * `lookup.calloutFormResponses`: on Phoenix the post's `responses`, each answer snapshot in its
  * `FormResponseContent.answers`). `canReadAll` / `canModerate` are the Form post's `can.readAllResponses` /
- * `can.moderateResponses`.
+ * `can.moderateResponses` as `post(id)` answers them: false for every reader today (PHOENIX DEFECT, see the file head).
  */
 export async function lookupResponses(formId: string, actor: GraphqlActor) {
   const form = (await readPost(formId, actor)).data?.post ?? null;
