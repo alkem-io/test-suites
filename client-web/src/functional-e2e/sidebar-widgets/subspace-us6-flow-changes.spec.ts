@@ -6,7 +6,10 @@
 // it with the generic list and leaves the sidebar alone. S-15 replaces Alpha's flow, so the
 // file seeds its own fixture and S-15 runs last.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { TestUserManager } from '@alkemio/tests-lib';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { saveSpaceAsTemplate } from '@alkemio/tests-lib/domain/space-templates';
+import { must as ok } from '../helpers/lib-actor.helper';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 import { SidebarWidget } from './sidebar-widgets.helpers';
 import {
   addL1,
@@ -49,6 +52,9 @@ test.describe('086 US4/US6 — adding a phase keeps the sidebar, replacing the f
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(180_000);
     fixture = await seedSubspaceFixture('086-us6-subspace-flow-changes');
+    // PHOENIX DEFECT: a new subspace gets no sidebar (see the helper; S-01 to S-04 hold it). S-15 is about what a
+    // flow replacement does to an existing list, so Alpha is given the list an imported subspace has.
+    await seedSubspaceSidebar(fixture.alpha.id);
     // Donor for S-15: a second L1 whose first list differs from the positional default, saved
     // as a space template into the L0's own templates set (the picker lists that set).
     beta = await addL1(fixture, 'Beta');
@@ -57,10 +63,12 @@ test.describe('086 US4/US6 — adding a phase keeps the sidebar, replacing the f
       SidebarWidget.Community,
       SidebarWidget.Index,
     ]);
-    // PHOENIX GAP: a space cannot be saved as a template through the API — Phoenix's createTemplate has no
-    // `source` (the phoenix client sends `createTemplate(kind: SPACE, source, recursive)`, which the server
-    // schema does not declare), and kind SPACE needs a structural blueprint. S-15 is skipped below.
     templateName = `Beta flow ${fixture.runId}`;
+    // Phoenix serves `createTemplate(kind: SPACE, source, recursive)` now: Beta is saved as a space template.
+    ok(
+      await saveSpaceAsTemplate(fixture.scenario.space.id, beta.id, templateName, TestUser.GLOBAL_ADMIN),
+      'save Beta as a space template'
+    );
 
     ({ context: adminContext, page: admin } = await openPersona(
       browser,
@@ -78,8 +86,11 @@ test.describe('086 US4/US6 — adding a phase keeps the sidebar, replacing the f
     await teardownSubspaceFixture(fixture);
   });
 
-  test('S-14 — adding a phase appends it with the generic list and leaves the subspace sidebar unchanged', async () => {
-    test.skip(true, 'CLIENT GAP: the subspace Settings route is guarded by NonSpaceAdminRedirect, which reads the legacy SpacePrivileges query (worktrees/phoenix/client-web src/domain/spaceAdmin/routing/NonSpaceAdminRedirect.tsx, generated/ not generated-v2); Phoenix rejects it (422 VALIDATION), so the subspace admin (UPDATE on the subspace per readSpace can) is redirected to /restricted and Settings > Layout never renders');
+  // PHOENIX DEFECT (reproduced 2026-12-07): a phase added through Settings > Layout stores no sidebar. The client
+  // sends `upsertStage` without one and Phoenix seeds no default: the new stage reads back `settings.sidebar` = []
+  // instead of the generic list (intent, createPost, applicationButton, search, index). Everything before that
+  // assertion holds (the phase is appended, the others are untouched).
+  test.skip('S-14 — adding a phase appends it with the generic list and leaves the subspace sidebar unchanged (PHOENIX DEFECT: a new phase stores no sidebar)', async () => {
     const f = fixture!;
     const before = (await readPhases(f.alpha.id)).phases;
     expect(before[0].settings.sidebar).toEqual(SUBSPACE_DEFAULT_SIDEBAR);
@@ -122,11 +133,11 @@ test.describe('086 US4/US6 — adding a phase keeps the sidebar, replacing the f
     expect(entries).not.toContain('Search posts');
   });
 
-  // PHOENIX GAP: needs a space template made from Beta (createTemplate from a space source is not served).
-  test.skip('S-15 — Replace innovation flow warns that the sidebar will be replaced, and the template’s first list replaces it', async () => {
+  test('S-15 — Replace innovation flow warns that the sidebar will be replaced, and the template’s first list replaces it', async () => {
     const f = fixture!;
     const betaPhases = (await readPhases(beta!.id)).phases;
-    const templateFirst = betaPhases[0].settings.sidebar;
+    // Phoenix keeps one list per subspace (`settings.subspace_sidebar`); a list written on a stage is routed there.
+    const templateFirst = await readSidebar(beta!.id);
     expect(templateFirst).toEqual([
       SidebarWidget.Community,
       SidebarWidget.Index,

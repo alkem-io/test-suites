@@ -63,7 +63,6 @@ const noReloadMarker = (page: Page) =>
   );
 
 test.describe('086 US1 — admin customizes the subspace sidebar once for every phase', () => {
-  test.skip(true, 'CLIENT GAP: the subspace Settings route is guarded by NonSpaceAdminRedirect, which reads the legacy SpacePrivileges query (worktrees/phoenix/client-web src/domain/spaceAdmin/routing/NonSpaceAdminRedirect.tsx, generated/ not generated-v2); Phoenix rejects it (422 VALIDATION), so the subspace admin (UPDATE on the subspace per readSpace can) is redirected to /restricted and Settings > Layout never renders');
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(180_000);
     fixture = await seedSubspaceFixture('086-us1-subspace-customize');
@@ -273,22 +272,23 @@ test.describe('086 US1 — admin customizes the subspace sidebar once for every 
 
   test('S-10 — a hidden first phase stays authoritative for the page and the editor', async () => {
     const f = fixture!;
+    // Phoenix keeps ONE list per subspace (`settings.subspace_sidebar`, see readSidebar), where the legacy server
+    // read the first phase's: hiding the first phase must leave that list in charge of the editor and the page.
     const before = (await readPhases(f.alpha.id)).phases;
+    const storedBefore = await readSidebar(f.alpha.id);
     await updatePhaseSettings(before[0].id, { visible: false });
 
     await openSettingsLayout(admin, f.alpha.url);
     const dialog = await openCustomizeSidebar(admin);
-    expect(await selectedWidgets(dialog)).toEqual(
-      labelsOf(before[0].settings.sidebar)
-    );
+    expect(await selectedWidgets(dialog)).toEqual(labelsOf(storedBefore));
     await toggle(dialog, WIDGET_LABEL[SidebarWidget.AddUser]).check();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toBeHidden();
 
     const after = (await readPhases(f.alpha.id)).phases;
     expect(after[0].settings.visible).toBe(false);
-    expect(after[0].settings.sidebar).toEqual([
-      ...before[0].settings.sidebar,
+    expect(await readSidebar(f.alpha.id)).toEqual([
+      ...storedBefore,
       SidebarWidget.AddUser,
     ]);
     expect(after[1].settings.sidebar).toEqual(before[1].settings.sidebar);
