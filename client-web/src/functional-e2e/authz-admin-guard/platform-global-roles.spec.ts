@@ -18,7 +18,7 @@ import { expect, type Page } from '@playwright/test';
 import { PlatformRole, readViewer, setPlatformRoles, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
-import { DENIED_TOAST } from './authz-admin-guard.helpers';
+import { clickAndAwaitWrite, DENIED_TOAST } from './authz-admin-guard.helpers';
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 // A Feature role: low-risk by design (grants access to a feature, administers
@@ -63,7 +63,7 @@ const removeSubject = async (page: Page) => {
   await memberRow(page).getByRole('button', { name: 'Remove', exact: true }).click();
   const confirm = page.getByRole('alertdialog').filter({ hasText: `Remove ${subject()}?` });
   await expect(confirm).toBeVisible();
-  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await clickAndAwaitWrite(page, confirm.getByRole('button', { name: 'Remove', exact: true }), 'setPlatformRole');
   await expect(confirm).toBeHidden();
 };
 
@@ -92,9 +92,9 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await page.getByPlaceholder('Search users…').first().fill(subject());
     const add = candidateRow(page).getByRole('button', { name: 'Add', exact: true });
     await expect(add).toBeEnabled({ timeout: 15_000 });
-    await add.click();
-    // The row moves to "Current members" once the write is answered; reloading before that aborts the request
-    // (seen on a loaded stack, 2026-12-07: the subject was still a candidate after the reload).
+    // The reload below proves persistence, so it waits for the write's answer (see clickAndAwaitWrite), then for
+    // the page's own re-read to list the subject.
+    await clickAndAwaitWrite(page, add, 'setPlatformRole');
     await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
@@ -106,8 +106,9 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await page.goto(rolePageUrl);
     await expectRoleSelected(page);
     await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
+    // removeSubject returns once the removal is answered. The row check before the reload is the page's own
+    // re-read; on its own it would not do (it also holds while the closing dialog hides the page).
     await removeSubject(page);
-    // As in 4.1: the row leaves "Current members" once the write is answered; do not reload before that.
     await expect(memberRow(page)).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();

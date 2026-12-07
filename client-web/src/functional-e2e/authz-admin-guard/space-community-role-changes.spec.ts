@@ -22,10 +22,11 @@ import { must } from '../helpers/lib-actor.helper';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import {
+  clickAndAwaitWrite,
   DENIED_TOAST,
+  memberDialogControls,
   openMemberSettingsDialog,
   openSpaceCommunityTab,
-  memberDialogControls,
 } from './authz-admin-guard.helpers';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
@@ -78,7 +79,7 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).lead.check();
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await clickAndAwaitWrite(page, dialog.getByRole('button', { name: 'Save', exact: true }), 'assignRoleToUser');
     await expect(dialog).toBeHidden();
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
@@ -92,7 +93,7 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).admin.check();
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await clickAndAwaitWrite(page, dialog.getByRole('button', { name: 'Save', exact: true }), 'assignRoleToUser');
     await expect(dialog).toBeHidden();
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
@@ -111,7 +112,7 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).lead.uncheck();
     await memberDialogControls(dialog).admin.uncheck();
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await clickAndAwaitWrite(page, dialog.getByRole('button', { name: 'Save', exact: true }), 'assignRoleToUser');
     await expect(dialog).toBeHidden();
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
@@ -149,7 +150,7 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
     await expect(remove).toBeEnabled();
 
     await lead.check();
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await clickAndAwaitWrite(page, dialog.getByRole('button', { name: 'Save', exact: true }), 'assignRoleToUser');
     await expect(dialog).toBeHidden();
     // The R-2 failure mode: the client showed an enabled control the server refuses.
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
@@ -161,7 +162,7 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
 
     // Leave the subject as it was found.
     await memberDialogControls(dialog).lead.uncheck();
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await clickAndAwaitWrite(page, dialog.getByRole('button', { name: 'Save', exact: true }), 'assignRoleToUser');
     await expect(dialog).toBeHidden();
   });
 
@@ -172,7 +173,7 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
     // The removal is confirmed in an AlertDialog owned by the page.
     const confirm = page.getByRole('alertdialog').filter({ hasText: 'Are you sure you want to remove this member?' });
     await expect(confirm).toBeVisible();
-    await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await clickAndAwaitWrite(page, confirm.getByRole('button', { name: 'Confirm', exact: true }), 'removeRoleFromUser');
     await expect(confirm).toBeHidden();
     // Scoped to the MEMBERS table (rows with a per-member "Actions" menu): on Phoenix the Community tab also lists
     // the accepted invitation that admitted the subject, which stays after the removal.
@@ -181,8 +182,8 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
         .getByRole('row')
         .filter({ hasText: subjectName() })
         .filter({ has: page.getByRole('button', { name: 'Actions' }) });
-    // The row leaves the table once the write is answered; reloading before that aborts the request (seen on a
-    // loaded stack, 2026-12-07: the subject was still a member after the reload).
+    // The removal is answered (clickAndAwaitWrite); this is the page's own re-read. On its own it would not do: it
+    // also holds while the closing dialog hides the page.
     await expect(memberRow()).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
