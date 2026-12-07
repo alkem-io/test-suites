@@ -15,7 +15,6 @@ import { expect, Page, Route } from '@playwright/test';
 import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { NOT_AVAILABLE_MESSAGE } from '../helpers/lib-actor.helper';
 import {
   DENIED_TOAST,
   DENIED_TOOLTIP,
@@ -195,27 +194,40 @@ test('5.2 denied by derivation: privileges present but without the assign token 
   await page.unroute(GRAPHQL);
 });
 
-// CLIENT GAP: the phoenix client's Community path (useSpaceCommunityMutations.setRoles) has no denied-toast
-// handling — the 085 copy "You don't have permission to make this change…" is gone from src/crd/i18n — and a
-// FORBIDDEN answer to `SetSpaceCommunityRoles` escapes to the app error boundary ("If the error persists please
-// contact support" + ApolloError stack; observed 2026-12-03 with the injected refusal below).
-test.skip('6.1 denied: a server refusal after an allowed control shows the toast and applies nothing (CLIENT GAP: FORBIDDEN on setRoles crashes to the error page, no denied toast)', async ({ page }) => {
+// CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): a refused role change fails silently. With
+// `SetSpaceCommunityRoles` answered FORBIDDEN in the server's own shape (request context kept), the Member settings
+// dialog stays open with the box still ticked and no toast appears in 6 s: the 085 copy "You don't have permission
+// to make this change. The change was not saved." is no longer in the client, and nothing replaces it. Nothing is
+// applied (the reload below reads the old roles).
+// The reason recorded on 2026-12-03 ("FORBIDDEN crashes to the error page") was an artefact of this test: its
+// fabricated answer carried no `extensions.requestContext`, which the client rejects by retiring its session.
+test.skip('6.1 denied: a server refusal after an allowed control shows the toast and applies nothing (CLIENT DEFECT: a refused role change shows no toast)', async ({ page }) => {
+  // The client rejects any answer without `extensions.requestContext` and retires its session (the offline page),
+  // so the fabricated refusal carries the context of this session, taken from a real answer.
+  let sessionExtensions: { requestContext?: { anonymous?: boolean } } | undefined;
+  page.on('response', async response => {
+    if (sessionExtensions || !response.url().endsWith('/graphql')) return;
+    const extensions = await response.json().then(body => body?.extensions, () => undefined);
+    if (extensions?.requestContext && !extensions.requestContext.anonymous) sessionExtensions = extensions;
+  });
   await page.route(GRAPHQL, async route => {
     // Phoenix client: every role change is one `SetSpaceCommunityRoles` (setRoles) mutation.
     if (operationName(route) !== 'SetSpaceCommunityRoles') return route.continue();
+    expect(sessionExtensions, 'a real answer of this session was seen before the mutation').toBeDefined();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       json: {
         errors: [
           {
-            message: NOT_AVAILABLE_MESSAGE,
+            message: 'forbidden',
             path: ['setRoles'],
-            // Phoenix's refusal code (PhoenixErrorCode.FORBIDDEN).
+            // Phoenix's refusal code (PhoenixErrorCode.FORBIDDEN) and fixed message.
             extensions: { code: 'FORBIDDEN' },
           },
         ],
         data: null,
+        extensions: sessionExtensions,
       },
     });
   });

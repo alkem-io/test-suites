@@ -162,10 +162,10 @@ test.describe('@forge-acceptance US1 — default sidebar rendering (per-tab widg
     }
   });
 
-  // PHOENIX GAP: a stage created through Settings > Layout (the client's upsertStage) stores no sidebar — Phoenix
-  // seeds no generic default (run 2026-12-03: the 'Extra' stage read back `settings.sidebar` = [] instead of
-  // [intent, createPost, applicationButton, search, index]).
-  test.skip('US4-AS2 — a tab added through Settings > Layout stores the generic default (PHOENIX GAP: no default sidebar on a new stage)', async () => {
+  // PHOENIX DEFECT (reproduced 2026-12-07): a tab added through Settings > Layout stores no sidebar. The client
+  // sends `upsertStage` without one and Phoenix seeds no default: the 'Extra' stage reads back `settings.sidebar`
+  // = [] instead of [intent, createPost, applicationButton, search, index], so the new tab shows an empty sidebar.
+  test.skip('US4-AS2 — a tab added through Settings > Layout stores the generic default (PHOENIX DEFECT: a new tab stores no sidebar)', async () => {
     const states = await readStates(fixture!.scenario.space.id);
     const extra = states.find(state => state.displayName === EXTRA_TAB);
     expect(extra?.settings.sidebar).toEqual(GENERIC_DEFAULT_SIDEBAR);

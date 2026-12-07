@@ -102,11 +102,11 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     await expect(memberDialogControls(dialog).admin).toBeChecked();
   });
 
-  // CLIENT GAP: unticking Lead AND Admin in one dialog save re-grants Lead. The phoenix client sends two
-  // sequential `SetSpaceCommunityRoles` mutations, each built from the cached role list
-  // (useCommunityAdmin.ts:188 `changeRole` → `withRole(rolesOf(actorId), …)`): the second (admin off) still
-  // holds Lead in its stale list and writes it back. Observed 2026-12-03: after save + reload Lead is checked.
-  spaceAdminTest.skip('1.4 Reverting both roles persists (CLIENT GAP: second setRoles of one save is built from stale roles)', async ({ page }) => {
+  // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): unticking Lead AND Admin in one dialog save
+  // re-grants Lead. The client sends two sequential `SetSpaceCommunityRoles` mutations, each built from the cached
+  // role list (useCommunityAdmin.ts:188 `changeRole` → `withRole(rolesOf(actorId), …)`): the second (admin off)
+  // still holds Lead in its stale list and writes it back. After save + reload the Lead box is checked.
+  spaceAdminTest.skip('1.4 Reverting both roles persists (CLIENT DEFECT: the second setRoles of one save is built from stale roles)', async ({ page }) => {
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).lead.uncheck();
@@ -124,7 +124,7 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
 });
 
 globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the space surface)', () => {
-  // 1.4 (the UI revert) is skipped (CLIENT GAP above): put the subject back to a plain member over the API so
+  // 1.4 (the UI revert) is skipped (CLIENT DEFECT above): put the subject back to a plain member over the API so
   // 2.1 starts from the state it expects.
   globalSupportTest.beforeAll(async () => {
     must(
@@ -174,19 +174,22 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(confirm).toBeHidden();
+    // Scoped to the MEMBERS table (rows with a per-member "Actions" menu): on Phoenix the Community tab also lists
+    // the accepted invitation that admitted the subject, which stays after the removal.
+    const memberRow = () =>
+      page
+        .getByRole('row')
+        .filter({ hasText: subjectName() })
+        .filter({ has: page.getByRole('button', { name: 'Actions' }) });
+    // The row leaves the table once the write is answered; reloading before that aborts the request (seen on a
+    // loaded stack, 2026-12-07: the subject was still a member after the reload).
+    await expect(memberRow()).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
     await page.reload();
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
-    // Scoped to the MEMBERS table (rows with a per-member "Actions" menu): on Phoenix the Community tab also lists
-    // the accepted invitation that admitted the subject, which stays after the removal.
     await expect(page.getByRole('heading', { name: 'Space Members' })).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page
-        .getByRole('row')
-        .filter({ hasText: subjectName() })
-        .filter({ has: page.getByRole('button', { name: 'Actions' }) })
-    ).toHaveCount(0);
+    await expect(memberRow()).toHaveCount(0);
   });
 });
 

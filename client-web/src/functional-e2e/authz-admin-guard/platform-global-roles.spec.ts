@@ -93,6 +93,9 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     const add = candidateRow(page).getByRole('button', { name: 'Add', exact: true });
     await expect(add).toBeEnabled({ timeout: 15_000 });
     await add.click();
+    // The row moves to "Current members" once the write is answered; reloading before that aborts the request
+    // (seen on a loaded stack, 2026-12-07: the subject was still a candidate after the reload).
+    await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
     await expectRoleSelected(page);
@@ -104,6 +107,8 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await expectRoleSelected(page);
     await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
     await removeSubject(page);
+    // As in 4.1: the row leaves "Current members" once the write is answered; do not reload before that.
+    await expect(memberRow(page)).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
     await expectRoleSelected(page);

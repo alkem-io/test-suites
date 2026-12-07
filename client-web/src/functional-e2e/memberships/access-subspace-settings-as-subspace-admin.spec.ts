@@ -82,9 +82,6 @@ test.afterAll(async () => {
 });
 
 test.describe('Space/Subspace Settings Access Control', () => {
-  // CLIENT GAP: the phoenix client shows Access Restricted on a subspace's settings although Phoenix grants its admin UPDATE on it (space.can.update = true).
-  test.skip(true, 'CLIENT GAP: see the comment above');
-
   // same as space admin test
   test(
     'Access Subspace Settings - As Subspace Admin',

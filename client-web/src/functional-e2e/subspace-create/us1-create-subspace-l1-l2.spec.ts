@@ -113,13 +113,22 @@ test.describe('W2 journey 3 — create a subspace (L1, then L2) through the UI',
     expect(l1!.parent?.id).toBe(space().id);
     expect(l1!.about.displayName).toBe(l1Name);
 
-    // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces): the parent's
-    // card check is left out until Phoenix lists subspaces.
+    // The parent lists it: a card in the Subspaces grid linking to that URL.
+    await page.goto(`${baseUrl}/${space().nameId}`);
+    await page.getByRole('tab', { name: 'Subspaces' }).click();
+    const card = page
+      .getByRole('region', { name: 'Subspaces grid' })
+      .getByRole('link')
+      .filter({ has: page.getByRole('heading', { name: l1Name, exact: true }) });
+    // The Phoenix client renders in-app links as paths.
+    await expect(card).toHaveAttribute('href', pathOf(url));
   });
 
-  // CLIENT GAP: the phoenix client renders a subspace page without its SubSpace sidebar, which holds the
-  // "Create" entry for an L2.
-  test.skip('S3-2 the admin creates an L2 from the new L1 page; it opens, is listed in the L1, and the server holds it as L2 under that L1', async () => {
+  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): the L1 just created through the dialog opens with no
+  // SubSpace sidebar at all, so there is no "Subspaces" heading and no "Create" entry to make an L2 from. Phoenix's
+  // `createSpace` never sets the subspace's `settings.subspace_sidebar`, the one list the client renders the sidebar
+  // from (an imported subspace has it). This walk creates the L1 in the UI on purpose, so the sidebar is not seeded.
+  test.skip('S3-2 the admin creates an L2 from the new L1 page; it opens, is listed in the L1, and the server holds it as L2 under that L1 (PHOENIX DEFECT: a newly created subspace has no sidebar)', async () => {
     const page = admin!.page;
     const l1 = created.l1!;
     await page.goto(l1.url);

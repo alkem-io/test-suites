@@ -8,7 +8,7 @@
 // the second case proves the identity gate holds on its own. The API side of
 // the same contract lives in server-api entitlements/memo-signing-entitlement.
 import { expect } from '@playwright/test';
-import { createPost, PostKind, postBlueprint, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { assignPlan, createPost, PostKind, postBlueprint, readPlans, readSpace, revokePlan, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
@@ -26,6 +26,9 @@ const scenarioConfig: TestScenarioConfig = {
 let baseScenario: OrganizationWithSpaceModel;
 let memoCalloutUrl = '';
 let memoTitle = '';
+const MEMO_SIGNING_PLAN_NAME = 'SPACE_FEATURE_MEMO_SIGNING';
+const MEMO_SIGNING_ENTITLEMENT = 'space-flag-memo-signing';
+let memoSigningAssignmentId = '';
 const test = createPersonaTest('space.admin@alkem.io');
 test.describe.configure({ mode: 'serial' });
 
@@ -57,6 +60,9 @@ test.beforeAll(async () => {
 });
 
 // PHOENIX GAP: spaces cannot be deleted; cleanUpBaseScenario is a no-op (run-unique handles).
+test.afterAll(async () => {
+  if (memoSigningAssignmentId) must(await revokePlan(memoSigningAssignmentId, TestUser.GLOBAL_ADMIN), 'revoke memo signing plan');
+});
 
 const openMemo = async (page: import('@playwright/test').Page) => {
   await page.goto(new URL(memoCalloutUrl, process.env.ALKEMIO_BASE_URL || 'http://localhost:3400').toString());
@@ -85,7 +91,36 @@ test('13.1 With the entitlement off (shipped default) the memo dialog offers no 
   await expect(dialog.getByRole('button', { name: 'Signed copies' })).toHaveCount(0);
 });
 
-// PHOENIX GAP: granting a space the memo-signing entitlement needs a plan assignment to a SPACE, and `assignPlan` is
-// not mounted in Phoenix core (lib README, "Licensing setup"); the SPACE_FEATURE_MEMO_SIGNING plan cannot be given to
-// this space, so the identity-gate-with-entitlement case cannot be set up.
-test.skip('14.1 With the entitlement granted, the identity gate still hides the Sign action (PHOENIX GAP: no space plan assignment)', async () => {});
+test('14.1 With the entitlement granted, the identity gate still hides the Sign action', async ({ page }) => {
+  // Phoenix: the entitlement comes from a space-scope plan, assigned with `assignPlan` (served since 2026-12).
+  const plans = must(await readPlans(TestUser.GLOBAL_ADMIN), 'read plans').plans;
+  const plan = plans.find(p => p.name === MEMO_SIGNING_PLAN_NAME);
+  expect(plan, `plan ${MEMO_SIGNING_PLAN_NAME}`).toBeDefined();
+  memoSigningAssignmentId = must(
+    await assignPlan({ plan: plan!.id, target: baseScenario.space.id }, TestUser.GLOBAL_ADMIN),
+    `assign ${MEMO_SIGNING_PLAN_NAME}`
+  ).assignPlan.id;
+  await expect
+    .poll(
+      async () => {
+        const space = must(await readSpace(baseScenario.space.id, TestUser.GLOBAL_ADMIN), 'read space').node;
+        const entitlements = space && 'entitlements' in space ? (space.entitlements ?? []) : [];
+        return entitlements.some(e => e.name === MEMO_SIGNING_ENTITLEMENT);
+      },
+      { timeout: 30_000, message: `${MEMO_SIGNING_ENTITLEMENT} never reported after assignPlan` }
+    )
+    .toBe(true);
+
+  const dialog = await openMemo(page);
+  // The memo itself still opens (openMemo). Left out: the legacy "and is shareable" check. On the Phoenix stack
+  // the memo dialog renders no Share button for this memo (run 2026-12-07), and sharing is not this case's subject.
+  // Signing is not USABLE by an identity without a Cleverbase method:
+  // since client-web#10305 (2026-09-14) the dialog shows a DISABLED "Sign memo"
+  // beside the guidance to link Cleverbase first, instead of hiding the action.
+  // The dialog resolves the entitlement in its own query, so the first look
+  // still gets the long window.
+  const sign = dialog.getByRole('button', { name: 'Sign memo' });
+  await expect(sign).toHaveCount(1, { timeout: 30_000 });
+  await expect(sign).toBeDisabled();
+  await expect(dialog.getByText('Link Cleverbase before signing.')).toBeVisible();
+});

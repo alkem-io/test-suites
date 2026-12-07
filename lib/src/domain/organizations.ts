@@ -242,3 +242,41 @@ const USER_PROFILE = `query UserProfile($id: UUID!) {
  */
 export const readUserProfile = (id: string, actor: GraphqlActor): Promise<GraphqlResult<UserProfileRead>> =>
   execute<UserProfileRead, { id: string }>(USER_PROFILE, { id }, actor);
+
+// Merge of fix/e2e-unskip-space-structure: its contributors fixture creates agents through this file. The
+// organizations branch moved agent creation to ./crud.ts; both spellings are kept until one PR drops the other.
+export type AgentInit = { displayName: string; tagline?: string; description?: string };
+
+export const agentBlueprint = (init: AgentInit, type = 'virtual_contributor'): Blueprint => ({
+  v: 1,
+  root: 'agent',
+  nodes: [
+    {
+      key: 'agent',
+      parent: null,
+      type,
+      attributes: [],
+      profile: {
+        display_name: init.displayName,
+        ...(init.tagline !== undefined ? { tagline: init.tagline } : {}),
+        ...(init.description !== undefined ? { description: init.description } : {}),
+      },
+      data: {},
+    },
+  ],
+});
+
+const CREATE_AGENT = `mutation CreateAgent($account: UUID!, $blueprint: JSON!, $handle: String) {
+  createAgent(account: $account, blueprint: $blueprint, handle: $handle) {
+    node { id ... on Agent { handle url about { displayName } } }
+    omissions { path code }
+  }
+}`;
+
+/** Creates an agent (a virtual contributor) on `account` from a blueprint. */
+export const createAgent = (account: string, blueprint: Blueprint, actor: GraphqlActor, handle?: string) =>
+  execute<CreateActorData<'createAgent'>, { account: string; blueprint: Blueprint; handle?: string }>(
+    CREATE_AGENT,
+    { account, blueprint, handle },
+    actor,
+  );

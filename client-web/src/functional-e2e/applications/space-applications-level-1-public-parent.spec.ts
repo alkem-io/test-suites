@@ -102,8 +102,7 @@ test.describe('Level 1 Subspace - Applications (Public Parent Space)', () => {
   });
 
   test.describe('Subspace Discovery via Public Parent', () => {
-    // COULD NOT MAKE WORK: the private subspace is not listed in the parent's Subspaces grid for a non-member ("No subspaces found"), and the lib's Space.subspaces read answers [] even for the platform admin, so it is not clear whether Phoenix withholds restricted subspaces or the listing source differs; not attributed (2026-12-03).
-    test.skip('1.1 Non-parent-member can see L1 subspace card from public L0 space (COULD NOT MAKE WORK: private subspace not listed)', async () => {
+    test('1.1 Non-parent-member can see L1 subspace card from public L0 space', async () => {
       const page = nonSpaceMemberPage;
       const spaceNameId = baseScenario.space.nameId;
       const subspaceName = baseScenario.subspace.about.profile.displayName;
@@ -191,8 +190,7 @@ test.describe('Level 1 Subspace - Applications (Public Parent Space)', () => {
       await expect(successHeading).not.toBeVisible();
     });
 
-    // CLIENT GAP: the subspace settings route is gated by NonSpaceAdminRedirect, which reads the legacy `SpacePrivileges` (`lookup.space.authorization.myPrivileges`) query Phoenix does not serve, so a subspace admin (roles admin+member, can.manageMembers true) is sent to /restricted ("Access Restricted"; 2026-12-03).
-    test.skip('1.3 View Pending Application as Subspace Admin (CLIENT GAP: subspace settings gated on legacy SpacePrivileges)', async () => {
+    test('1.3 View Pending Application as Subspace Admin', async () => {
       const page = subspaceAdminPage;
       const spaceNameId = baseScenario.space.nameId;
       const subspaceNameId = baseScenario.subspace.nameId;
@@ -274,8 +272,12 @@ test.describe('Level 1 Subspace - Applications (Public Parent Space)', () => {
       await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     });
 
-    // CLIENT GAP: the phoenix client's Pending Memberships table renders no Approve / Reject / "Reject and remove application" action: useCommunityTabData compares the request's availableEvents to ApplicationEvent.APPROVE/REJECT/ARCHIVE ('APPROVE', upper case) while Phoenix answers 'approve', 'reject' (lower case; readRequests as space admin, 2026-12-03), so canApprove/canReject are always false and the row carries only the view (eye) action.
-    test.skip('2.1 Approve non-parent-member application to L1 Subspace (CLIENT GAP: no Approve/Reject action in the pending table — availableEvents case mismatch)', async () => {
+    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
+    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
+    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
+    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
+    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
+    test.skip('2.1 Approve non-parent-member application to L1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application from the non-parent-member
@@ -323,8 +325,12 @@ test.describe('Level 1 Subspace - Applications (Public Parent Space)', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'approved', baseScenario.subspace.about.profile.displayName);
     });
 
-    // CLIENT GAP: the phoenix client's Pending Memberships table renders no Approve / Reject / "Reject and remove application" action: useCommunityTabData compares the request's availableEvents to ApplicationEvent.APPROVE/REJECT/ARCHIVE ('APPROVE', upper case) while Phoenix answers 'approve', 'reject' (lower case; readRequests as space admin, 2026-12-03), so canApprove/canReject are always false and the row carries only the view (eye) action.
-    test.skip('2.2 Reject non-parent-member application to L1 Subspace (CLIENT GAP: no Approve/Reject action in the pending table — availableEvents case mismatch)', async () => {
+    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
+    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
+    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
+    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
+    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
+    test.skip('2.2 Reject non-parent-member application to L1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application
