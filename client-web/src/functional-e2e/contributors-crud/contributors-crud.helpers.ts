@@ -10,7 +10,14 @@ import {
   type GraphqlActor,
   type TestUserAccount,
 } from '@alkemio/tests-lib';
+import { readRoute } from '@alkemio/tests-lib/domain/crud';
+import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
+import {
+  addOrganizationAssociate,
+  createTestOrganization,
+  type TestOrganization,
+} from '../helpers/organization.helper';
 import {
   baseUrl,
   expectMutationAnswered,
@@ -23,10 +30,12 @@ import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpac
  * (alkem-io/alkemio#1699). Every walk owns its data: disposable users for
  * anything that is edited. The harness personas are only ever read.
  *
- * PHOENIX GAP: Phoenix serves no createOrganization / createVirtualContributor
- * and no user / organization / VC deletion, so the organisation and VC walks are
- * skipped, and the organisation / VC helpers below are documented no-ops or
- * reads that find nothing.
+ * Phoenix (78226a9, probed 2026-12-07): organisations are created with
+ * `createOrganization` and deleted by parking them (`parkActor`, SCRUB: the id
+ * stays, the organisation no longer resolves or lists); virtual contributors are
+ * created with `createAgent`. PHOENIX GAP: a virtual contributor cannot be
+ * deleted (`parkActor` answers VALIDATION for an agent: parking is declared for
+ * users, guests and organisations only), so `deleteVcIfPresent` stays a no-op.
  */
 
 export { baseUrl };
@@ -37,9 +46,11 @@ export const runId = (): string => UniqueIDGenerator.getID();
 // ---------------------------------------------------------------- seeding
 
 /**
- * An "organisation scenario". PHOENIX GAP: organisations cannot be created, so
- * this builds the factory's space-only scenario (its `organization` is an empty
- * placeholder); kept for the importers that only need a scenario.
+ * An "organisation scenario". The Phoenix scenario factory does not create an
+ * organisation (it hosts the Space on the platform admin's account), so this
+ * builds the factory's space-only scenario and its `organization` is an empty
+ * placeholder; a walk that needs a run-owned organisation uses
+ * `seedOrganization`. Kept for the importers that only need a scenario.
  */
 export const seedOrganizationScenario = async (
   name: string,
@@ -94,6 +105,13 @@ export const registerDisposableUser = async (
   };
 };
 
+/** The account (the host of Spaces, virtual contributors and packs) of a disposable user registered in this worker. */
+export const disposableAccountId = (user: DisposableUser): string => {
+  const account = accounts.get(user.id);
+  if (!account) throw new Error(`disposableAccountId: ${user.email} was not registered in this worker`);
+  return account.accountId;
+};
+
 /** The lib actor of a disposable user registered in this worker (its own session), else its email. */
 export const disposableActor = (user: DisposableUser): GraphqlActor => {
   const account = accounts.get(user.id);
@@ -116,14 +134,29 @@ export const deleteDisposableUser = async (
 };
 
 /**
- * Makes a user an Associate of an organisation. PHOENIX GAP: organisations
- * cannot be created, so there is no run-owned organisation to associate with.
+ * A run-owned organisation, created by the platform admin (who becomes its
+ * associate and admin; a new organisation has no owner). `displayName` must be
+ * run-unique: display names are unique among organisations, and the handle
+ * (`nameID`) is derived from it.
+ */
+export const seedOrganization = (displayName: string): Promise<TestOrganization> =>
+  createTestOrganization({ displayName });
+
+export type { TestOrganization };
+
+/**
+ * Makes a disposable user an Associate of an organisation the way Phoenix
+ * admits one: the platform admin invites, the user accepts (there is no
+ * direct grant; the organisation id is the resource, the legacy roleSetId).
  */
 export const associateUser = async (
-  _userId: string,
-  _organizationId: string
+  user: DisposableUser,
+  organizationId: string
 ): Promise<void> => {
-  throw new Error('PHOENIX GAP: organisations cannot be created (no createOrganization)');
+  await addOrganizationAssociate(organizationId, {
+    id: user.id,
+    actor: disposableActor(user),
+  });
 };
 
 /** Ids of the users holding `role` (e.g. 'associate', 'admin') on an organisation (its members, Phoenix-side). */
@@ -139,34 +172,18 @@ export const usersInOrgRole = async (
     `members(${organizationId}, ${role})`
   ).members.edges.map(e => e.node.actor.id);
 
-// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no resolve(url) read yet (listed as a wanted lib addition)
-const ORGANIZATION_BY_HANDLE = /* GraphQL */ `
-  query CrudOrganizationByHandle($url: String!) {
-    resolve(url: $url) {
-      node {
-        id
-        entityType
-      }
-    }
-  }
-`;
-
 /**
  * The id behind an organisation nameID (handle), read by the platform admin,
- * or null when nothing resolves at `/organization/<nameId>`.
+ * or null when nothing resolves at `/organization/<nameId>` (never created, or
+ * deleted: a parked organisation no longer resolves).
  */
 export const organizationIdByNameId = async (
   nameId: string
 ): Promise<string | null> => {
-  const result = await execute<
-    { resolve: { node: { id: string; entityType: string } | null } },
-    { url: string }
-  >(
-    ORGANIZATION_BY_HANDLE,
-    { url: `/organization/${nameId}` },
-    TestUser.GLOBAL_ADMIN
-  );
-  const node = result.data?.resolve?.node;
+  const node = must(
+    await readRoute(`/organization/${nameId}`, TestUser.GLOBAL_ADMIN),
+    `resolve(/organization/${nameId})`
+  ).resolve.node;
   return node && node.entityType.toLowerCase() === 'organization' ? node.id : null;
 };
 
@@ -220,19 +237,23 @@ export const readUserRecord = async (id: string): Promise<UserRecord> => {
 };
 
 /**
- * Deletes an organisation a walk created, if it still exists.
- * PHOENIX GAP: there is no organisation creation or deletion, so nothing a
- * walk owns can exist; a documented no-op.
+ * Deletes an organisation a walk created, if it still exists: on Phoenix the
+ * platform admin parks it (SCRUB). A no-op for undefined or for a nameID that
+ * no longer resolves. An organisation that still hosts a Space or a virtual
+ * contributor is refused (CONFLICT) and stays.
  */
 export const deleteOrganizationIfPresent = async (
-  _nameId: string | undefined
+  nameId: string | undefined
 ): Promise<void> => {
-  return;
+  if (!nameId) return;
+  const id = await organizationIdByNameId(nameId);
+  if (!id) return;
+  must(await parkActor(id, TestUser.GLOBAL_ADMIN), `park organisation ${nameId}`);
 };
 
 /**
- * Deletes a VC a walk seeded. PHOENIX GAP: there is no VC creation or
- * deletion, so nothing a walk owns can exist; a documented no-op.
+ * Deletes a VC a walk seeded. PHOENIX GAP: a virtual contributor cannot be
+ * deleted (see the file header), so the VC stays; a documented no-op.
  */
 export const deleteVcIfPresent = async (_id: string | undefined): Promise<void> => {
   return;
@@ -336,7 +357,9 @@ export const deleteOrganizationInAdmin = async (
   });
   // The row leaves the list before the delete round trip has finished: wait
   // for the mutation's answer, or a read-back right after races the delete.
-  const deleted = expectMutationAnswered(page, 'deleteOrganization');
+  // Phoenix deletes an organisation by parking it (NativeAdminParkOrganization:
+  // parkActor, mode SCRUB).
+  const deleted = expectMutationAnswered(page, 'parkActor');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await deleted();
   await expect(confirm).toBeHidden();
