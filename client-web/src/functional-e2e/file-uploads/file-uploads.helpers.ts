@@ -9,26 +9,46 @@ import { must } from '../helpers/lib-actor.helper';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
- * CLIENT GAP: the phoenix client still uploads reference files through the
- * legacy `uploadFile` multipart mutation (src/main/crdPages/utils/useReferenceFileUpload.ts),
- * gallery images through `uploadVisual` + `addVisualToMediaGallery`
- * (src/domain/collaboration/mediaGallery/useUploadMediaGalleryVisuals.ts) and
- * chat attachments through `uploadFile` (unifiedChat/attachments) — none of
- * which Phoenix serves (its upload is `requestUpload` + PUT). The walks are
- * ported to Phoenix preconditions/read-backs and skipped until the client
- * moves to `requestUpload`.
+ * Why the reference-file walks (RF-1, RF-2) do not run, as reproduced on 2026-12-07 against phoenix `78226a9` and
+ * client-web `60a2f211f`. The client no longer uploads through the legacy multipart mutations: it sends Phoenix
+ * `requestUpload` + one PUT (`useNativeReferenceFileUpload`), and the walks are ported to that. Two product defects
+ * remain:
+ *
+ * 1. PHOENIX DEFECT, blocks both cases. Edit Post shows no "Attach file" on a reference row. The dialog reads the
+ *    post's upload verdict with `query NativeStorageOwner { config { storage { … } } node(id: <post>) { ... on Post
+ *    { can { privileges } } } }`; Phoenix answers `errors: [{ message: "unavailable", path: ["node", "can",
+ *    "privileges"], extensions: { code: "UNAVAILABLE" } }], data: { node: null }` (resolver `field_gate.go` ›
+ *    `canField`: a post read through `node` refuses `privileges`), while `post(id: <post>) { can { privileges } }`
+ *    answers `[…, "FILE_UPLOAD", …]` for the same viewer. With no verdict the client offers no upload
+ *    (`useStorageConfig` → `storageConfig: undefined`), and says nothing.
+ * 2. CLIENT DEFECT, behind it (RF-1). A reference whose URL is an uploaded file is saved with a broken address: the
+ *    row holds `/api/files/<id>`, the save sends `upsertLink(uri: "https:///api/files/<id>")`
+ *    (`CalloutFormConnector` and `calloutFormMapper` run `ensureHttps` over the row), Phoenix stores it as sent, and
+ *    the post renders a link that resolves to `https://api/files/<id>`. Seen with the storage read of defect 1
+ *    answered by hand in a probe, and with no intervention at all on Create Post, where "Attach file" is offered.
+ *
+ * Also seen behind defect 1 (RF-2): the server refuses the executable at the grant (`MIME_NOT_ALLOWED`, code
+ * VALIDATION) and stores nothing, as it should, but the toast the user gets reads "MIME_NOT_ALLOWED".
+ */
+export const REFERENCE_UPLOAD_DEFECT =
+  'PHOENIX DEFECT: Edit Post offers no "Attach file" — the client reads the post\'s upload verdict through node(id) { ... on Post { can { privileges } } }, which Phoenix answers UNAVAILABLE (post(id).can.privileges is served). CLIENT DEFECT behind it: a saved file reference is stored as https:///api/files/<id>';
+
+/**
+ * NOT REVISITED (us3, @local-stack, outside the nightly): the reason below is stale. Today's client sends a chat
+ * attachment to Matrix media (`POST /_matrix/media/v3/upload`, `userMessaging/matrix/nativeRoomMedia.ts`), not through
+ * the legacy `uploadFile` mutation; the walk has not been ported to that or run.
  */
 export const UPLOAD_CLIENT_GAP =
-  'CLIENT GAP: the phoenix client uploads through legacy uploadFile / addVisualToMediaGallery multipart mutations, not Phoenix requestUpload + PUT';
+  'CLIENT GAP (stale, not revisited): written when chat attachments uploaded through the legacy uploadFile mutation; the client now uploads to Matrix media and the walk is not ported to it';
 
 /**
  * Shared steps for W2 journey 11 (docs/qa/server-rebuild/plan.md § W2 row 11):
  * a file uploaded through the UI is read back from storage. The oracle is
  * always the same three-part read-back:
- *   1. the server holds a document for it (lib `readCalloutStoredFiles` /
- *      `readConversationStoredFiles`) with the expected MIME type and size;
- *   2. the URL the server hands out serves exactly the uploaded bytes with
- *      that MIME type (lib `downloadStoredFile`);
+ *   1. the server holds a file for it (`calloutFiles`: the post's links,
+ *      gallery images and `files` listing) with the expected MIME type and size;
+ *   2. the URL the server hands out (`/api/files/<id>`) serves exactly the
+ *      uploaded bytes with that MIME type (`downloadStoredFile`);
  *   3. somebody without access to the container is refused that URL.
  */
 
@@ -188,11 +208,11 @@ export const expectServesExactly = async (
 /**
  * The negative half: `actor` (no access to the container) is refused the URL
  * with the authorization denial, and is not handed the bytes in a
- * "successful" error page either. file-service answers 403 "insufficient
- * privileges" on both the document route and the by-reference route
- * (`public_handler.go › serveAuthorizedDocument`). A 401 (no actor identity),
- * 404 (no such document) or 400 (bad by-reference query) is a refusal for the
- * wrong reason, so the status is exact.
+ * "successful" error page either. Phoenix's file container answers 403
+ * `{"error":"file_access_denied"}` on `/api/files/<id>` (seen 2026-12-07 for
+ * a signed-in outsider of a private Space). A 401 (no actor identity) or a
+ * 404 (no such file) is a refusal for the wrong reason, so the status is
+ * exact.
  */
 export const expectDownloadRefused = async (
   url: string,
@@ -240,31 +260,63 @@ export const pickFile = async (
   await (await chooser).setFiles(payload);
 };
 
+/** The file container's answer to an upload PUT (phoenix `cmd/file/upload.go` › `uploadResponse`). */
+export type PublishedFile = { id: string; mime: string; size: number; reused: boolean };
+
+/** The two answers of one browser upload: core's grant, then the file container's receipt of the bytes. */
+export type UploadAnswers = { grant: Promise<Response>; put: Promise<Response> };
+
 /**
- * Starts waiting for the browser's next file upload and returns its answer.
- * Create it BEFORE the pick. A GraphQL file upload is the only multipart
- * request these pages send (the Upload scalar travels by the multipart
- * request spec, whose body a text match on the operation cannot see), so the
- * content type identifies it.
+ * Starts waiting for the answer to the browser's next `requestUpload` mutation: core's upload grant (a token and the
+ * bucket URL), or its refusal as GraphQL errors (`MIME_NOT_ALLOWED`, a size limit, no privilege). Create it BEFORE
+ * the pick.
  */
-export const uploadAnswered = (page: Page): Promise<Response> =>
+export const uploadGrantAnswered = (page: Page): Promise<Response> =>
   page.waitForResponse(
     response =>
       response.url().includes('graphql') &&
-      (response.request().headers()['content-type'] ?? '').startsWith(
-        'multipart/form-data'
-      ),
+      response.request().method() === 'POST' &&
+      (response.request().postData() ?? '').includes('requestUpload('),
     { timeout: 60_000 }
   );
 
-/** The upload's answer carried no GraphQL errors (an HTTP 200 alone does not say so). */
+/**
+ * Starts waiting for both answers of the browser's next upload. A Phoenix upload is two requests: `requestUpload`
+ * (the grant), then one PUT of the bytes to `/api/storage/<bucket>/files`, which publishes the file and attaches it
+ * to the slot the grant named. Create it BEFORE the pick; for an upload that must be refused at the grant, wait for
+ * `uploadGrantAnswered` alone (no PUT follows a refusal).
+ */
+export const uploadAnswered = (page: Page): UploadAnswers => {
+  const grant = uploadGrantAnswered(page);
+  const put = page.waitForResponse(
+    response =>
+      response.request().method() === 'PUT' &&
+      /\/api\/storage\/[0-9a-f-]{36}\/files$/.test(new URL(response.url()).pathname),
+    { timeout: 60_000 }
+  );
+  // A refused grant fails the walk at the grant; the PUT that then never comes must not also surface as an
+  // unhandled rejection.
+  put.catch(() => undefined);
+  return { grant, put };
+};
+
+/**
+ * The upload was granted without GraphQL errors (an HTTP 200 alone does not say so) and the file container published
+ * a NEW file for the bytes (201; a 200 is a replacement or a deduplicated retry, which run-unique bytes rule out).
+ * Returns the published file.
+ */
 export const expectUploadAccepted = async (
-  answer: Promise<Response>
-): Promise<void> => {
-  const response = await answer;
-  expect(response.ok(), 'upload HTTP status').toBe(true);
-  const body = (await response.json()) as { errors?: unknown[] };
-  expect(body.errors, 'upload GraphQL errors').toBeUndefined();
+  answers: UploadAnswers
+): Promise<PublishedFile> => {
+  const grant = await answers.grant;
+  expect(grant.ok(), 'requestUpload HTTP status').toBe(true);
+  const granted = (await grant.json()) as { errors?: unknown[] };
+  expect(granted.errors, 'requestUpload GraphQL errors').toBeUndefined();
+  const put = await answers.put;
+  expect(put.status(), 'upload PUT status').toBe(201);
+  const published = (await put.json()) as PublishedFile;
+  expect(published.reused, 'the upload published a new file').toBe(false);
+  return published;
 };
 
 /** Width and height from a PNG's IHDR chunk; throws on anything that is not a PNG. */

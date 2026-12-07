@@ -107,8 +107,8 @@ memberFixture.test.describe.serial('Callout Contributions - Member', () => {
     }
   );
 
-  memberFixture.test.skip(
-    '6.4 Edit Own Contribution - As Space Member (CLIENT GAP: contribution create/edit send legacy createContributionOnCallout / updatePost on the legacy schema)',
+  memberFixture.test(
+    '6.4 Edit Own Contribution - As Space Member',
     async ({ page }) => {
       memberFixture.test.setTimeout(45_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);

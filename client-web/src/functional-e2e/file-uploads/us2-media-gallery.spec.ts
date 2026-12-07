@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { createPngFixture, PostKind, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
-  expectMutationAnswered,
   openPersonaPage,
   teardownScenario,
   type PersonaPage,
@@ -24,7 +23,6 @@ import {
   expectUploadAccepted,
   uploadAnswered,
   type UploadPayload,
-  UPLOAD_CLIENT_GAP,
 } from './file-uploads.helpers';
 import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
@@ -35,9 +33,6 @@ import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
  * actor `space.admin` (Space admin) · member `space.member` (downloads only)
  * · outsider `non.space` (read-only use)
  */
-// CLIENT GAP: "Add images" still sends the legacy uploadVisual + addVisualToMediaGallery mutations.
-test.skip(true, UPLOAD_CLIENT_GAP);
-
 const uid = UniqueIDGenerator.getID();
 let scenario: OrganizationWithSpaceModel | undefined;
 let admin: PersonaPage | undefined;
@@ -101,15 +96,15 @@ test('MG-1 — the space admin adds an image to a media gallery; storage serves 
   expect(before.images, 'the gallery starts empty').toEqual([]);
 
   const dialog = await openCalloutDialog(page, gallery.url, gallery.title);
-  const added = expectMutationAnswered(page, 'addVisualToMediaGallery');
+  // Phoenix: one upload into the post's gallery slot both stores the image and adds it to the gallery (legacy
+  // uploadVisual + addVisualToMediaGallery).
   const uploaded = uploadAnswered(page);
   await pickFile(
     page,
     dialog.getByRole('button', { name: /Add images/ }),
     payload
   );
-  await added();
-  await expectUploadAccepted(uploaded);
+  const published = await expectUploadAccepted(uploaded);
   // The gallery shows the new image, named by the file's base name.
   await expect(
     dialog.getByRole('img', { name: altText, exact: true }).first()
@@ -122,6 +117,7 @@ test('MG-1 — the space admin adds an image to a media gallery; storage serves 
     images.map(v => v.alt),
     'exactly the one image, with the alt text the client sent'
   ).toEqual([altText]);
+  expect(images[0].file.id, 'the gallery image is the file the upload published').toBe(published.id);
   const imageUrl = images[0].file.url;
   const stored = after.files.find(f => f.id === images[0].file.id);
   expect(

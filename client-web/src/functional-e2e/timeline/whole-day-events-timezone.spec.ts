@@ -231,8 +231,7 @@ test('UI-C1: a 23->25 July whole-day event highlights exactly 3 calendar cells',
 });
 
 // --- UI-D1: whole-day events have no time-of-day ---------------------------
-// CLIENT GAP: the phoenix client's calendar never offers "Add event" / edit / delete — useCalendarEvents (src/domain/timeline/calendar/useCalendarEvents.ts:302) returns the hard-coded NO_PRIVILEGES, and create/update/delete still send the legacy createCalendarEvent/updateCalendarEvent/deleteCalendarEvent with calendarID undefined.
-test.skip('UI-D1: toggling "Whole day" removes Start time, End time and Duration (CLIENT GAP: no "Add event" — calendar privileges hard-coded off in the phoenix client)', async ({
+test('UI-D1: toggling "Whole day" removes Start time, End time and Duration', async ({
   browser,
 }) => {
   const context = await openCalendarIn(browser, 'Europe/Sofia');

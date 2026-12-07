@@ -47,9 +47,9 @@ import {
  *
  * Phoenix port: the fixture (a PUBLIC Space with an OPEN membership and one Subspace, disposable identities brought
  * in by invite + accept / direct Subspace grant, three Forms seeded as `form` posts) goes through
- * form-callout-framing.helpers.ts. Responses are submitted and read through the lib (`form_response` child posts);
- * the UI's own response list, "View responses" and the edit dialog's saves are CLIENT GAP (legacy GraphQL, see the
- * helpers file).
+ * form-callout-framing.helpers.ts. Responses are submitted and read through the lib (`form_response` child posts).
+ * The steps marked CLIENT GAP below were cut on 3 December, when the client's Form box still ran on legacy GraphQL; it
+ * is native today (see the helpers file). "View responses" is held back by a PHOENIX DEFECT (AS5).
  */
 
 const RUN = formRunId();
@@ -123,9 +123,11 @@ const MARK = {
   as6Answer: `US3-AS6-ANSWER-${RUN}`,
 };
 
-// PHOENIX GAP: `Post.can.readAllResponses` / `can.moderateResponses` read false for every reader probed (member,
-// Subspace admin, platform admin) even where that reader lists or deletes every response, so the lookups below
-// assert what is listed, not those flags.
+// PHOENIX DEFECT (re-measured 2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }`
+// answers false for every reader, also for the Form's Subspace admin and the platform admin, who get true for the
+// same Form through `node(id)` and `subtree` and who list and delete every response. The lib's `readPost` and the
+// client's CalloutFormSummary both read through `post(id)`, so the lookups below assert what is listed, not those
+// flags.
 test.describe.configure({ mode: 'serial' });
 
 // File level, so it also runs when a failure retires the worker mid-file.
@@ -241,9 +243,27 @@ test.describe('US3 — control who can see responses', { tag: ['@forge-acceptanc
     expect(await lookupAs('m2', widen)).toMatchObject({ total: 0 });
   });
 
-  // CLIENT GAP: "View responses" lists responses with the legacy calloutFormResponses query (Phoenix: VALIDATION
-  // "invalid"; the Form box shows "The responses could not be loaded.").
-  test.skip('US3-AS5 the Space admin reads every response through View responses (CLIENT GAP)', () => {});
+  // PHOENIX DEFECT (see the note above the describe): the client offers "View responses" only when
+  // `post(id).can.readAllResponses` is true (CalloutFramingFormConnector, query CalloutFormSummary). Phoenix answers
+  // false there for the platform admin, so the Form box shows the fill-in and no "View responses" button (observed
+  // 2026-12-07; the Subspace admin sees the same). The walk below passed with that one answer patched to true in the
+  // browser; un-skip it when `post(id)` answers as `node(id)` does.
+  test.skip('US3-AS5 the Space admin reads every response through View responses (PHOENIX DEFECT: post(id).can.readAllResponses is false for admins, so View responses is not offered)', async ({
+    browser,
+  }) => {
+    await submitName('m2', formAdmins, 'admins', MARK.m2OnAdmins);
+
+    const page = await signInAs(browser, TestUserManager.users.globalAdmin.email, contexts);
+    const dialog = await openForm(page, formAdmins);
+    await expect(dialog.getByRole('button', { name: 'View responses (2)' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'View responses (2)' }).click();
+    const table = page.getByRole('dialog', { name: 'Form responses' });
+    await expect(table.getByRole('cell', { name: MARK.m1OnAdmins })).toBeVisible();
+    await expect(table.getByRole('cell', { name: MARK.m2OnAdmins })).toBeVisible();
+    await expect(table.getByText('Showing 2 of 2')).toBeVisible();
+    await evidence(page, 'US3-AS5-admin-view-responses');
+    await page.close();
+  });
 
   test('US3-AS6 a response surfaces only as a response of its Form, and only to permitted readers', async () => {
     // Phoenix model: a response IS a child post of the Form (no separate lookup.calloutFormResponses, no Callout /
@@ -293,7 +313,7 @@ test.describe('US3 — control who can see responses', { tag: ['@forge-acceptanc
     browser,
   }) => {
     await submitName('a2', formAdmins, 'admins', MARK.a2Own);
-    // As admin, A2 lists every response (the can.moderateResponses flag is a PHOENIX GAP, see the file head).
+    // As admin, A2 lists every response (`post(id).can.moderateResponses` is a PHOENIX DEFECT, see the file head).
     expect((await lookupAs('a2', formAdmins)).texts).toContain(MARK.m1OnAdmins);
 
     // Demote A2 to plain member of the Sub.

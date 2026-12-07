@@ -33,11 +33,14 @@ export const dateLabelRe = (d: Date): RegExp =>
  * toggle side-effects, and the falsy-guarded duration update — is exercised end to
  * end, not bypassed by API seeding.
  *
- * Selectors verified live against the running app (react-day-picker v8):
+ * Selectors verified live against the running app (react-day-picker v9, 2026-12-07):
  *   - date pickers are popover calendars: trigger button aria-label = field label,
  *     trigger TEXT = date-fns 'PPP' of the current value ("December 3rd, 2026");
- *   - the popover month caption is `div[role="presentation"]` = "December 2026";
- *   - day cells are `button[name="day"]`; adjacent-month cells carry `.day-outside`.
+ *   - the popover month caption is a `status` element = "December 2026", stepped with
+ *     "Go to the Previous Month" / "Go to the Next Month";
+ *   - a day cell is a button named by its full date ("Tuesday, December 8th, 2026",
+ *     with "Today, " before and ", selected" after where they apply), so an
+ *     adjacent-month cell can never match the target's month.
  */
 export class CalendarEventFormPage {
   constructor(
@@ -101,23 +104,20 @@ export class CalendarEventFormPage {
 
     const wanted = monthYear(target);
     const wantIdx = target.getFullYear() * 12 + target.getMonth();
-    const caption = pop.locator('div[role="presentation"]').first();
+    const caption = pop.getByRole('status');
+    await expect(caption).toHaveText(/^[A-Z][a-z]+ \d{4}$/);
     for (let i = 0; i < 36; i++) {
       const shown = (await caption.textContent())?.trim() ?? '';
       if (shown === wanted) break;
       const [name, yr] = shown.split(' ');
       const shownIdx = Number(yr) * 12 + MONTHS.indexOf(name);
-      const dir = wantIdx > shownIdx ? 'Go to next month' : 'Go to previous month';
+      const dir = wantIdx > shownIdx ? /^Go to the next month$/i : /^Go to the previous month$/i;
       await pop.getByRole('button', { name: dir }).click();
       await expect(caption).not.toHaveText(shown);
     }
     await expect(caption).toHaveText(wanted);
 
-    const dayNum = String(target.getDate());
-    await pop
-      .locator('button[name="day"]:not(.day-outside)', { hasText: new RegExp(`^${dayNum}$`) })
-      .first()
-      .click();
+    await pop.getByRole('button', { name: dateLabelRe(target) }).click();
     // Popover closes on select; assert the trigger now reflects the chosen date.
     await expect(this.page.getByRole('button', { name: fieldLabel })).toContainText(
       dateLabelRe(target)

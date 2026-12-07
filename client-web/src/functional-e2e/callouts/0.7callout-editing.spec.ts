@@ -140,8 +140,8 @@ adminFixture.test.describe.serial('Callout Editing', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '3.4 Publish Draft Callout - As Space Admin (CLIENT GAP: publish sends legacy updateCalloutVisibility)',
+  adminFixture.test(
+    '3.4 Publish Draft Callout - As Space Admin',
     async ({ page, browser }) => {
       adminFixture.test.setTimeout(90_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);

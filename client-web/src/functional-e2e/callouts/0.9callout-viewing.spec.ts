@@ -108,8 +108,8 @@ adminFixture.test.describe.serial('Callout Viewing', () => {
   );
 
   // The member cases below publish/unpublish through the lib, so they do not depend on this one.
-  adminFixture.test.skip(
-    '2.1 View Published Callout - As Space Admin (CLIENT GAP: Publish sends legacy updateCalloutVisibility; the callout stays DRAFT)',
+  adminFixture.test(
+    '2.1 View Published Callout - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
