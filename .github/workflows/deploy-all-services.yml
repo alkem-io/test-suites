@@ -13,6 +13,7 @@ name: Deploy All Services to Test Environment
 # disabled (dev-orchestration phoenix/README.md, "Taking the host over").
 #
 # Manifests, routes, Kratos, Hydra and PostgreSQL are not deployed here (dev-orchestration, phoenix/overlays/test).
+# The nightly moves PostgreSQL to the image phoenix develop needs in cleanup-database.yml, before this runs.
 # Needs PAT_GITHUB_WORKFLOWS with Actions read/write and Contents read on alkem-io/phoenix, alkem-io/client-web
 # and alkem-io/documentation.
 
