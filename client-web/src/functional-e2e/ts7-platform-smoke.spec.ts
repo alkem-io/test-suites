@@ -66,7 +66,8 @@ test.describe(
     // the version is read from the npm environment. Defect record for the
     // lead: test-suites#724. Un-skip when the deployed server reports its
     // version.
-    // PHOENIX GAP: `config.versions` is null on the local stack.
+    // PHOENIX GAP: `config.versions` is null on the local stack (re-checked 2026-12-07, Phoenix 78226a9: the
+    // anonymous `config` read answers `versions: null`).
     test.skip('US2-AS2b: the platform configuration reports the server version (test-suites#724)', async () => {
       const response = await readPlatformConfig('anonymous');
       expect(response.data?.config.versions?.server).toMatch(/^\d+\.\d+\.\d+/);
