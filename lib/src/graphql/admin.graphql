@@ -1,0 +1,395 @@
+# Creation and administration of organisations, virtual contributors, packs, hubs, plans, API keys and the space
+# structure writes (move, status, transfer, promotion). Served since phoenix develop 78226a9 (exercised 2026-12-07).
+
+query AdminNode($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on Organization {
+      handle
+      about {
+        displayName
+      }
+      verification
+      settings
+      domain
+    }
+    ... on Agent {
+      handle
+      about {
+        displayName
+      }
+      listed
+      searchVisibility
+      promote
+    }
+    ... on InnovationPack {
+      about {
+        displayName
+      }
+      host {
+        id
+      }
+    }
+    ... on InnovationHub {
+      about {
+        displayName
+      }
+      host {
+        id
+      }
+      hubListed: listed
+      hubSearchVisibility: searchVisibility
+    }
+    ... on Space {
+      handle
+      status
+      depth
+      parent {
+        id
+      }
+      planAssignments {
+        id
+        externalRef
+        plan {
+          id
+          name
+        }
+      }
+    }
+  }
+}
+
+mutation CreateOrganization($blueprint: JSON!, $handle: String) {
+  createOrganization(blueprint: $blueprint, handle: $handle) {
+    node {
+      __typename
+      id
+    }
+  }
+}
+
+mutation SetOrganizationVerification($id: UUID!, $event: String!) {
+  setOrganizationVerification(id: $id, event: $event) {
+    id
+    verification
+  }
+}
+
+mutation CreateAgent($account: UUID!, $blueprint: JSON!, $handle: String) {
+  createAgent(account: $account, blueprint: $blueprint, handle: $handle) {
+    node {
+      __typename
+      id
+    }
+  }
+}
+
+mutation UpdateAgent($id: UUID!, $config: JSON, $knowledge: UUID, $listed: Boolean, $searchVisibility: SearchVisibility) {
+  updateAgent(id: $id, config: $config, knowledge: $knowledge, listed: $listed, searchVisibility: $searchVisibility) {
+    id
+    listed
+    searchVisibility
+  }
+}
+
+mutation ConvertAgentKnowledge($agent: UUID!) {
+  convertAgentKnowledge(agent: $agent) {
+    id
+  }
+}
+
+mutation CreateCatalogue($input: CreateCatalogueInput!) {
+  createCatalogue(input: $input) {
+    __typename
+    id
+  }
+}
+
+mutation UpdateCatalogue($input: UpdateCatalogueInput!) {
+  updateCatalogue(input: $input) {
+    __typename
+    id
+  }
+}
+
+mutation MoveSpace($id: UUID!, $parent: UUID!, $account: UUID, $autoInvite: Boolean, $message: String) {
+  moveSpace(id: $id, parent: $parent, account: $account, autoInvite: $autoInvite, message: $message) {
+    id
+    depth
+    parent {
+      id
+    }
+  }
+}
+
+mutation SetSpaceStatus($id: UUID!, $event: String!) {
+  setSpaceStatus(id: $id, event: $event) {
+    id
+    status
+  }
+}
+
+mutation Transfer($id: UUID!, $account: UUID!) {
+  transfer(id: $id, account: $account) {
+    __typename
+    id
+  }
+}
+
+mutation SetPromotion($id: UUID!, $promote: Boolean!) {
+  setPromotion(id: $id, promote: $promote) {
+    id
+    promote
+  }
+}
+
+mutation UpsertPlan($input: PlanInput!) {
+  upsertPlan(input: $input) {
+    id
+    name
+    scope
+    tier
+    sortOrder
+    enabled
+  }
+}
+
+mutation DeletePlan($id: UUID!) {
+  deletePlan(id: $id)
+}
+
+mutation MintApiKey($input: MintKeyInput!) {
+  mintApiKey(input: $input) {
+    plaintext
+    key {
+      id
+      name
+      scopes
+      status
+      expiresAt
+    }
+  }
+}
+
+mutation RevokeApiKey($id: UUID!) {
+  revokeApiKey(id: $id) {
+    id
+    status
+  }
+}
+
+query ViewerApiKeys {
+  viewer {
+    id
+    apiKeys {
+      id
+      name
+      scopes
+      status
+    }
+  }
+}
+
+mutation ParkActor($id: UUID!, $mode: ParkMode!) {
+  parkActor(id: $id, mode: $mode) {
+    id
+    mode
+  }
+}
+
+mutation RestoreActor($id: UUID!) {
+  restoreActor(id: $id) {
+    __typename
+    id
+  }
+}
+
+mutation AdminChangeEmail($user: UUID!, $email: String!, $reason: String!, $approver: ApproverInput!) {
+  adminChangeEmail(user: $user, email: $email, reason: $reason, approver: $approver) {
+    status
+    user {
+      id
+    }
+  }
+}
+
+mutation DeleteCatalogue($id: UUID!) {
+  deleteCatalogue(id: $id) {
+    deletedId
+  }
+}
+
+# A pack, hub or virtual contributor as one viewer reads it (visibility and what the viewer may do).
+query CatalogueView($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on InnovationPack {
+      about {
+        displayName
+      }
+      templateCount
+      packListed: listed
+      packSearchVisibility: searchVisibility
+      can {
+        update
+        delete
+      }
+    }
+    ... on InnovationHub {
+      subdomain
+      can {
+        update
+        delete
+      }
+    }
+    ... on Agent {
+      about {
+        displayName
+      }
+      listed
+      searchVisibility
+      account {
+        id
+      }
+    }
+  }
+}
+
+# What an account hosts, read through the account of its host (the account view).
+query HostedOnAccount($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on User {
+      account {
+        id
+        hosted {
+          ...HostedIds
+        }
+      }
+    }
+    ... on Organization {
+      account {
+        id
+        hosted {
+          ...HostedIds
+        }
+      }
+    }
+  }
+}
+
+# What a user hosts, read on their profile (the visibility-filtered view).
+query HostedOnProfile($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on User {
+      hosted {
+        ...HostedIds
+      }
+    }
+  }
+}
+
+fragment HostedIds on HostedResources {
+  packs {
+    id
+  }
+  agents {
+    id
+  }
+  homepages {
+    id
+  }
+  spaces {
+    id
+  }
+}
+
+query ViewerAccountAllowance {
+  viewer {
+    account {
+      id
+      canAcceptTransfer
+      entitlements {
+        name
+        limit
+        usage
+      }
+    }
+  }
+}
+
+# A space as one viewer reads it after a move: where it is, who it has, what the viewer may do.
+query SpacePlacement($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on Space {
+      handle
+      url
+      depth
+      sortOrder
+      audience
+      status
+      settings
+      memberCount
+      about {
+        displayName
+      }
+      host {
+        id
+      }
+      subspaces {
+        id
+      }
+      parent {
+        id
+      }
+      leads {
+        id
+      }
+      entitlements {
+        name
+      }
+      stages {
+        id
+        name
+        description
+        sortOrder
+        settings
+      }
+      currentStage {
+        id
+      }
+      membership {
+        roles
+      }
+      can {
+        read
+        update
+        manageMembers
+      }
+    }
+  }
+}
+
+# A virtual contributor as a card: what any viewer may read of it, and the way back to its account.
+query AgentCard($id: UUID!) {
+  node(id: $id) {
+    __typename
+    id
+    ... on Agent {
+      url
+      about {
+        displayName
+      }
+      account {
+        id
+      }
+    }
+  }
+}

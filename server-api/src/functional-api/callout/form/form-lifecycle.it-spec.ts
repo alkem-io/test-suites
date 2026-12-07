@@ -141,10 +141,9 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
     form = await newForm('single', { responseMode: SINGLE });
   });
 
-  // PHOENIX DEFECT: the SINGLE limit is a count-then-insert without a lock (app/content_create.go
-  // responseCapacity → CountActorResponses), so parallel submits race past it. Evidence (2026-12-03): five
-  // parallel submitFormResponse calls by space.member on a SINGLE Form → 2 stored, 3 FORBIDDEN.
-  test.skip('five parallel submits by one member store exactly one response', async () => {
+  // The SINGLE limit holds under concurrency since phoenix develop 78226a9 (2026-12-07): one stored, four refused
+  // CONFLICT. (2026-12-03, f391652: a count-then-insert race stored 2 of 5.)
+  test('five parallel submits by one member store exactly one response', async () => {
     const attempts = await Promise.all(
       Array.from({ length: 5 }, () =>
         submitFormResponse(
@@ -161,8 +160,8 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
     expect(stored).toHaveLength(1);
     expect(rejected).toHaveLength(4);
     for (const attempt of rejected) {
-      // Phoenix: FORBIDDEN (app/content_create.go responseCapacity).
-      expect(errorCode(attempt)).toBe('FORBIDDEN');
+      // A submit that loses the race is refused CONFLICT; a later, sequential one is FORBIDDEN (case above).
+      expect(errorCode(attempt)).toBe('CONFLICT');
     }
     expect(await totalSeenByAdmin(form)).toBe(1);
   });

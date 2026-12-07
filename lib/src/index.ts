@@ -22,6 +22,7 @@ export * from './domain/actors';
 export * from './domain/platform';
 export * from './domain/matrix';
 export * from './domain/extras';
+export * from './domain/admin';
 
 export * from './scenario/test.user';
 export * from './scenario/TestUserManager';

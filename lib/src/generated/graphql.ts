@@ -1108,6 +1108,7 @@ export type Mutation = {
   setSpaceStatus: Space;
   setTemplateDefault: Array<TemplateDefault>;
   subscribePush: PushSubscription;
+  transfer: Node;
   unsubscribePush: Scalars["Boolean"]["output"];
   updateActor: Actor;
   updateAgent: Agent;
@@ -1508,6 +1509,11 @@ export type MutationSubscribePushArgs = {
   userAgent?: InputMaybe<Scalars["String"]["input"]>;
 };
 
+export type MutationTransferArgs = {
+  account: Scalars["UUID"]["input"];
+  id: Scalars["UUID"]["input"];
+};
+
 export type MutationUnsubscribePushArgs = {
   id: Scalars["UUID"]["input"];
 };
@@ -1878,6 +1884,8 @@ export type PostCan = {
 export type PostConnection = {
   edges: Array<PostEdge>;
   pageInfo: PageInfo;
+  /** Tag counts across the readable posts and responses before pagination, when using the unfiltered manual stage feed. */
+  tagCounts: Maybe<Array<TagCount>>;
   totalCount: Maybe<Scalars["Int"]["output"]>;
 };
 
@@ -2704,6 +2712,7 @@ export type Viewer = {
   id: Scalars["UUID"]["output"];
   language: Maybe<Scalars["String"]["output"]>;
   matrix: Maybe<MatrixAccess>;
+  pageStatus: Maybe<ViewerPageStatus>;
   pendingApplications: Array<MembershipRequest>;
   pendingInvitations: Array<MembershipRequest>;
   platformPrivileges: Array<Scalars["String"]["output"]>;
@@ -2717,6 +2726,13 @@ export type Viewer = {
 
 export type ViewerRecentSpacesArgs = {
   first?: InputMaybe<Scalars["Int"]["input"]>;
+};
+
+export type ViewerPageStatus = {
+  pendingApplications: Maybe<Array<MembershipRequest>>;
+  pendingInvitations: Maybe<Array<MembershipRequest>>;
+  secondFactorRequirement: Maybe<SecondFactorRequirement>;
+  unread: Maybe<UnreadCounts>;
 };
 
 export type VisualConstraint = {
@@ -2742,6 +2758,619 @@ export enum WithheldRoleReason {
   SelfOffer = "SELF_OFFER",
   StandingLost = "STANDING_LOST",
 }
+
+export type AdminNodeQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type AdminNodeQuery = {
+  node:
+    | {
+        __typename: "Agent";
+        handle: string;
+        listed: boolean;
+        searchVisibility: SearchVisibility;
+        promote: boolean | null;
+        id: string;
+        about: { displayName: string | null };
+      }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | {
+        __typename: "InnovationHub";
+        id: string;
+        hubListed: boolean | null;
+        hubSearchVisibility: SearchVisibility | null;
+        about: { displayName: string | null };
+        host:
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | null;
+      }
+    | {
+        __typename: "InnovationPack";
+        id: string;
+        about: { displayName: string | null };
+        host:
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | null;
+      }
+    | { __typename: "Member"; id: string }
+    | {
+        __typename: "Organization";
+        handle: string;
+        verification: VerificationState | null;
+        settings: any | null;
+        domain: string | null;
+        id: string;
+        about: { displayName: string | null };
+      }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | {
+        __typename: "Space";
+        handle: string;
+        status: SpaceStatus;
+        depth: number;
+        id: string;
+        parent: { id: string } | null;
+        planAssignments: Array<{
+          id: string;
+          externalRef: string | null;
+          plan: { id: string; name: string };
+        }> | null;
+      }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string }
+    | null;
+};
+
+export type CreateOrganizationMutationVariables = Exact<{
+  blueprint: Scalars["JSON"]["input"];
+  handle?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type CreateOrganizationMutation = {
+  createOrganization: {
+    node:
+      | { __typename: "Agent"; id: string }
+      | { __typename: "Classification"; id: string }
+      | { __typename: "Document"; id: string }
+      | { __typename: "Forum"; id: string }
+      | { __typename: "ForumCategory"; id: string }
+      | { __typename: "GenericActor"; id: string }
+      | { __typename: "GenericNode"; id: string }
+      | { __typename: "InnovationHub"; id: string }
+      | { __typename: "InnovationPack"; id: string }
+      | { __typename: "Member"; id: string }
+      | { __typename: "Organization"; id: string }
+      | { __typename: "Post"; id: string }
+      | { __typename: "Room"; id: string }
+      | { __typename: "Space"; id: string }
+      | { __typename: "Template"; id: string }
+      | { __typename: "User"; id: string };
+  };
+};
+
+export type SetOrganizationVerificationMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  event: Scalars["String"]["input"];
+}>;
+
+export type SetOrganizationVerificationMutation = {
+  setOrganizationVerification: {
+    id: string;
+    verification: VerificationState | null;
+  };
+};
+
+export type CreateAgentMutationVariables = Exact<{
+  account: Scalars["UUID"]["input"];
+  blueprint: Scalars["JSON"]["input"];
+  handle?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type CreateAgentMutation = {
+  createAgent: {
+    node:
+      | { __typename: "Agent"; id: string }
+      | { __typename: "Classification"; id: string }
+      | { __typename: "Document"; id: string }
+      | { __typename: "Forum"; id: string }
+      | { __typename: "ForumCategory"; id: string }
+      | { __typename: "GenericActor"; id: string }
+      | { __typename: "GenericNode"; id: string }
+      | { __typename: "InnovationHub"; id: string }
+      | { __typename: "InnovationPack"; id: string }
+      | { __typename: "Member"; id: string }
+      | { __typename: "Organization"; id: string }
+      | { __typename: "Post"; id: string }
+      | { __typename: "Room"; id: string }
+      | { __typename: "Space"; id: string }
+      | { __typename: "Template"; id: string }
+      | { __typename: "User"; id: string };
+  };
+};
+
+export type UpdateAgentMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  config?: InputMaybe<Scalars["JSON"]["input"]>;
+  knowledge?: InputMaybe<Scalars["UUID"]["input"]>;
+  listed?: InputMaybe<Scalars["Boolean"]["input"]>;
+  searchVisibility?: InputMaybe<SearchVisibility>;
+}>;
+
+export type UpdateAgentMutation = {
+  updateAgent: {
+    id: string;
+    listed: boolean;
+    searchVisibility: SearchVisibility;
+  };
+};
+
+export type ConvertAgentKnowledgeMutationVariables = Exact<{
+  agent: Scalars["UUID"]["input"];
+}>;
+
+export type ConvertAgentKnowledgeMutation = {
+  convertAgentKnowledge: { id: string };
+};
+
+export type CreateCatalogueMutationVariables = Exact<{
+  input: CreateCatalogueInput;
+}>;
+
+export type CreateCatalogueMutation = {
+  createCatalogue:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string };
+};
+
+export type UpdateCatalogueMutationVariables = Exact<{
+  input: UpdateCatalogueInput;
+}>;
+
+export type UpdateCatalogueMutation = {
+  updateCatalogue:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string };
+};
+
+export type MoveSpaceMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  parent: Scalars["UUID"]["input"];
+  account?: InputMaybe<Scalars["UUID"]["input"]>;
+  autoInvite?: InputMaybe<Scalars["Boolean"]["input"]>;
+  message?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type MoveSpaceMutation = {
+  moveSpace: { id: string; depth: number; parent: { id: string } | null };
+};
+
+export type SetSpaceStatusMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  event: Scalars["String"]["input"];
+}>;
+
+export type SetSpaceStatusMutation = {
+  setSpaceStatus: { id: string; status: SpaceStatus };
+};
+
+export type TransferMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  account: Scalars["UUID"]["input"];
+}>;
+
+export type TransferMutation = {
+  transfer:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string };
+};
+
+export type SetPromotionMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  promote: Scalars["Boolean"]["input"];
+}>;
+
+export type SetPromotionMutation = {
+  setPromotion: { id: string; promote: boolean };
+};
+
+export type UpsertPlanMutationVariables = Exact<{
+  input: PlanInput;
+}>;
+
+export type UpsertPlanMutation = {
+  upsertPlan: {
+    id: string;
+    name: string;
+    scope: PlanScope;
+    tier: string | null;
+    sortOrder: number;
+    enabled: boolean;
+  };
+};
+
+export type DeletePlanMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type DeletePlanMutation = { deletePlan: boolean };
+
+export type MintApiKeyMutationVariables = Exact<{
+  input: MintKeyInput;
+}>;
+
+export type MintApiKeyMutation = {
+  mintApiKey: {
+    plaintext: string;
+    key: {
+      id: string;
+      name: string;
+      scopes: Array<string>;
+      status: ApiKeyStatus;
+      expiresAt: string | null;
+    };
+  };
+};
+
+export type RevokeApiKeyMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type RevokeApiKeyMutation = {
+  revokeApiKey: { id: string; status: ApiKeyStatus };
+};
+
+export type ViewerApiKeysQueryVariables = Exact<{ [key: string]: never }>;
+
+export type ViewerApiKeysQuery = {
+  viewer: {
+    id: string;
+    apiKeys: Array<{
+      id: string;
+      name: string;
+      scopes: Array<string>;
+      status: ApiKeyStatus;
+    }>;
+  };
+};
+
+export type ParkActorMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+  mode: ParkMode;
+}>;
+
+export type ParkActorMutation = { parkActor: { id: string; mode: ParkMode } };
+
+export type RestoreActorMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type RestoreActorMutation = {
+  restoreActor:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "User"; id: string };
+};
+
+export type AdminChangeEmailMutationVariables = Exact<{
+  user: Scalars["UUID"]["input"];
+  email: Scalars["String"]["input"];
+  reason: Scalars["String"]["input"];
+  approver: ApproverInput;
+}>;
+
+export type AdminChangeEmailMutation = {
+  adminChangeEmail: {
+    status: AdminEmailChangeStatus;
+    user: { id: string } | null;
+  };
+};
+
+export type DeleteCatalogueMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type DeleteCatalogueMutation = {
+  deleteCatalogue: { deletedId: string };
+};
+
+export type CatalogueViewQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type CatalogueViewQuery = {
+  node:
+    | {
+        __typename: "Agent";
+        listed: boolean;
+        searchVisibility: SearchVisibility;
+        id: string;
+        about: { displayName: string | null };
+        account: { id: string } | null;
+      }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | {
+        __typename: "InnovationHub";
+        subdomain: string | null;
+        id: string;
+        can: { update: boolean; delete: boolean };
+      }
+    | {
+        __typename: "InnovationPack";
+        templateCount: number | null;
+        id: string;
+        packListed: boolean | null;
+        packSearchVisibility: SearchVisibility | null;
+        about: { displayName: string | null };
+        can: { update: boolean; delete: boolean };
+      }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string }
+    | null;
+};
+
+export type HostedOnAccountQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type HostedOnAccountQuery = {
+  node:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | {
+        __typename: "Organization";
+        id: string;
+        account: {
+          id: string;
+          hosted: {
+            packs: Array<{ id: string }>;
+            agents: Array<{ id: string }>;
+            homepages: Array<{ id: string }>;
+            spaces: Array<{ id: string }>;
+          };
+        } | null;
+      }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | {
+        __typename: "User";
+        id: string;
+        account: {
+          id: string;
+          hosted: {
+            packs: Array<{ id: string }>;
+            agents: Array<{ id: string }>;
+            homepages: Array<{ id: string }>;
+            spaces: Array<{ id: string }>;
+          };
+        } | null;
+      }
+    | null;
+};
+
+export type HostedOnProfileQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type HostedOnProfileQuery = {
+  node:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | {
+        __typename: "User";
+        id: string;
+        hosted: {
+          packs: Array<{ id: string }>;
+          agents: Array<{ id: string }>;
+          homepages: Array<{ id: string }>;
+          spaces: Array<{ id: string }>;
+        } | null;
+      }
+    | null;
+};
+
+export type HostedIdsFragment = {
+  packs: Array<{ id: string }>;
+  agents: Array<{ id: string }>;
+  homepages: Array<{ id: string }>;
+  spaces: Array<{ id: string }>;
+};
+
+export type ViewerAccountAllowanceQueryVariables = Exact<{
+  [key: string]: never;
+}>;
+
+export type ViewerAccountAllowanceQuery = {
+  viewer: {
+    account: {
+      id: string;
+      canAcceptTransfer: boolean;
+      entitlements: Array<{
+        name: string;
+        limit: number | null;
+        usage: number | null;
+      }> | null;
+    } | null;
+  };
+};
+
+export type SpacePlacementQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type SpacePlacementQuery = {
+  node:
+    | { __typename: "Agent"; id: string }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | {
+        __typename: "Space";
+        handle: string;
+        url: string | null;
+        depth: number;
+        sortOrder: number | null;
+        audience: Audience | null;
+        status: SpaceStatus;
+        settings: any | null;
+        memberCount: number | null;
+        id: string;
+        about: { displayName: string | null };
+        host:
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | { id: string }
+          | null;
+        subspaces: Array<{ id: string }> | null;
+        parent: { id: string } | null;
+        leads: Array<
+          { id: string } | { id: string } | { id: string } | { id: string }
+        > | null;
+        entitlements: Array<{ name: string }> | null;
+        stages: Array<{
+          id: string;
+          name: string;
+          description: string | null;
+          sortOrder: number;
+          settings: any | null;
+        }> | null;
+        currentStage: { id: string } | null;
+        membership: { roles: Array<string> } | null;
+        can: { read: boolean; update: boolean; manageMembers: boolean };
+      }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string }
+    | null;
+};
+
+export type AgentCardQueryVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type AgentCardQuery = {
+  node:
+    | {
+        __typename: "Agent";
+        url: string | null;
+        id: string;
+        about: { displayName: string | null };
+        account: { id: string } | null;
+      }
+    | { __typename: "Classification"; id: string }
+    | { __typename: "Document"; id: string }
+    | { __typename: "Forum"; id: string }
+    | { __typename: "ForumCategory"; id: string }
+    | { __typename: "GenericActor"; id: string }
+    | { __typename: "GenericNode"; id: string }
+    | { __typename: "InnovationHub"; id: string }
+    | { __typename: "InnovationPack"; id: string }
+    | { __typename: "Member"; id: string }
+    | { __typename: "Organization"; id: string }
+    | { __typename: "Post"; id: string }
+    | { __typename: "Room"; id: string }
+    | { __typename: "Space"; id: string }
+    | { __typename: "Template"; id: string }
+    | { __typename: "User"; id: string }
+    | null;
+};
 
 export type TemplatesQueryVariables = Exact<{
   scope: Scalars["UUID"]["input"];
@@ -7274,6 +7903,64 @@ export type ViewerHostedQuery = {
   };
 };
 
+export const HostedIdsFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "HostedIds" },
+      typeCondition: {
+        kind: "NamedType",
+        name: { kind: "Name", value: "HostedResources" },
+      },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "packs" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "agents" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "homepages" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "spaces" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<HostedIdsFragment, unknown>;
 export const NodeRefFragmentDoc = {
   kind: "Document",
   definitions: [
@@ -8472,6 +9159,2565 @@ export const MembershipResultFieldsFragmentDoc = {
     },
   ],
 } as unknown as DocumentNode<MembershipResultFieldsFragment, unknown>;
+export const AdminNodeDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AdminNode" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Organization" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "handle" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "verification" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "settings" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "domain" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Agent" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "handle" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "listed" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "searchVisibility" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "promote" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "InnovationPack" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "host" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "InnovationHub" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "host" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        alias: { kind: "Name", value: "hubListed" },
+                        name: { kind: "Name", value: "listed" },
+                      },
+                      {
+                        kind: "Field",
+                        alias: { kind: "Name", value: "hubSearchVisibility" },
+                        name: { kind: "Name", value: "searchVisibility" },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Space" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "handle" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "status" },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "depth" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "parent" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "planAssignments" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "externalRef" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "plan" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "id" },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "name" },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AdminNodeQuery, AdminNodeQueryVariables>;
+export const CreateOrganizationDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "CreateOrganization" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "blueprint" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "JSON" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "handle" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "createOrganization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "blueprint" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "blueprint" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "handle" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "handle" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "node" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "__typename" },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  CreateOrganizationMutation,
+  CreateOrganizationMutationVariables
+>;
+export const SetOrganizationVerificationDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SetOrganizationVerification" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "event" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "String" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "setOrganizationVerification" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "event" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "event" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "verification" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  SetOrganizationVerificationMutation,
+  SetOrganizationVerificationMutationVariables
+>;
+export const CreateAgentDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "CreateAgent" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "account" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "blueprint" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "JSON" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "handle" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "createAgent" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "account" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "account" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "blueprint" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "blueprint" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "handle" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "handle" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "node" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "__typename" },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CreateAgentMutation, CreateAgentMutationVariables>;
+export const UpdateAgentDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UpdateAgent" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "config" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "JSON" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "knowledge" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "listed" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Boolean" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "searchVisibility" },
+          },
+          type: {
+            kind: "NamedType",
+            name: { kind: "Name", value: "SearchVisibility" },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "updateAgent" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "config" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "config" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "knowledge" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "knowledge" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "listed" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "listed" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "searchVisibility" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "searchVisibility" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "listed" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "searchVisibility" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UpdateAgentMutation, UpdateAgentMutationVariables>;
+export const ConvertAgentKnowledgeDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ConvertAgentKnowledge" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "agent" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "convertAgentKnowledge" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "agent" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "agent" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  ConvertAgentKnowledgeMutation,
+  ConvertAgentKnowledgeMutationVariables
+>;
+export const CreateCatalogueDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "CreateCatalogue" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "input" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "CreateCatalogueInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "createCatalogue" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "input" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  CreateCatalogueMutation,
+  CreateCatalogueMutationVariables
+>;
+export const UpdateCatalogueDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UpdateCatalogue" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "input" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "UpdateCatalogueInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "updateCatalogue" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "input" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  UpdateCatalogueMutation,
+  UpdateCatalogueMutationVariables
+>;
+export const MoveSpaceDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "MoveSpace" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "parent" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "account" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "autoInvite" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Boolean" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "message" },
+          },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "moveSpace" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "parent" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "parent" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "account" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "account" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "autoInvite" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "autoInvite" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "message" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "message" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "depth" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "parent" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MoveSpaceMutation, MoveSpaceMutationVariables>;
+export const SetSpaceStatusDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SetSpaceStatus" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "event" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "String" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "setSpaceStatus" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "event" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "event" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  SetSpaceStatusMutation,
+  SetSpaceStatusMutationVariables
+>;
+export const TransferDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "Transfer" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "account" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "transfer" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "account" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "account" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<TransferMutation, TransferMutationVariables>;
+export const SetPromotionDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SetPromotion" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "promote" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "Boolean" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "setPromotion" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "promote" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "promote" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "promote" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  SetPromotionMutation,
+  SetPromotionMutationVariables
+>;
+export const UpsertPlanDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UpsertPlan" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "input" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "PlanInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "upsertPlan" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "input" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+                { kind: "Field", name: { kind: "Name", value: "scope" } },
+                { kind: "Field", name: { kind: "Name", value: "tier" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+                { kind: "Field", name: { kind: "Name", value: "enabled" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UpsertPlanMutation, UpsertPlanMutationVariables>;
+export const DeletePlanDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "DeletePlan" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "deletePlan" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<DeletePlanMutation, DeletePlanMutationVariables>;
+export const MintApiKeyDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "MintApiKey" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "input" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "MintKeyInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "mintApiKey" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "input" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "plaintext" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "key" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "scopes" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "status" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "expiresAt" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MintApiKeyMutation, MintApiKeyMutationVariables>;
+export const RevokeApiKeyDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "RevokeApiKey" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "revokeApiKey" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  RevokeApiKeyMutation,
+  RevokeApiKeyMutationVariables
+>;
+export const ViewerApiKeysDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ViewerApiKeys" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "viewer" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "apiKeys" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "scopes" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "status" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ViewerApiKeysQuery, ViewerApiKeysQueryVariables>;
+export const ParkActorDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ParkActor" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "mode" } },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "ParkMode" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "parkActor" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "mode" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "mode" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "mode" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ParkActorMutation, ParkActorMutationVariables>;
+export const RestoreActorDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "RestoreActor" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "restoreActor" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  RestoreActorMutation,
+  RestoreActorMutationVariables
+>;
+export const AdminChangeEmailDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "AdminChangeEmail" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "user" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "email" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "String" },
+            },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "reason" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "String" },
+            },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: {
+            kind: "Variable",
+            name: { kind: "Name", value: "approver" },
+          },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "ApproverInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "adminChangeEmail" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "user" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "user" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "email" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "email" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "reason" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "reason" },
+                },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "approver" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "approver" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "user" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  AdminChangeEmailMutation,
+  AdminChangeEmailMutationVariables
+>;
+export const DeleteCatalogueDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "DeleteCatalogue" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "deleteCatalogue" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "deletedId" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  DeleteCatalogueMutation,
+  DeleteCatalogueMutationVariables
+>;
+export const CatalogueViewDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "CatalogueView" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "InnovationPack" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "templateCount" },
+                      },
+                      {
+                        kind: "Field",
+                        alias: { kind: "Name", value: "packListed" },
+                        name: { kind: "Name", value: "listed" },
+                      },
+                      {
+                        kind: "Field",
+                        alias: { kind: "Name", value: "packSearchVisibility" },
+                        name: { kind: "Name", value: "searchVisibility" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "can" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "update" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "delete" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "InnovationHub" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "subdomain" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "can" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "update" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "delete" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Agent" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "listed" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "searchVisibility" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "account" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CatalogueViewQuery, CatalogueViewQueryVariables>;
+export const HostedOnAccountDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "HostedOnAccount" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "User" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "account" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "hosted" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "FragmentSpread",
+                                    name: { kind: "Name", value: "HostedIds" },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Organization" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "account" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "hosted" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "FragmentSpread",
+                                    name: { kind: "Name", value: "HostedIds" },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "HostedIds" },
+      typeCondition: {
+        kind: "NamedType",
+        name: { kind: "Name", value: "HostedResources" },
+      },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "packs" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "agents" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "homepages" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "spaces" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  HostedOnAccountQuery,
+  HostedOnAccountQueryVariables
+>;
+export const HostedOnProfileDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "HostedOnProfile" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "User" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "hosted" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "FragmentSpread",
+                              name: { kind: "Name", value: "HostedIds" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "HostedIds" },
+      typeCondition: {
+        kind: "NamedType",
+        name: { kind: "Name", value: "HostedResources" },
+      },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "packs" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "agents" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "homepages" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "spaces" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  HostedOnProfileQuery,
+  HostedOnProfileQueryVariables
+>;
+export const ViewerAccountAllowanceDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ViewerAccountAllowance" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "viewer" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "account" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "canAcceptTransfer" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "entitlements" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "name" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "limit" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "usage" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  ViewerAccountAllowanceQuery,
+  ViewerAccountAllowanceQueryVariables
+>;
+export const SpacePlacementDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "SpacePlacement" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Space" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "handle" },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "url" } },
+                      { kind: "Field", name: { kind: "Name", value: "depth" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "sortOrder" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "audience" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "status" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "settings" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "memberCount" },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "host" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "subspaces" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "parent" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "leads" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "entitlements" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "name" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "stages" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "name" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "description" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "sortOrder" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "settings" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "currentStage" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "membership" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "roles" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "can" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "read" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "update" },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "manageMembers" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<SpacePlacementQuery, SpacePlacementQueryVariables>;
+export const AgentCardDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AgentCard" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "node" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "InlineFragment",
+                  typeCondition: {
+                    kind: "NamedType",
+                    name: { kind: "Name", value: "Agent" },
+                  },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "url" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "about" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "displayName" },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "account" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "id" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AgentCardQuery, AgentCardQueryVariables>;
 export const TemplatesDocument = {
   kind: "Document",
   definitions: [

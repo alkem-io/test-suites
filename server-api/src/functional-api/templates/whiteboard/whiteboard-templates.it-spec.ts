@@ -8,8 +8,8 @@ import { OrganizationWithSpaceModel, TestScenarioFactory } from '@alkemio/tests-
  *
  * PHOENIX GAP: `createTemplate(scope: <space>, kind: DOCUMENT, about: { displayName: 'Default WHITEBOARD template
  * title' })` answers UNAVAILABLE; core log: "createTemplate transaction: this template kind needs a structural body:
- * unavailable" (phoenix internal/app/template_write.go validateTemplateInit). PHOENIX GAP: there is no deleteTemplate
- * (`Cannot query field "deleteTemplate" on type "Mutation"`). Both cases are skipped with their titles kept.
+ * unavailable" (phoenix internal/app/template_write.go validateTemplateInit). With no whiteboard template to delete, the
+ * Delete case stays skipped too (deleteTemplate itself is served). Both titles are kept.
  */
 let templateId = '';
 let baseScenario: OrganizationWithSpaceModel;
@@ -31,7 +31,8 @@ describe('WHITEBOARD templates - CRUD', () => {
     expect(whiteboardData).toEqual(expect.objectContaining({ id: templateData?.id, type: templateData?.type }));
   });
 
-  // PHOENIX GAP: no whiteboard template can be created (above) and there is no deleteTemplate mutation.
+  // PHOENIX GAP: no whiteboard template can be created (above), so there is none to delete. deleteTemplate itself is
+  // served (see post-templates 'Delete Post template').
   test.skip('Delete Whiteboard template', async () => {
     const created = await createWhiteboardTemplate(baseScenario.space.templateSetId);
     templateId = created?.data?.createTemplate.id ?? '';

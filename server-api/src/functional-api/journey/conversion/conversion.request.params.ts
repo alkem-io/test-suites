@@ -1,46 +1,52 @@
- 
 /**
- * Conversions and moves of spaces (legacy convertSpaceL1ToSpaceL0, convertSpaceL2ToSpaceL1, moveSpaceL1ToSpaceL0,
- * moveSpaceL1ToSpaceL2, moveSpaceL2ToSpaceL1).
+ * Conversions and moves of spaces under their legacy names (convertSpaceL1ToSpaceL0, convertSpaceL2ToSpaceL1,
+ * moveSpaceL1ToSpaceL0, moveSpaceL1ToSpaceL2, moveSpaceL2ToSpaceL1).
  *
- * PHOENIX GAP: none of them is in Phoenix's schema (phoenix/internal/adapter/graphql/schema/*.graphql has no
- * convert* / move* space mutation). The signed design FC-SPACE-MOVE-ANY-DEPTH replaces the six legacy operations
- * with one `moveSpace(id, parent, account, autoInvite, message)` intent, which is not mounted yet. Each helper keeps
- * its name and signature and answers an error result (`code: 'PHOENIX_GAP'`) without calling the server, so callers
- * compile and can detect the gap.
+ * Phoenix replaces the legacy operations with one `moveSpace(id, parent, account, autoInvite, message)` intent
+ * (FC-SPACE-MOVE-ANY-DEPTH, served since develop 78226a9). Each helper keeps its legacy name and signature and
+ * calls `moveSpace`; a promotion names the platform as the new parent. The level checks the legacy operations made
+ * ("source must be L1") are gone with them: Phoenix validates the depth of the result, not the level of the source.
+ *
+ * The specs of this directory use `moveSpace` through move.support.ts; these wrappers are for callers elsewhere.
  */
-import { TestUser, type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
-
-export const CONVERSION_GAP =
-  'spaces cannot be converted or moved (no convert*/move* mutation; FC-SPACE-MOVE-ANY-DEPTH signed, moveSpace not mounted)';
-
-const gap = async (): Promise<GraphqlResult<never>> => ({
-  error: { status: 0, errors: [{ message: `PHOENIX GAP: ${CONVERSION_GAP}`, code: 'PHOENIX_GAP' }] },
-});
+import { execute, moveSpace, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 
 type MoveOptions = { autoInvite?: boolean; invitationMessage?: string };
 
-export const convertSpaceL1ToSpaceL0 = (_spaceL1ID: string, _role: GraphqlActor = TestUser.GLOBAL_ADMIN) => gap();
+const options = (o?: MoveOptions) => ({ autoInvite: o?.autoInvite, message: o?.invitationMessage });
 
-export const convertSpaceL2ToSpaceL1 = (_spaceL2ID: string, _role: GraphqlActor = TestUser.GLOBAL_ADMIN) => gap();
+const platformId = async (): Promise<string> =>
+  (await execute<any, any>('query ConversionPlatformId { config { platformId } }' as any, {}, 'anonymous')).data.config.platformId;
+
+const parentOf = async (space: string): Promise<string> =>
+  (await execute<any, any>('query ConversionParent($id: UUID!) { node(id: $id) { ... on Space { parent { parent { id } } } } }' as any, { id: space }, TestUser.GLOBAL_ADMIN))
+    .data.node.parent.parent.id;
+
+/** Promotes a subspace to a top-level space. */
+export const convertSpaceL1ToSpaceL0 = async (spaceL1ID: string, role: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  moveSpace(spaceL1ID, await platformId(), role);
+
+/** Moves a sub-subspace up to be a subspace of its own top-level space. */
+export const convertSpaceL2ToSpaceL1 = async (spaceL2ID: string, role: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  moveSpace(spaceL2ID, await parentOf(spaceL2ID), role);
 
 export const moveSpaceL1ToSpaceL0 = (
-  _spaceL1ID: string,
-  _targetSpaceL0ID: string,
-  _options?: MoveOptions,
-  _role: GraphqlActor = TestUser.GLOBAL_ADMIN
-) => gap();
+  spaceL1ID: string,
+  targetSpaceL0ID: string,
+  moveOptions?: MoveOptions,
+  role: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => moveSpace(spaceL1ID, targetSpaceL0ID, role, options(moveOptions));
 
 export const moveSpaceL1ToSpaceL2 = (
-  _spaceL1ID: string,
-  _targetSpaceL1ID: string,
-  _options?: MoveOptions,
-  _role: GraphqlActor = TestUser.GLOBAL_ADMIN
-) => gap();
+  spaceL1ID: string,
+  targetSpaceL1ID: string,
+  moveOptions?: MoveOptions,
+  role: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => moveSpace(spaceL1ID, targetSpaceL1ID, role, options(moveOptions));
 
 export const moveSpaceL2ToSpaceL1 = (
-  _spaceL2ID: string,
-  _targetSpaceL1ID: string,
-  _options?: MoveOptions,
-  _role: GraphqlActor = TestUser.GLOBAL_ADMIN
-) => gap();
+  spaceL2ID: string,
+  targetSpaceL1ID: string,
+  moveOptions?: MoveOptions,
+  role: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => moveSpace(spaceL2ID, targetSpaceL1ID, role, options(moveOptions));

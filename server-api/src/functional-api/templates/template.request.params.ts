@@ -1,11 +1,11 @@
  
-import { TestUser, updateTemplate, type GraphqlActor } from '@alkemio/tests-lib';
-import { phoenixGap, readTemplateById } from './phoenix-templates.helpers';
+import { execute, TestUser, updateTemplate, type GraphqlActor } from '@alkemio/tests-lib';
+import { readTemplateById } from './phoenix-templates.helpers';
 
 /**
  * Legacy template operations on Phoenix (other areas import these names). `GetTemplateById` reads the template
  * through `node(id)` and answers in the legacy `lookup.template` shape (`profile` = the template's About);
- * `deleteTemplate` is a PHOENIX GAP (no such mutation).
+ * `deleteTemplate` answers in the legacy shape (`deleteTemplate.id` = Phoenix's `deletedId`).
  */
 
 export const GetTemplateById = async (templateId: string, role: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
@@ -27,6 +27,11 @@ export const updateWhiteboardTemplate = async (
   userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
 ) => updateTemplate(ID, { about: { displayName, description } }, userRole);
 
-/** PHOENIX GAP: templates cannot be deleted (no deleteTemplate mutation). */
-export const deleteTemplate = async (_templateId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
-  phoenixGap('deleteTemplate');
+const DELETE_TEMPLATE = 'mutation DeleteTemplate($id: UUID!) { deleteTemplate(id: $id) { deletedId } }';
+
+/** Deletes a template (Phoenix `deleteTemplate(id): DeleteResult`, phoenix schema/templates.graphql). */
+export const deleteTemplate = async (templateId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await execute<any, any>(DELETE_TEMPLATE as any, { id: templateId }, userRole);
+  if (res.error) return { data: undefined, error: res.error };
+  return { data: { deleteTemplate: { id: (res.data as any).deleteTemplate.deletedId } } as any, error: undefined };
+};

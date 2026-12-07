@@ -12,6 +12,7 @@ import { expect, inject } from 'vitest';
 import type { PhoenixFixtures } from './global-setup';
 import type { CapabilityGroupId, PlatformRole } from '../capabilities.data';
 import { phoenixPlatformRole } from '../../platform/authorization-platform-mutation';
+import { PHOENIX_ADMIN_INVOCATIONS } from './phoenix-invocations-admin';
 
 /**
  * The capabilities of `capabilities.data.ts` re-expressed against Phoenix.
@@ -297,33 +298,34 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
       ),
     }),
   },
+  ...PHOENIX_ADMIN_INVOCATIONS,
 };
 
 /** Why a group's capabilities have no Phoenix invocation (PHOENIX GAP unless stated otherwise). */
 export const GROUP_GAPS: Record<CapabilityGroupId, string> = {
   A1: 'PHOENIX GAP: grantCredentialToActor / revokeCredentialFromActor do not exist; setPlatformRoles is the one assignment surface (covered by #0/#1).',
-  A2: 'PHOENIX GAP: organizations cannot be created, so a Feature role cannot be put on an organization.',
+  A2: "Both user and organisation rows run (setPlatformRoles on the actor's id).",
   A3: 'PHOENIX GAP: no authorization-policy or license reset mutations (Phoenix evaluates live grants; no stored policies).',
-  A4: 'PHOENIX GAP: no admin login-email change.',
-  A5: 'PHOENIX GAP: no user/identity/account deletion and no MCP API keys.',
-  A6: 'PHOENIX GAP: organizations cannot be created or deleted.',
-  A7: 'PHOENIX GAP: no organizations, so no organization-owned packs, hubs or templates.',
-  A8: 'deleteCallout / deleteContribution run (deletePost). PHOENIX GAP for the rest: no deleteSpace mutation (only deletePreflight), no innovation packs/hubs, and no callout publisher mutation (the UPDATE_CALLOUT_PUBLISHER privilege exists, no field writes publishedBy).',
-  A9: 'PHOENIX GAP: no space conversions/moves between levels or accounts, no VC/pack/hub transfers on the served API.',
+  A4: 'adminUserEmailChange runs (adminChangeEmail). PHOENIX GAP: no drift-resolve mutation.',
+  A5: "deleteUser (parkActor SCRUB), adminUserAccountDelete (parkActor KEPT) and adminRevokeMcpApiKey (revokeApiKey) run. PHOENIX GAP: no identity-only delete and no read of another user's keys (keys are read by their owner).",
+  A6: 'Both rows run (createOrganization, parkActor SCRUB); see ORG_DELETE in phoenix-invocations-admin.ts for the cells that differ.',
+  A7: "Pack, hub, createTemplate, updateTemplate and deleteTemplate run on an organisation's library. PHOENIX GAP: no capture from a space (createTemplateFromSpace / FromContentSpace / updateTemplateFromSpace) and no callout template (kind POST answers UNAVAILABLE).",
+  A8: 'deleteCallout / deleteContribution (deletePost) and deleteInnovationPack / deleteInnovationHub (deleteCatalogue) run. PHOENIX GAP: no deleteSpace mutation (only deletePreflight) and no callout publisher mutation.',
+  A9: 'The six space moves (moveSpace) and the four transfers (transfer) run. PHOENIX GAP: movePost to another space answers UNAVAILABLE for the admin persona too (transferCallout, moveContributionToCallout; 2026-12-07); convertVirtualContributorToUseKnowledgeBase not re-expressed in this pass.',
   A10: 'The settings rows run as setSettings(platform, "core", "platform_settings") (positive: PHOENIX DEFECT, see platformSettingsDefect). PHOENIX GAP: setPlatformWellKnownVirtualContributor — config.pointers.guidanceVirtualContributor is read-only, no mutation.',
   A11: 'PHOENIX GAP: no operational machinery mutations (ingest, migrations, prune, Matrix housekeeping).',
-  A12: 'PHOENIX GAP: plan assignment (assignPlan) is not mounted in core (lib README: grantHarnessAccountPlan is SQL).',
-  A13: 'COULD NOT MAKE WORK: upsertPlan / deletePlan are in the schema (plan.graphql) but answer VALIDATION to every caller for a minimal input, before any authorization verdict, and no valid PlanInput was established in this pass.',
-  A14: 'PHOENIX GAP: the space visibility exists as setting authz.visibility (active/demo/archived/inactive) but has no write route: updateSpace(settings:{visibility}) → VALIDATION and setSettings(space, "authz", "visibility") → FORBIDDEN even for the admin persona (2026-12-03). setSpaceAudience is the privacy, not the visibility. The platform roles\' READ on a private space is checked as reads in roles/private-space-read.it-spec.ts.',
+  A12: 'Assign and revoke run on an account and on a PUBLIC space (a License Manager is answered NOT_FOUND on a space it cannot read — seen 2026-12-07, not ruled on). PHOENIX GAP: no baseline plan mutation.',
+  A13: 'Create, update and delete of a plan run (upsertPlan / deletePlan). PHOENIX GAP: no credential-rule mutations.',
+  A14: 'Runs as setSpaceStatus(space, demo): the legacy visibility (active / demo / archived) is the space status.',
   A15: 'Support flag and discussion moderation run. PHOENIX GAP: adminForumRemoveDiscussionCategory — forum categories are fixed seed rows, no category mutation.',
   A16: 'PHOENIX DEFECT: Platform Spaces Reader cannot be seeded — setSettings(user, "core", "service_profile", true) answers FORBIDDEN to a roles-admin holding SET_SERVICE_PROFILE (see global-setup.ts).',
   A17: 'updateSpace.nameID runs (updateSpace(handle)). PHOENIX GAP: updateActorNameID — updateActor answers UNAVAILABLE "unavailable" for every caller, the admin persona and a user on itself included (not mounted, 2026-12-03).',
-  A19: 'PHOENIX GAP: no user email change, so no email-change audit entries.',
+  A19: 'The audit trail and the e-mail change entries of a user run (auditEntries). PHOENIX GAP: no latest-entry field.',
   A20: 'PHOENIX GAP: one holder-list surface (actors filter); usersInRoles/organizationsInRole(s)/actorsWithCredential/usersWithAuthorizationCredential do not exist (organizations cannot hold roles yet).',
   A20b: 'PHOENIX GAP: one holder-list surface (actors filter); the other legacy fields do not exist.',
   A21: 'PHOENIX DEFECT: the service-profile marker core.service_profile cannot be written (FORBIDDEN for a roles-admin, see global-setup.ts).',
-  A22: 'PHOENIX GAP: legacy direct-add surfaces (assignRoleTo*) do not exist; top-level spaces admit by invite/apply/join only.',
-  A23: 'COULD NOT MAKE WORK: organization communities need an organization, which Phoenix cannot create.',
+  A22: 'The three user rows run (setRoles answers an error and adds nobody). PHOENIX GAP: virtual contributors and organisations as direct space members not re-expressed in this pass.',
+  A23: 'All nine rows run on an organisation made for the case; see SUPPORT_ORG_PEOPLE in phoenix-invocations-admin.ts for the cells that differ.',
 };
 
 /** A refusal: an error at the call's root field with FORBIDDEN or NOT_FOUND (generic message). */

@@ -1,3 +1,4 @@
+// OUT OF DATE (2026-12-07): the PHOENIX GAP reason below no longer holds — organisations can be created since phoenix develop 78226a9; joining by e-mail domain is covered by contributor-management/organization/organization-settings.it-spec.ts.
 // PHOENIX GAP: organizations cannot be created — Phoenix has no createOrganization mutation (phoenix schema
 // actors.graphql: "createOrganization is deferred until the model adds a create_organization graph factory"), and the
 // scenario factory hosts spaces on the admin account with an empty organization placeholder.

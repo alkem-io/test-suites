@@ -2,7 +2,6 @@ import {
   createPost,
   deletePost,
   execute,
-  matrixClient,
   matrixRoomId,
   readForum,
   readPost,
@@ -32,7 +31,7 @@ export const roomOfPost = async (postId: string, actor: GraphqlActor = TestUser.
 
 /** The UPDATES room of a space: the non-space child of its Matrix space named like the space. */
 export const updatesRoomOf = async (space: { id: string }, spaceDisplayName: string) => {
-  const hierarchy = await matrixClient(TestUser.GLOBAL_ADMIN).request(
+  const hierarchy = await clientFor(TestUser.GLOBAL_ADMIN).request(
     'GET',
     `/v1/rooms/${encodeURIComponent(await matrixRoomId(space.id))}/hierarchy`
   );

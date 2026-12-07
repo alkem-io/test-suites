@@ -25,10 +25,8 @@ describe('Get User Account Authorization and License privileges ', () => {
     expect(canCreate(res, 'homepage')).toMatchObject({ allowed: false, reason: 'PRIVILEGE' });
   });
 
-  // PHOENIX GAP: granting the VC Campaign feature role does not give the account the plus plan (ENT-01 not wired).
-  // Evidence (local stack, 2026-12-03): setPlatformRoles(user, ['feature-vc-campaign']) as admin → OK; the user's
-  // viewer.account then still has entitlements [] and planAssignments ['Base account'], canCreate space ENTITLEMENT.
-  test.skip('VC campaign licenses assigned', async () => {
+  // ENT-01: the VC Campaign feature role gives the account the plus plan (served since phoenix develop 78226a9).
+  test('VC campaign licenses assigned', async () => {
     const user = await registerTestUser({ prefix: 'ent-vcc' });
     await setPlatformRoles(user.id, ['feature-vc-campaign'], TestUser.GLOBAL_ADMIN);
     const res = await getMyEntitlementsQuery({ session: user.session });
@@ -41,8 +39,8 @@ describe('Get User Account Authorization and License privileges ', () => {
     test.skip('User with VC campaign licenses assigned and created Space, VC and Innovation Pack', () => {});
   });
 
-  // PHOENIX GAP: as for VC Campaign — setPlatformRoles(user, ['feature-beta-tester']) gives no plan (ENT-01).
-  test.skip('Beta tester licenses assigned', async () => {
+  // ENT-01: the Beta Tester feature role gives the account the plus plan (served since phoenix develop 78226a9).
+  test('Beta tester licenses assigned', async () => {
     const user = await registerTestUser({ prefix: 'ent-beta' });
     await setPlatformRoles(user.id, ['feature-beta-tester'], TestUser.GLOBAL_ADMIN);
     const res = await getMyEntitlementsQuery({ session: user.session });

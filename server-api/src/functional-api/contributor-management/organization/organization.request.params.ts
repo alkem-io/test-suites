@@ -3,8 +3,9 @@ import { TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 import { phoenixGap } from '@functional-api/roleset/roles-request.params';
 
 /**
- * PHOENIX GAP: organizations cannot be created (no createOrganization mutation; phoenix actors.graphql: "deferred
- * until the model adds a create_organization graph factory"). The legacy helper names are kept so dependent specs
+ * Organisations can be created since phoenix develop 78226a9: use `createOrganization`, `setOrganizationVerification`,
+ * `setSetting` and `parkActor` from the lib, as the organization*.it-spec.ts files do. These legacy-named helpers are
+ * not re-pointed yet and still answer the gap result for the specs that are not ported. The legacy helper names are kept so dependent specs
  * compile; every call answers a PHOENIX_GAP failure.
  */
 const GAP = 'organizations cannot be created (no createOrganization mutation)';
