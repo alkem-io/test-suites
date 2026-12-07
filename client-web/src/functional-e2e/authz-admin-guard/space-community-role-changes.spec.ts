@@ -102,11 +102,11 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     await expect(memberDialogControls(dialog).admin).toBeChecked();
   });
 
-  // CLIENT GAP: unticking Lead AND Admin in one dialog save re-grants Lead. The phoenix client sends two
-  // sequential `SetSpaceCommunityRoles` mutations, each built from the cached role list
-  // (useCommunityAdmin.ts:188 `changeRole` → `withRole(rolesOf(actorId), …)`): the second (admin off) still
-  // holds Lead in its stale list and writes it back. Observed 2026-12-03: after save + reload Lead is checked.
-  spaceAdminTest.skip('1.4 Reverting both roles persists (CLIENT GAP: second setRoles of one save is built from stale roles)', async ({ page }) => {
+  // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): unticking Lead AND Admin in one dialog save
+  // re-grants Lead. The client sends two sequential `SetSpaceCommunityRoles` mutations, each built from the cached
+  // role list (useCommunityAdmin.ts:188 `changeRole` → `withRole(rolesOf(actorId), …)`): the second (admin off)
+  // still holds Lead in its stale list and writes it back. After save + reload the Lead box is checked.
+  spaceAdminTest.skip('1.4 Reverting both roles persists (CLIENT DEFECT: the second setRoles of one save is built from stale roles)', async ({ page }) => {
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).lead.uncheck();
