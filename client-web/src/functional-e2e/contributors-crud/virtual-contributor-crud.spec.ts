@@ -86,7 +86,9 @@ let vcHidden: SeededVc | undefined;
 
 /** A VC with its own knowledge base on the host's account, visible to everyone. */
 const seedVc = async (label: string): Promise<SeededVc> => {
-  const name = `Crud VC ${label} ${RUN}`;
+  // The run id sits in the FIRST word: the comment box's "@" search takes at most three words and thirty
+  // characters (client useMentionableContributors.ts), and 3.5 must be able to type a text only this VC matches.
+  const name = `Crud${RUN} VC ${label}`;
   const vc = await createVirtualContributorOrFail(
     disposableAccountId(host!),
     { displayName: name, description: `About ${name}` },
@@ -160,6 +162,8 @@ test.afterAll(async () => {
     ['teardown scenario', () => teardownScenario(scenario)],
   ]);
 });
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * One suggestion of the comment box's "@" list, by the display name it shows.
@@ -299,22 +303,94 @@ test.describe('Contributors CRUD — Virtual Contributor', () => {
       .or(dialog.getByRole('combobox', { name: 'Add a comment...' }));
     await expect(comment).toBeVisible();
 
+    // Both halves type a name only this run owns, so the list holds exactly
+    // one option whatever else the stack has collected. Two reasons, both
+    // seen on a stack with twenty users called "space…" (2026-12-08):
+    // - a short common text ("@space", "@Crud VC main") fills the list (five
+    //   rows shown, thirty candidates fetched), and the run's own contributor
+    //   need not be in sight;
+    // - a list of five rows reaches up over the post's author row, whose link
+    //   then takes the click meant for the top option (CLIENT DEFECT
+    //   (DEFECT-17), pinned by 3.5b below). That is what this case avoids by
+    //   typing a unique name: one option stays well below the author row, so
+    //   the case neither needs the defect fixed nor hides it — 3.5b owns it.
+    const options = page.getByRole('listbox').getByRole('option');
+
     // Positive control first: a user is offered and picking them inserts the mention.
     await comment.click();
-    await comment.pressSequentially('@space');
-    const userOption = mentionOption(page, 'space admin');
+    await comment.pressSequentially(`@${host!.displayName}`);
+    const userOption = mentionOption(page, host!.displayName);
     await expect(userOption).toBeVisible();
+    await expect(options).toHaveCount(1);
     await userOption.click();
-    await expect(comment).toHaveValue(/@space admin/);
+    await expect(comment).toHaveValue(new RegExp(`@${escapeRegExp(host!.displayName)}`));
 
     await comment.fill('');
-    const typed = '@Crud VC main';
+    const typed = `@${vcMain!.name}`;
     await comment.pressSequentially(typed);
     const vcOption = mentionOption(page, vcMain!.name);
     await expect(vcOption).toBeVisible();
+    await expect(options).toHaveCount(1);
     await expect(vcOption.getByText(/^Temporarily unavailable/)).toBeVisible();
     await vcOption.click();
     await expect(comment).toHaveValue(typed);
+  });
+
+  // CLIENT DEFECT (DEFECT-17), reproduced 2026-12-08 (client 60a2f211f): in a
+  // post's comment box the mention list opens upward. With five rows (200
+  // px) on a post without a body it reaches over the post's author row. That
+  // row is a link with `z-index: 10` (`a.relative.z-10`), the list sits in
+  // react-mentions' suggestions layer with `z-index: 1`, so the link is on
+  // top wherever the two overlap. The client knows: CommentInput.tsx raises
+  // the list to `zIndex: 30` for small screens only
+  // (`smallScreenMentionsInputStyle`: "the `relative z-10` links in a post …
+  // would paint over the small-screen list and take its taps"); at a desktop
+  // width the list keeps `z-index: 1`.
+  // `document.elementFromPoint` at fifteen points across the top option
+  // returns the author row every time, never the option. A real mouse click
+  // on the top option (here "space admin") opens the author's profile
+  // (`/user/admin-alkemio`): the post closes and the typed comment is gone.
+  // The keyboard still picks it (Enter on the highlighted option), and so
+  // does any option below the author row.
+  // Needs five mention candidates for the typed text; the walk asserts that
+  // precondition before it clicks.
+  test.skip('3.5b the top option of a full mention list can be picked with the mouse (CLIENT DEFECT (DEFECT-17): the list opens over the post author link, which takes the click and opens the author profile)', async () => {
+    const page = member!.page;
+    const spaceUrl = `${baseUrl}/${scenario!.space.nameId}`;
+    await page.goto(spaceUrl);
+    const callout = page
+      .getByRole('region', { name: 'Space content feed' })
+      .getByRole('heading', {
+        level: 3,
+        name: scenario!.space.collaboration.calloutPostDisplayName,
+        exact: true,
+      });
+    await expect(callout).toBeVisible();
+    await callout.click();
+    const dialog = page.getByRole('dialog', {
+      name: scenario!.space.collaboration.calloutPostDisplayName,
+    });
+    const comment = dialog
+      .getByRole('textbox', { name: 'Add a comment...' })
+      .or(dialog.getByRole('combobox', { name: 'Add a comment...' }));
+    await expect(comment).toBeVisible();
+
+    await comment.click();
+    await comment.pressSequentially('@space');
+    const options = page.getByRole('listbox').getByRole('option');
+    // The precondition of the defect: a full list.
+    await expect(options).toHaveCount(5);
+    const top = options.first();
+    const name = (await top.innerText()).split('\n').pop()!.trim();
+
+    // A real pointer click at the option's centre, as a person would make it
+    // (no actionability retry: whatever is on top at that point gets it).
+    const box = (await top.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    await expect(comment).toHaveValue(new RegExp(`@${escapeRegExp(name)}`));
+    await expect(dialog).toBeVisible();
+    expect(new URL(page.url()).pathname).not.toMatch(/^\/user\//);
   });
 
   // PHOENIX DEFECT (DEFECT-14): a signed-in visitor can neither find the VC on
