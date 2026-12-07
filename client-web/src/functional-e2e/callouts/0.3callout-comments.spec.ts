@@ -154,9 +154,11 @@ memberFixture.test.describe.serial('Callout Comments - Member', () => {
 
     await expect(collaborationPage.commentInput).toBeVisible();
 
+    // The thread loads after the dialog opens: wait for its first comment
+    // before counting, or the count reads the empty thread.
+    await expect(collaborationPage.replyButton.first()).toBeVisible();
+
     const commentCount = await collaborationPage.getCommentCount();
     expect(commentCount).toBeGreaterThanOrEqual(1);
-
-    await expect(collaborationPage.replyButton.first()).toBeVisible();
   });
 });

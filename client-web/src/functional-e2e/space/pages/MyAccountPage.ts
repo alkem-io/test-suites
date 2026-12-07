@@ -27,15 +27,11 @@ export class MyAccountPage {
   }
 
   async openCreateSpaceDialog() {
-    // PHOENIX (client gap): the phoenix client's Account tab still reads the legacy account fields
-    // (authorization.myPrivileges, license.availableEntitlements) that Phoenix does not serve, so Hosted Spaces
-    // shows "Not available" and has no "Create new space" tile. The same dialog opens from the dashboard's
-    // "Create my own Space" entry, which is what this walk uses until the Account tab is ported.
-    await this.page.goto(`${this.baseUrl}/home`);
-    await this.page.getByRole('link', { name: 'Create my own Space' })
-      .or(this.page.getByRole('button', { name: 'Create my own Space' }))
-      .first()
-      .click();
+    // The Account tab's Hosted Spaces section carries the "Create new space" tile again (client-web
+    // e74c8b93a, 2026-12-07, ported the tab to Phoenix). The dashboard's "Create my own Space" entry this
+    // walk used meanwhile is only a link to this tab for a user without a Space, so it opened no dialog on
+    // a freshly seeded stack. Callers are already on the Account tab (`HomePage.navigateToMyAccount`).
+    await this.addSpaceButton.click();
     await expect(
       this.page.getByRole('dialog', { name: 'Create new Space' })
     ).toBeVisible({ timeout: 15_000 });

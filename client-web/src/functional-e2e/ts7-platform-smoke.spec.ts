@@ -9,7 +9,7 @@
 // NODE_ENV=development on the login-origin / id-token-hint code paths).
 
 import { test, expect } from '@playwright/test';
-import { readPlatformConfig } from '@alkemio/tests-lib';
+import { listSpaces, readPlatformConfig } from '@alkemio/tests-lib';
 import {
   navigateToLoginPageFromMenu,
 } from './authentication/login-page-objects';
@@ -102,10 +102,24 @@ test.describe(
       await page.goto(`${baseUrl}/home`);
       await expect(page).toHaveURL(/\/home/);
 
-      // The phoenix client's dashboard: "Recent Spaces" with its "Explore all your Spaces" link, present
-      // regardless of how many spaces the environment holds.
-      await expect(page.getByRole('heading', { name: 'Recent Spaces' })).toBeVisible({ timeout: 10000 });
-      await expect(page.getByRole('button', { name: /Explore all your Spaces/i })).toBeVisible();
+      // The dashboard has two renderings, chosen by the same read the client makes
+      // (`spaces(filter: { membership: true })`): with a membership, "Recent Spaces" and its
+      // "Explore all your Spaces" link; with none (the admin of a freshly seeded stack, where this
+      // canary runs first), the welcome state and "Explore Spaces".
+      const memberships = await listSpaces(
+        { email: adminEmail, password: adminPassword },
+        { membership: true },
+        1
+      );
+      expect(memberships.error, 'reading the admin\'s memberships').toBeUndefined();
+      if (memberships.data?.spaces.edges.length) {
+        await expect(page.getByRole('heading', { name: 'Recent Spaces' })).toBeVisible({ timeout: 10000 });
+        await expect(page.getByRole('button', { name: /Explore all your Spaces/i })).toBeVisible();
+      } else {
+        await expect(page.getByRole('heading', { name: 'Welcome to Alkemio' })).toBeVisible({ timeout: 10000 });
+        await expect(page.getByRole('heading', { name: 'Explore Spaces' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Explore all Spaces', exact: true })).toBeVisible();
+      }
     });
   }
 );

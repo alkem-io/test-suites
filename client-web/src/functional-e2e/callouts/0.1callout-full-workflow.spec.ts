@@ -264,11 +264,12 @@ test.describe.serial('Callout Full Workflow', () => {
           await collaborationPage.getContributionCount();
         expect(contributionCount).toBeGreaterThan(0);
 
+        // The thread loads after the dialog opens: wait for its first comment
+        // (each has a Reply button) before counting.
+        await expect(collaborationPage.replyButton.first()).toBeVisible();
+
         const commentCount = await collaborationPage.getCommentCount();
         expect(commentCount).toBeGreaterThan(0);
-
-        // Verify comments are visible using Reply button (each comment has one)
-        await expect(collaborationPage.replyButton.first()).toBeVisible();
 
         await collaborationPage.openContextualMenu();
         await expect(collaborationPage.editButton).toBeVisible();

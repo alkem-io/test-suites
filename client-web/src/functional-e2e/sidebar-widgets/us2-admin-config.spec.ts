@@ -58,15 +58,39 @@ const updateState = (
     role
   );
 
+type IssuedOperation = { name: string; variables: Record<string, unknown> };
+
+/**
+ * True when one of `operations` asks for the Space's calendar events. The
+ * Upcoming Events widget has two carriers: the standalone `NativeSpaceEvents`,
+ * and, since client-web e74c8b93a (2026-12-07), the home feed request
+ * `SpaceStageFeed` with `withCalendar: true` (its `spaceEvents` field is
+ * `@include(if: $withCalendar)`).
+ */
+const requestsSpaceEvents = (operations: IssuedOperation[]): boolean =>
+  operations.some(
+    op =>
+      op.name === 'NativeSpaceEvents' ||
+      (op.name === 'SpaceStageFeed' && op.variables.withCalendar === true)
+  );
+
 /** Loads the Space home page as `page` and returns the GraphQL operations it issued. */
 async function loadHomeCollectingOperations(
   page: Page,
   spaceUrl: string
-): Promise<string[]> {
-  const operations: string[] = [];
+): Promise<IssuedOperation[]> {
+  const operations: IssuedOperation[] = [];
   const onRequest = (request: { postData(): string | null }) => {
-    const name = /"operationName":"([^"]+)"/.exec(request.postData() ?? '');
-    if (name) operations.push(name[1]);
+    let body: { operationName?: string; variables?: Record<string, unknown> };
+    try {
+      body = JSON.parse(request.postData() ?? '');
+    } catch {
+      // Not a GraphQL JSON body (a navigation, an upload).
+      return;
+    }
+    if (body?.operationName) {
+      operations.push({ name: body.operationName, variables: body.variables ?? {} });
+    }
   };
   page.on('request', onRequest);
   try {
@@ -143,7 +167,7 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
       f.spaceUrl
     );
     await expect(memberHome.events).toBeVisible();
-    expect(opsWhileConfigured).toContain('NativeSpaceEvents');
+    expect(requestsSpaceEvents(opsWhileConfigured)).toBe(true);
 
     const dialog = await openLayoutDialog(admin, f.spaceUrl, 'Home');
     await dialog
@@ -176,7 +200,9 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
       memberHome.updates,
     ]);
     // FR-019 / SC-008: no data request for a widget the tab does not configure.
-    expect(opsAfterRemoval).not.toContain('NativeSpaceEvents');
+    // Guard against a vacuous pass: the home feed itself was still requested.
+    expect(opsAfterRemoval.map(op => op.name)).toContain('SpaceStageFeed');
+    expect(requestsSpaceEvents(opsAfterRemoval)).toBe(false);
   });
 
   test('US2-AS3 — adding Upcoming Events to Community and moving it to the top renders it first, then the rest in saved order', async () => {
