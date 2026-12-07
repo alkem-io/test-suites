@@ -63,9 +63,6 @@ test.afterAll(async () => {
 });
 
 test.describe('User Profile Membership Display', () => {
-  // PHOENIX GAP: user pages are not served (node(id) of a user answers UNAVAILABLE, GAP-RF1-ACTOR-FACE-PLACEHOLDERS).
-  test.skip(true, 'PHOENIX GAP: see the comment above');
-
   // Un-skipped 2026-11-12 (W2 Tier 0 item 1). The skip read "memberships are
   // not surfaced to other viewers — pending product decision"; on develop
   // they are: rolesUser needs only the platform READ_USERS every registered

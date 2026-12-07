@@ -64,9 +64,6 @@ test.afterAll(async () => {
 });
 
 test.describe('User Membership Settings', () => {
-  // PHOENIX GAP: user pages are not served (node(id) of a user answers UNAVAILABLE, GAP-RF1-ACTOR-FACE-PLACEHOLDERS) — the membership settings list stays empty.
-  test.skip(true, 'PHOENIX GAP: see the comment above');
-
   test(
     'Access Own Membership Settings',
     {

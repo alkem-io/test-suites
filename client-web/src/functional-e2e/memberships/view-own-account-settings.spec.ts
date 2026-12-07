@@ -52,9 +52,6 @@ test.afterAll(async () => {
 });
 
 test.describe('User Account Settings', () => {
-  // CLIENT GAP: the phoenix client's Account tab reads legacy account fields Phoenix does not serve, so Hosted Spaces lists nothing.
-  test.skip(true, 'CLIENT GAP: see the comment above');
-
   test(
     'View Own Account Settings',
     {

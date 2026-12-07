@@ -49,9 +49,6 @@ test.afterAll(async () => {
 });
 
 test.describe('User Profile Membership Display', () => {
-  // PHOENIX GAP: user pages are not served (node(id) of a user answers UNAVAILABLE, GAP-RF1-ACTOR-FACE-PLACEHOLDERS).
-  test.skip(true, 'PHOENIX GAP: see the comment above');
-
   test(
     'View Own User Profile - Public Information',
     {
