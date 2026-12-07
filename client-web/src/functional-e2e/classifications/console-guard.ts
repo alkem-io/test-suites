@@ -40,10 +40,10 @@ export const GUARD_NOISE: RegExp[] = [
 ];
 
 /**
- * CLIENT GAP: the phoenix client still sends legacy GraphQL operations from shared shell surfaces (and from the
- * classification picker, useClassificationPicker.ts) that Phoenix rejects with HTTP 422 VALIDATION on every page
- * load. Those 422s are not a classification regression, so they are not counted; a 5xx or a network error on
- * /graphql still is.
+ * CLIENT GAP: a legacy GraphQL operation the phoenix client still sends from a shared shell surface is rejected
+ * by Phoenix with HTTP 422 VALIDATION. Such a 422 is not a classification regression, so it is not counted; a 5xx
+ * or a network error on /graphql still is. (The classification picker is on native operations since client
+ * 60a2f211f; its own failures answer HTTP 200 with errors and are covered by SL-01 / TL-03.)
  */
 const isLegacyQueryRejection = (entry: string) =>
   /graphql/i.test(entry) && /status of 422/i.test(entry);

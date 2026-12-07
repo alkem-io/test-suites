@@ -8,9 +8,9 @@
 // is accepted).
 
 import { expect, Locator, Page } from '@playwright/test';
-import { createPost, PostKind, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { createPost, PostKind, readPost, readSpacePosts, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { must } from '@src/functional-e2e/helpers/lib-actor.helper';
-import { phoenixGap, TEMPLATES_PAGE_CLIENT_GAP } from './phoenix-templates.helper';
+import { createFormPost, type FormQuestionInit } from '@src/functional-e2e/form-callout-framing/form-callout-framing.helpers';
 import { createAuthenticatedSessionFixture } from '@src/functional-e2e/fixtures/authenticated-session.fixture';
 import { acceptCookiesIfVisible } from '@src/functional-e2e/helpers/cookies.helper';
 import { randomBytes } from 'crypto';
@@ -88,11 +88,12 @@ const FORM = {
 
 /**
  * Phoenix: a Poll Post is a post of kind `poll` (its options a core.poll_option choice set, the question in its
- * settings), created published under the space. The legacy Form definition and the legacy read-backs
- * (`calloutsSetFramingDefinitions`, `calloutFormResponses`) have no Phoenix-shaped stand-in in the lib yet; they are
- * only reached by the walks, which are skipped (CLIENT GAP: Save as Template and the template library are on legacy
- * GraphQL).
+ * settings) and a Form Post a post of kind `form` (the definition in its response defaults, visibility and response
+ * mode in its response policy), both created published under the space. The read-backs below keep the legacy read
+ * shape the walks assert on, filled from the Phoenix post.
  */
+const absolute = (url: string | null | undefined): string => (url ? new URL(url, baseUrl).toString() : '');
+
 const createSourcePollPost = async (): Promise<string> => {
   const created = must(
     await createPost(
@@ -109,11 +110,25 @@ const createSourcePollPost = async (): Promise<string> => {
     ),
     'create the source Poll Post'
   ).createPost.node as { url?: string | null };
-  return created.url ?? '';
+  return absolute(created.url);
 };
 
-const createSourceFormPost = async (): Promise<string> =>
-  phoenixGap('PHOENIX GAP: the lib has no Form-post blueprint helper yet (form definition: questions, settings)');
+const createSourceFormPost = async (): Promise<string> => {
+  const form = await createFormPost(
+    baseScenario.space.id,
+    FORM.postTitle,
+    FORM.questions.map(question => ({
+      prompt: question.prompt,
+      type: question.apiType.toLowerCase() as FormQuestionInit['type'],
+      required: question.required,
+      ...(question.options.length ? { options: question.options } : {}),
+    })),
+    { title: FORM.title, description: FORM.description, visibility: 'MEMBERS', mode: 'MULTIPLE' },
+    TestUser.GLOBAL_ADMIN,
+    `R25 source Post ${hexId}`
+  );
+  return form.url;
+};
 
 type LegacyFramingRead = {
   framing: {
@@ -129,12 +144,65 @@ type LegacyFramingRead = {
   };
 };
 
-/** The space's Posts with their Poll / Form definitions, found by Post title (legacy read shape). */
-const findPost = async (displayName: string): Promise<LegacyFramingRead> =>
-  phoenixGap(`legacy calloutsSetFramingDefinitions read of "${displayName}" has no Phoenix port yet`);
+type PollRead = { question: string; status: string; totalVotes: number; options: { sortOrder: number; value: string }[] };
+type FormRead = {
+  questions: { prompt: string; type: string; required?: boolean; options?: { label: string }[] }[];
+  responseCount: number;
+};
 
-const formResponseCount = async (formId: string): Promise<number> =>
-  phoenixGap(`legacy calloutFormResponses read of ${formId} has no Phoenix port yet`);
+/** The Post titled `displayName` in the space, as the platform admin reads it. */
+const readPostByTitle = async (displayName: string) => {
+  const posts = must(
+    await readSpacePosts({ space: baseScenario.space.id, first: 100 }, TestUser.GLOBAL_ADMIN),
+    'posts of the space'
+  ).spacePosts.edges.map(edge => edge.node);
+  const found = posts.find(post => post.about.displayName === displayName);
+  expect(found, `Post "${displayName}"`).toBeDefined();
+  const post = must(await readPost(found!.id, TestUser.GLOBAL_ADMIN), `read Post "${displayName}"`).post;
+  expect(post, `Post "${displayName}" is readable`).toBeTruthy();
+  return post!;
+};
+
+/** The space's Posts with their Poll / Form definitions, found by Post title (legacy read shape). */
+const findPost = async (displayName: string): Promise<LegacyFramingRead> => {
+  const post = await readPostByTitle(displayName);
+  const policy = (post.responsePolicy ?? {}) as { read?: string; max_per_contributor?: number | null };
+  const defaults = (post.responseDefaults ?? {}) as { title?: string; description?: string };
+  const poll = post.contentKind === 'poll' ? (post.content as unknown as PollRead) : undefined;
+  const form = post.contentKind === 'form' ? (post.content as unknown as FormRead) : undefined;
+  return {
+    framing: {
+      type: post.contentKind.toUpperCase(),
+      poll: poll && {
+        title: poll.question,
+        status: poll.status,
+        totalVotes: poll.totalVotes,
+        options: poll.options.map(option => ({ sortOrder: option.sortOrder, text: option.value })),
+      },
+      form: form && {
+        id: post.id,
+        title: defaults.title ?? '',
+        description: defaults.description ?? '',
+        settings: {
+          visibility: policy.read === 'all' ? 'MEMBERS' : 'ADMINS',
+          responseMode: policy.max_per_contributor === 1 ? 'SINGLE' : 'MULTIPLE',
+        },
+        questions: form.questions.map(question => ({
+          prompt: question.prompt,
+          type: question.type.toUpperCase(),
+          required: question.required ?? false,
+          options: question.options,
+        })),
+      },
+    },
+  };
+};
+
+/** How many responses the Form post holds, as the platform admin counts them. */
+const formResponseCount = async (formId: string): Promise<number> => {
+  const post = must(await readPost(formId, TestUser.GLOBAL_ADMIN), `read Form ${formId}`).post;
+  return (post?.content as unknown as FormRead).responseCount;
+};
 
 // ---------------------------------------------------------------------------
 // UI steps
@@ -261,10 +329,19 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
   // failure in one does not skip the other.
   test.describe.configure({ mode: 'default' });
   test.setTimeout(240_000);
-  // CLIENT GAP: "Save as Template" (useSaveAsTemplate → useTemplateForms), the template library preview and
-  // "Find Template" in the create dialog all send legacy operations (SpaceTemplatesManager, createTemplate with
-  // calloutData); Phoenix answers VALIDATION. PHOENIX GAP too: a POST-kind template needs a structural body.
-  test.skip(true, TEMPLATES_PAGE_CLIENT_GAP);
+  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): "Save as Template" is on Phoenix's native capture now
+  // (createTemplate with `source`), and the dialog opens — but it is prefilled through mapCalloutModelToFormValues
+  // (src/main/crdPages/space/callout/CalloutSettingsConnector.tsx handleSaveAsTemplate), which carries the poll
+  // QUESTION only: the poll's options arrive empty, and a Form's title, description and questions arrive empty (one
+  // blank question). Both walks fail at their first check of the dialog. Worse, with the template name and
+  // description filled in, Save then does nothing — no request is sent and the dialog stays open — because the empty
+  // options / blank question fail the form's own validation: a Poll or Form Post cannot be saved as a template
+  // without retyping its content. The seeds and read-backs below are ported to Phoenix; the steps after the dialog
+  // (library preview, "Find Template", vote / response) have not run on Phoenix yet.
+  test.skip(
+    true,
+    'CLIENT DEFECT: the "Save as Template" dialog of a Poll or Form Post arrives without the poll options / the Form definition, and Save then sends nothing (validation of the empty fields)'
+  );
 
   let pollPostUrl = '';
   let formPostUrl = '';

@@ -84,8 +84,6 @@ test.describe.serial('Post Templates', () => {
     ).toBeVisible();
   });
 
-  // Phoenix: 1.1+ drive the Templates settings page, a CLIENT GAP (TEMPLATES_PAGE_CLIENT_GAP in
-  // phoenix-templates.helper.ts); only the navigation case runs.
   test('1.0 Navigate to templates settings', async ({ page }) => {
     // Navigate to the root of the space
     await page.goto(`${baseUrl}/${baseScenario.space.nameId}`);
@@ -106,7 +104,7 @@ test.describe.serial('Post Templates', () => {
     await expect(page.url()).toMatch(/\/settings\/templates$/);
   });
 
-  test.skip('1.1 Create Post Template (CLIENT GAP: Templates settings page on legacy GraphQL)', async ({ page }) => {
+  test('1.1 Create Post Template', async ({ page }) => {
     // Verify the Post templates section is visible
     await expect(
       page.getByRole('button', { name: /^Post templates/ })
@@ -140,7 +138,13 @@ test.describe.serial('Post Templates', () => {
     await verifyPostTemplate(page, templateData);
   });
 
-  test.skip('1.2 Edit Post Template (CLIENT GAP: Templates settings page on legacy GraphQL)', async ({ page }) => {
+  // CLIENT DEFECT (stale preview after edit, 2026-12-07, client-web 60a2f211f): the edit is saved —
+  // NativeUpdateManagedTemplate carries init.section.value and Phoenix stores it (read back over the API) — but the
+  // preview dialog opened right after the save still shows the OLD default description, because
+  // readLibraryTemplatePreview (src/main/crdPages/innovationLibrary/innovationLibraryPreview.ts) reads
+  // ResponseDefaultTemplateBody cache-first and the update only drops the cached template LISTS. The new text shows
+  // after a page reload. The body below asserts the preview right after the save, so it fails at that step.
+  test.skip('1.2 Edit Post Template (CLIENT DEFECT: the preview shows the old default description after an edit until the page is reloaded)', async ({ page }) => {
     const EditedTag = ' Edited-' + randomBytes(3).toString('hex');
 
     // Open the template's preview dialog, then start editing
@@ -183,7 +187,7 @@ test.describe.serial('Post Templates', () => {
     await verifyPostTemplate(page, templateData);
   });
 
-  test.skip('1.3 Verify edit and cancel and confirm dialog (CLIENT GAP: Templates settings page on legacy GraphQL)', async ({ page }) => {
+  test('1.3 Verify edit and cancel and confirm dialog', async ({ page }) => {
     const originalContent = templateData.defaultContent;
     templateData.defaultContent =
       originalContent + ' This edit will be discarded.';
@@ -207,7 +211,7 @@ test.describe.serial('Post Templates', () => {
     await verifyPostTemplate(page, templateData);
   });
 
-  test.skip('1.4 Delete Post Template (CLIENT GAP: Templates settings page on legacy GraphQL; PHOENIX GAP: no deleteTemplate)', async ({ page }) => {
+  test('1.4 Delete Post Template', async ({ page }) => {
     await deleteTemplateAndVerify(
       page,
       baseScenario.space.templateSetId,

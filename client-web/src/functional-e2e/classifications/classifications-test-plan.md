@@ -93,3 +93,22 @@ pnpm exec vitest run --project journey src/functional-api/journey/space/space-cl
 - **QA-PF-01 — pending product decision.** Manual walk §11 expects a "Classifications" entry in the `/innovation-library` type filter and a Multi-select badge on the gallery card; neither is rendered (`TemplateTypeFilter.tsx` `ALL_TYPES` omits classification) and no FR asks for them. Not chased now (QA lead, 2026-10-02): the two checks live in `TL-01b`, a `test.skip` whose assertions are the oracle for that decision — un-skip if product builds them, delete the test if the walk record is corrected instead.
 - **QA-PF-02 — spec vs story.** #2049's acceptance list still names compact card/tile/search display and "other defaults"; the epic's 2026-08-20 must-have edit dropped the show/hide toggle and SDG seeding. The spec (D2, D6) governs these suites; product should reconcile the story.
 - **QA-PF-03 — note.** FR-002a requires a "clear, actionable" error; the server returns the raw class-validator dump (`arrayMinSize` / `arrayMaxSize`) with the generic `badUserInput` user message.
+
+## On Phoenix (2026-12-07)
+
+Run against the Phoenix local stack (phoenix `78226a9`, client-web `60a2f211f`); `QA-PF-01…03` above were found on the legacy server.
+
+- **Passing (9):** SL-03, SL-04, SL-05, SL-06, SL-07, TL-04a, TL-05, TL-07, TL-08 US2-AS3. TL-05 edits and deletes its template on Settings → Templates again; SL-06 reads the source template there again.
+- **Skipped with a reproduced defect (9):** SL-01, SL-02, SL-08, TL-01, TL-02, TL-03, TL-04b, TL-06, TL-08 US2-AS2. Each `test.skip` names its defect; un-skip when the defect is fixed.
+- **Skipped by decision (1):** TL-01b (`QA-PF-01`). The Multi-select badge is now rendered on the gallery card; the "Classifications" entry of the type filter is still absent (`TemplateTypeFilter.tsx` `ALL_TYPES`).
+
+| Finding | Side | What happens | Blocks |
+| ------- | ---- | ------------ | ------ |
+| PX-CL-01 | Phoenix | `Template.body` is null for a CLASSIFICATION template unless the same selection also asks for `kind`; the picker's fragment does not, so the picker lists no template. | SL-01, SL-02, SL-08, TL-03; picker step of TL-04b, TL-05, TL-06 and the picker adds of SL-03…06 |
+| PX-CL-02 | client | The picker's platform query asks `library(first: 500)`; Phoenix caps a page at 100 and answers VALIDATION, so "Platform-wide" never loads and each picker open raises "Input validation error. Contact Support". | TL-03, SL-08 |
+| PX-CL-03 | Phoenix | The seeded SDGs template stores the value ids as choice values and the labels as descriptions; chips and previews read `sdg-1 … sdg-17`. | TL-01, TL-02, TL-06 |
+| PX-CL-04 | client | The template form uses a value's choice UUID where its key is meant: "Custom id" reads back as a UUID, an edit re-creates every value under a new id, and an import copies UUIDs as value ids. | TL-04b, TL-06, TL-08 US2-AS2 |
+| PX-CL-05 | client | A value without a custom id gets its raw label as key, not a slug (FR-002c). | TL-04b |
+| PX-CL-06 | Phoenix + client | Two values with the same label are refused by Phoenix (VALIDATION `invalid`); the form accepts them and shows only "Input validation error. Contact Support". FR-002c (suffixed ids) needs a product ruling for Phoenix. | TL-08 US2-AS2 |
+
+**Value identity on Phoenix.** A choice has an `id` (a UUID, new in every copy) and a local `key` (`settings.key`) that the author sets and every copy keeps. The key is the stable value id of FR-002c / FR-010c: `libraryTemplates` in `classifications.fixture.ts` returns it as the value `id`, and `entryValueKeys` in `classifications.phoenix.ts` reads it for a Space's entries.
