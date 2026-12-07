@@ -13,14 +13,8 @@
  * even though the membership credential was gone (stale cache-first
  * `isMember` read in `validateApplicationFromActor`).
  */
-import { CommunityMembershipPolicy } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { RoleName } from '../roles-request.params';
+import type { GraphqlActor } from '@alkemio/tests-lib';
 import { createApplication } from '@functional-api/roleset/application/application.request.params';
 import { removeRoleFromUser } from '@functional-api/roleset/roles-request.params';
 import { eventOnRoleSetApplication } from '@functional-api/roleset/roleset-events.request.params';
@@ -30,10 +24,16 @@ import {
   cleanupScenarioSafely,
   HIERARCHY_TEST_TIMEOUT_MS,
   isUserMemberOfRoleSet,
+  freshPersona,
 } from './hierarchy-parity.fixture';
+import { CommunityMembershipPolicy, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
-const APPLICANT = TestUser.NON_SPACE_MEMBER;
-const applicantId = () => TestUserManager.users.nonSpaceMember.id;
+let APPLICANT: GraphqlActor;
+let applicantUserId = '';
+const applicantId = () => applicantUserId;
+beforeEach(async () => {
+  ({ id: applicantUserId, actor: APPLICANT } = await freshPersona('applicant'));
+});
 
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, applicantId());
@@ -41,7 +41,7 @@ const isMemberOf = (roleSetId: string): Promise<boolean> =>
 const applyAndApprove = async (roleSetId: string): Promise<void> => {
   const applicationResult = await createApplication(roleSetId, APPLICANT);
   expect(applicationResult?.error).toBeUndefined();
-  const applicationId = applicationResult?.data?.applyForEntryRoleOnRoleSet?.id;
+  const applicationId = applicationResult?.data?.apply?.request?.id;
   expect(applicationId?.length).toEqual(36);
   await eventOnRoleSetApplication(applicationId as string, 'APPROVE');
 };
@@ -101,7 +101,7 @@ describe('Removal cascade + re-application (workspace#017 regression guard)', ()
         );
         expect(reapplication?.error).toBeUndefined();
         const reapplicationId =
-          reapplication?.data?.applyForEntryRoleOnRoleSet?.id;
+          reapplication?.data?.apply?.request?.id;
         expect(reapplicationId?.length).toEqual(36);
 
         // 5. And the combined grant works again end to end.

@@ -1,9 +1,0 @@
-query CalloutDetails($calloutId: UUID!) {
-  lookup {
-    callout(ID: $calloutId) {
-      ...CalloutDetails
-      __typename
-    }
-    __typename
-  }
-}

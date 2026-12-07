@@ -1,8 +1,5 @@
 import { expect } from 'vitest';
-import {
-  AuthorizationPrivilege,
-  ForumDiscussionCategory,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { AuthorizationPrivilege, ForumDiscussionCategory } from '../legacy';
 import { allowedRoles, CAPABILITIES } from '../../capabilities.data';
 import type { PlatformRole } from '../../capabilities.data';
 import {
@@ -174,7 +171,7 @@ export const A15_GROUP: GroupModule<A15> = {
           expect.arrayContaining(ADMIN_PRIVILEGES)
         );
         const withoutFlag = await privilegesOn(fx.plainSpaceId);
-        expect(withoutFlag.filter(p => ADMIN_PRIVILEGES.includes(p))).toEqual(
+        expect(withoutFlag.filter((p: any) => ADMIN_PRIVILEGES.includes(p))).toEqual(
           []
         );
       },

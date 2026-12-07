@@ -12,10 +12,14 @@
 import path from 'path';
 
 export const ADMIN_EMAIL = 'admin@alkem.io';
-/** Seeded user with no space memberships — used for the account-level language walks. */
-export const MEMBER_EMAIL = 'non.space@alkem.io';
+/**
+ * The account-level language walks (US2) CHANGE the account's language, so they
+ * run as a throwaway user registered by `auth.setup.ts` (shared personas are
+ * never mutated). Its address is written beside the storage state.
+ */
 
-const AUTH_DIR = path.resolve(__dirname, '..', '..', '..', '.auth');
+const AUTH_DIR = path.resolve(__dirname, '..', '..', '..', process.env.PW_AUTH_DIR || '.auth');
 
 export const ADMIN_STATE = path.join(AUTH_DIR, 'language-offer-admin.json');
 export const MEMBER_STATE = path.join(AUTH_DIR, 'language-offer-member.json');
+export const MEMBER_ACCOUNT = path.join(AUTH_DIR, 'language-offer-member.account.json');

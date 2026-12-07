@@ -1,299 +1,110 @@
 import {
-  assignRoleToUser as libAssignRoleToUser,
-  removeRoleFromUser as libRemoveRoleFromUser,
-  ensureSpaceMembers,
-  ensureSpaceOrganizationMember,
-  getGraphqlClient,
+  invite,
+  joinSpace,
+  readMembers,
+  readViewer,
+  respondToRequest,
+  RequestEvent,
+  setRoles,
   TestUser,
+  TestUserManager,
+  type GraphqlActor,
+  type GraphqlResult,
 } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-import { NEUTRAL_ERROR_CODE } from '@functional-api/error-response/error-response.constants';
-
-export const getRoleName = async (
-  organizationID: string,
-
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetRolesOrganization(
-      {
-        organizationID,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
 
 /**
- * workspace#027 Slice B: delegates to the lib helper, which falls back to the
- * user JOINING the space when the harness admin is refused
- * `ROLESET_ENTRY_ROLE_ASSIGN` (nobody holds it on an L0 space any more).
- */
-export const assignRoleToUser = (
-  userID: string,
-  roleSetID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => libAssignRoleToUser(userID, roleSetID, role, userRole);
-
-/**
- * The harness admin's entry-role assign refusal: the generic FORBIDDEN_POLICY
- * (its message names no privilege), or a member missing from the parent role
- * set, which keeps its own message.
- */
-const isEntryAssignGap = (result: {
-  error?: { errors: Array<Record<string, unknown>> };
-}): boolean => {
-  const first = result?.error?.errors?.[0];
-  return (
-    first?.code === NEUTRAL_ERROR_CODE ||
-    String(first?.message ?? '').includes('not a member of parent roleSet')
-  );
-};
-
-const assignRoleToUserExtendedDataDirect = async (
-  userID: string,
-  roleSetID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.AssignRoleToUserExtendedData(
-      {
-        roleData: {
-          actorID: userID,
-          roleSetID,
-          role,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const assignRoleToUserExtendedData = async (
-  userID: string,
-  roleSetID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const result = await assignRoleToUserExtendedDataDirect(
-    userID,
-    roleSetID,
-    role,
-    userRole
-  );
-  if (
-    userRole !== TestUser.GLOBAL_ADMIN ||
-    !result?.error ||
-    !isEntryAssignGap(result)
-  ) {
-    return result;
-  }
-  // Slice B: join as the user, then re-issue the call — a user already in the
-  // role is answered with their credentials, which is what callers read.
-  await ensureSpaceMembers(roleSetID, [userID]);
-  return assignRoleToUserExtendedDataDirect(userID, roleSetID, role, userRole);
-};
-
-export const removeRoleFromUser = (
-  userID: string,
-  roleSetID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => libRemoveRoleFromUser(userID, roleSetID, role, userRole);
-
-export const removeRoleFromUserExtendedData = async (
-  userID: string,
-  roleSetID: string,
-  role: RoleName = RoleName.Member,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.RemoveRoleFromUserExtendedData(
-      {
-        roleData: {
-          actorID: userID,
-          roleSetID,
-          role,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-/** workspace#027 Slice B: delegates to the lib helper (invitation fallback for a new organisation). */
-const assignRoleToOrganizationRaw = async (
-  organizationID: string,
-  roleSetID: string,
-  role: RoleName,
-  userRole: TestUser
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.AssignRoleToOrganization(
-      {
-        roleData: {
-          actorID: organizationID,
-          roleSetID,
-          role,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-/**
- * Same result shape as before (`{ data, error }`, never throws) so refusal
- * assertions keep reading `error.errors[0]`.
+ * Space roles over Phoenix (`setRoles(resource, actor, roles)` on the space; a space's role set IS the space, so the
+ * legacy `roleSetID` arguments below take the space id).
  *
- * workspace#027 Slice B removed `ROLESET_ENTRY_ROLE_ASSIGN_ORGANIZATION`
- * from every actor, so the harness admin can no longer seed an organization
- * into a Space directly. For GLOBAL_ADMIN only, that refusal (the generic
- * FORBIDDEN_POLICY) falls back to the product path (invite the organization,
- * accept as its admin) via the lib; every other actor's refusal is returned
- * as-is — those are the assertions.
+ * How Phoenix grants a role (roleset knowledge RS-03, membership.ts):
+ * - a subspace: a direct grant (`setRoles`) for a member of the parent;
+ * - a top-level space: `member` only by join / apply + approve / invite + accept — a direct grant to a non-member is
+ *   FORBIDDEN. `assignRoleToUser` therefore falls back to invite + accept when it knows how to act as the subject (a
+ *   persona, or a user registered with `rememberActor`).
  */
-export const assignRoleToOrganization = async (
-  organizationID: string,
+
+export const RoleName = { Member: 'member', Lead: 'lead', Admin: 'admin' } as const;
+export type RoleName = (typeof RoleName)[keyof typeof RoleName];
+
+/** A failure result for a capability Phoenix does not serve (keeps callers' `{ data } | { error }` handling). */
+export const phoenixGap = <T = never>(what: string): GraphqlResult<T> => ({
+  error: { status: 0, errors: [{ message: `PHOENIX GAP: ${what}`, code: 'PHOENIX_GAP' }] },
+});
+
+const knownActors = new Map<string, GraphqlActor>();
+
+/** Lets the role helpers act as a non-persona user (to accept an invitation on a top-level space). */
+export const rememberActor = (userId: string, actor: GraphqlActor) => knownActors.set(userId, actor);
+
+const actorOf = (userId: string): GraphqlActor | undefined => {
+  const known = knownActors.get(userId);
+  if (known) return known;
+  const persona = Object.values(TestUserManager.users).find(u => u.id === userId);
+  return persona?.persona;
+};
+
+/** The roles `userId` holds on `spaceId` (read as the platform admin). */
+export const rolesOf = async (spaceId: string, userId: string): Promise<string[]> => {
+  const res = await readMembers(spaceId, TestUser.GLOBAL_ADMIN);
+  return res.data?.members.edges.find(e => e.node.actor.id === userId)?.node.roles ?? [];
+};
+
+const userRoles = (held: string[]) => held.filter(r => r === 'member' || r === 'lead' || r === 'admin');
+
+/**
+ * Gives `userID` `role` on the space `roleSetID`, acting as `userRole`. A member gets the role added by `setRoles`;
+ * a non-member gets `member` (+ role) by `setRoles` (subspace) or, when that is refused and the subject can act, by
+ * invitation + acceptance (top-level space).
+ */
+export const assignRoleToUser = async (
+  userID: string,
   roleSetID: string,
-  role: RoleName = RoleName.Member,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const result = await assignRoleToOrganizationRaw(
-    organizationID,
-    roleSetID,
-    role,
-    userRole
-  );
-  if (
-    !result?.error ||
-    userRole !== TestUser.GLOBAL_ADMIN ||
-    result.error.errors[0]?.code !== NEUTRAL_ERROR_CODE
-  ) {
-    return result;
+  role: RoleName | string,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<GraphqlResult<unknown>> => {
+  const held = await rolesOf(roleSetID, userID);
+  const wanted = [...new Set([...held, RoleName.Member, role])];
+  const direct = await setRoles(roleSetID, userID, wanted, userRole);
+  if (!direct.error || held.includes(RoleName.Member)) return direct;
+  const subject = actorOf(userID);
+  if (!subject) return direct;
+  const sent = await invite(roleSetID, { actors: [userID], roles: role === RoleName.Member ? [] : [role] }, userRole);
+  if (sent.error) return sent;
+  const request = sent.data.invite[0]?.request;
+  if (!request) return direct;
+  return respondToRequest(request.id, RequestEvent.ACCEPT, subject);
+};
+
+export const assignRoleToUserExtendedData = assignRoleToUser;
+
+/** Removes `role` from `userID` on the space; removing `member` removes every role (and the subspace roles, FC-C5). */
+export const removeRoleFromUser = async (
+  userID: string,
+  roleSetID: string,
+  role: RoleName | string = RoleName.Member,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<GraphqlResult<unknown>> => {
+  const held = await rolesOf(roleSetID, userID);
+  const wanted = role === RoleName.Member ? [] : held.filter(r => r !== role);
+  return setRoles(roleSetID, userID, wanted, userRole);
+};
+
+export const removeRoleFromUserExtendedData = removeRoleFromUser;
+
+/** The viewer joins the space (open membership policy). */
+export const joinRoleSet = async (roleSetID: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const viewer = await readViewer(userRole);
+  const actorId = viewer.data?.viewer.actor?.id;
+  if (!actorId) {
+    return { error: viewer.error ?? { status: 0, errors: [{ message: 'the caller has no actor', code: 'UNAUTHENTICATED' }] } };
   }
-  await ensureSpaceOrganizationMember(roleSetID, organizationID);
-  if (role === RoleName.Member) {
-    return {
-      data: { assignRoleToOrganization: { id: organizationID } },
-      error: undefined,
-    } as unknown as typeof result;
-  }
-  return assignRoleToOrganizationRaw(organizationID, roleSetID, role, userRole);
+  return joinSpace(roleSetID, actorId, userRole);
 };
 
-export const assignRoleToOrganization4 = (
-  roleSetID: string,
-  organizationID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => assignRoleToOrganization(organizationID, roleSetID, RoleName.Member, userRole);
+/** PHOENIX GAP: organizations cannot be created, so they cannot be given roles. */
+const orgGap = async (...args: unknown[]) =>
+  phoenixGap(`organizations cannot be created (no createOrganization mutation); called with ${args.length} arguments`);
+export const assignRoleToOrganization = orgGap;
+export const removeRoleFromOrganization = orgGap;
 
-export const removeRoleFromOrganization = async (
-  organizationID: string,
-  roleSetID: string,
-  role: RoleName = RoleName.Member,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.RemoveRoleFromOrganization(
-      {
-        roleData: {
-          actorID: organizationID,
-          roleSetID,
-          role,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-/** Generic actor removal: the server resolves the actor type from `actorID`. */
-export const removeRole = async (
-  actorID: string,
-  roleSetID: string,
-  role: RoleName = RoleName.Member,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.RemoveRole(
-      {
-        roleData: {
-          actorID,
-          roleSetID,
-          role,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const joinRoleSet = async (
-  roleSetID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.joinRoleSet(
-      {
-        joinData: {
-          roleSetID,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const assignOrganizationAsCommunityLead = async (
-  roleSetID: string,
-  organizationID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.AssignRoleToOrganization(
-      {
-        roleData: {
-          roleSetID,
-          actorID: organizationID,
-          role: RoleName.Lead,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+export { userRoles };

@@ -2,17 +2,11 @@
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
 import { aboutThisSpaceButton } from '../helpers/space-navigation.helper';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
 import { test, expect } from '@playwright/test';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { OrganizationWithSpaceModel, TestScenarioFactory, TestScenarioConfig, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 const scenarioConfig: TestScenarioConfig = {

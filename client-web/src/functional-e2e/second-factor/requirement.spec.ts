@@ -1,3 +1,7 @@
+// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
+// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
+// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
+// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // An organisation's rule, as its members meet it in the browser: the switch in
@@ -9,24 +13,7 @@
 // never the platform rule.
 import { randomUUID } from 'crypto';
 import { expect, request, test, type Page } from '@playwright/test';
-import {
-  ageRuleSince,
-  clearAddressCounters,
-  createThrowawayUser,
-  deleteThrowawayUsers,
-  enrolTotp,
-  errorCodes,
-  loginWithPassword,
-  readOrganization,
-  readOrganizationSecondFactorRequired,
-  readSecondFactorRequirement,
-  readServedUser,
-  secondFactorCredentialsLeft,
-  setOrganizationRule,
-  totpCode,
-  withThrowawayOrganization,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { ageRuleSince, clearAddressCounters, createThrowawayUser, deleteThrowawayUsers, enrolTotp, errorCodes, loginWithPassword, readOrganization, readOrganizationSecondFactorRequired, readSecondFactorRequirement, readServedUser, secondFactorCredentialsLeft, setOrganizationRule, totpCode, withThrowawayOrganization, type ThrowawayUser } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { welcomeHeading } from '../authentication/common-authentication-page-elements';
 import {
@@ -115,6 +102,7 @@ const memoPdfWithBearer = async (token: string) => {
 };
 
 test.describe('US4 — an organisation requires a second factor', () => {
+  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.beforeAll(async () => {
     usersAdminToken = (await roleTokens()).usersAdmin;
     member = await createThrowawayUser('reqmember');

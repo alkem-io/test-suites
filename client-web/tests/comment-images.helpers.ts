@@ -15,7 +15,6 @@
  */
 
 import { deflateSync } from 'node:zlib';
-import axios from 'axios';
 import {
   expect,
   type Browser,
@@ -27,37 +26,33 @@ import {
   type Route,
 } from '@playwright/test';
 import {
-  TestScenarioFactory,
+  addToSpaceByInvitation,
+  createPost,
+  deleteIdentity,
+  execute,
+  matrixClient,
+  PostKind,
+  readViewer,
+  registerTestUser,
+  SpaceRole,
+  TestUser,
   UniqueIDGenerator,
-  assignRoleToUser,
-  createCalloutOnCalloutsSet,
-  deleteOrganization,
-  deleteSpace,
-  getUserToken,
-  postGraphqlRaw,
-  registerInAlkemioOrFail,
-  registerInKratosOrFail,
-  testConfiguration,
-  verifyInKratosOrFail,
+  type TestUserAccount,
 } from '@alkemio/tests-lib';
-// The callout helpers in tests-lib are typed against the client-lib enum.
-import { CalloutContributionType } from '@alkemio/client-lib/dist/generated/graphql';
 import {
-  CalendarEventType,
-  CalloutAllowedActors,
-  CalloutVisibility,
-  ForumDiscussionCategory,
-  RoleName,
   SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { grantCookieConsent } from '../src/functional-e2e/helpers/cookies.helper';
-import { loginViaCrd } from '../src/functional-e2e/helpers/login.helper';
+  TestScenarioFactory,
+  type OrganizationWithSpaceModel,
+} from '../src/functional-e2e/helpers/scenario.helper';
+import { ensurePersonaState } from '../src/functional-e2e/fixtures/authenticated-session.fixture';
 
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 export const ADMIN_EMAIL = 'admin@alkem.io';
-/** The messaging media upload every comment image goes through. */
-export const UPLOAD_ROUTE = '**/rest/messaging/media/upload**';
+/**
+ * The upload every comment image goes through. Phoenix: comments are native Matrix rooms, an image is uploaded to
+ * the Matrix content repository (`POST /_matrix/media/v3/upload`) and sent as an `m.image` event carrying the mxc url.
+ */
+export const UPLOAD_ROUTE = '**/_matrix/media/v3/upload**';
 /** Screen-reader text a failed chip carries, so it is not marked by colour alone. */
 export const UPLOAD_FAILED_LABEL = 'Upload failed';
 
@@ -183,17 +178,11 @@ export async function transfer(
 
 export type Identity = { id: string; email: string };
 
-/**
- * A disposable person as teardown knows it: recorded the moment its Kratos
- * identity exists, before it has an Alkemio user id.
- */
-type RecordedIdentity = { email: string; id?: string };
-
 export type CommentImagesSeed = {
   uid: string;
   scenario?: OrganizationWithSpaceModel;
-  /** Disposable identities, recorded as soon as each Kratos identity exists. */
-  users: RecordedIdentity[];
+  /** Disposable identities, recorded as soon as each exists. */
+  users: TestUserAccount[];
   eventId?: string;
   discussionId?: string;
   contexts: BrowserContext[];
@@ -219,36 +208,27 @@ export const newSeed = (): CommentImagesSeed => ({
   discussionUrl: '',
 });
 
-let adminToken: string | undefined;
-
-/** Runs a GraphQL document as the platform admin; throws on any error. */
-async function adminGql<T>(
-  query: string,
-  variables: Record<string, unknown>,
-  what: string
-): Promise<T> {
-  adminToken ??= await getUserToken(ADMIN_EMAIL);
-  const res = await postGraphqlRaw<T>(query, {
-    variables,
-    bearerToken: adminToken,
-  });
-  if (res.status !== 200 || res.body?.errors || !res.body?.data) {
-    throw new Error(
-      `${what} failed (HTTP ${res.status}): ${JSON.stringify(res.body?.errors ?? res.raw.slice(0, 300))}`
-    );
-  }
-  return res.body.data;
+/** The app URL for a server-generated (relative or absolute) URL, rebased on the URL under test. */
+function appUrl(url: string | null | undefined, what: string): string {
+  if (!url) throw new Error(`seed: ${what} has no URL`);
+  return `${BASE_URL}${new URL(url, BASE_URL).pathname}`;
 }
 
-/** The app URL for a server-generated profile URL, rebased on the URL under test. */
-function appUrl(profileUrl: string | undefined, what: string): string {
-  if (!profileUrl) throw new Error(`seed: ${what} has no profile URL`);
-  return `${BASE_URL}${new URL(profileUrl).pathname}`;
+/** Creates a published post as the platform admin; returns its id and app URL. */
+async function seedPost(
+  input: Parameters<typeof createPost>[0],
+  what: string
+): Promise<{ id: string; url: string }> {
+  const res = await createPost({ publish: true, ...input }, TestUser.GLOBAL_ADMIN);
+  const node = res.data?.createPost.node as { id: string; url?: string | null } | undefined;
+  if (res.error || !node?.id) throw new Error(`seed: ${what} was not created: ${JSON.stringify(res.error)}`);
+  return { id: node.id, url: appUrl(node.url, what) };
 }
 
 /**
- * Creates the private Space S with callout C, and on request post P (in its
- * own callout, comments on), calendar event E and platform forum discussion D.
+ * Creates the private Space S with callout C (a published post in the Space), and on request post P (a response of
+ * a posts collection), calendar event E (an event post) and platform forum discussion D (a post in the forum's
+ * "help" category).
  */
 export async function seedCommentImages(
   seed: CommentImagesSeed,
@@ -258,291 +238,141 @@ export async function seedCommentImages(
   const { uid } = seed;
   seed.scenario = await TestScenarioFactory.createBaseScenario({
     name: `comment-images-${label}-${uid}`,
-    space: {
-      collaboration: { addTutorialCallouts: false },
-      settings: { privacy: { mode: SpacePrivacyMode.Private } },
-    },
+    space: { settings: { privacy: { mode: SpacePrivacyMode.Private } } },
   });
-  const calloutsSetId = seed.scenario.space.collaboration.calloutsSetId;
+  const spaceId = seed.scenario.space.id;
 
   seed.calloutName = `Comment images ${label} ${uid}`;
-  const callout = await createCalloutOnCalloutsSet(calloutsSetId, {
-    framing: { profile: { displayName: seed.calloutName } },
-    settings: {
-      framing: { commentsEnabled: true },
-      contribution: { enabled: false },
-      visibility: CalloutVisibility.Published,
-    },
-  });
-  const calloutId = callout.data?.createCalloutOnCalloutsSet?.id;
-  if (!calloutId) throw new Error('seed: callout C was not created');
-  seed.calloutId = calloutId;
-  seed.calloutUrl = appUrl(
-    callout.data?.createCalloutOnCalloutsSet?.framing?.profile?.url,
-    'callout C'
-  );
+  const callout = await seedPost({ parent: spaceId, displayName: seed.calloutName }, 'callout C');
+  seed.calloutId = callout.id;
+  seed.calloutUrl = callout.url;
 
   if (parts.post) {
-    const posts = await createCalloutOnCalloutsSet(calloutsSetId, {
-      framing: {
-        profile: { displayName: `Comment images posts ${label} ${uid}` },
-      },
-      settings: {
-        framing: { commentsEnabled: false },
-        contribution: {
-          enabled: true,
-          allowedTypes: [CalloutContributionType.Post],
-          canAddContributions: CalloutAllowedActors.Members,
-          commentsEnabled: true,
-        },
-        visibility: CalloutVisibility.Published,
-      },
-    });
-    const postsCalloutId = posts.data?.createCalloutOnCalloutsSet?.id;
-    if (!postsCalloutId) throw new Error('seed: posts callout was not created');
-    seed.postName = `Comment images post ${label} ${uid}`;
-    const { createContributionOnCallout } = await adminGql<{
-      createContributionOnCallout: { post: { profile: { url: string } } };
-    }>(
-      `mutation ($d: CreateContributionOnCalloutInput!) {
-        createContributionOnCallout(contributionData: $d) { post { profile { url } } }
-      }`,
-      {
-        d: {
-          calloutID: postsCalloutId,
-          type: CalloutContributionType.Post,
-          post: {
-            profileData: {
-              displayName: seed.postName,
-              description: 'A post with its own comments.',
-            },
-          },
-          sendNotification: false,
-        },
-      },
-      'seed: post P'
+    const posts = await seedPost(
+      { parent: spaceId, displayName: `Comment images posts ${label} ${uid}`, responseKind: PostKind.TEXT },
+      'posts callout'
     );
-    seed.postUrl = appUrl(
-      createContributionOnCallout.post?.profile?.url,
+    seed.postName = `Comment images post ${label} ${uid}`;
+    const post = await seedPost(
+      { parent: posts.id, displayName: seed.postName, description: 'A post with its own comments.', notify: false },
       'post P'
     );
+    seed.postUrl = post.url;
   }
 
   if (parts.event) {
-    const { lookup } = await adminGql<{
-      lookup: {
-        space: { collaboration: { timeline: { calendar: { id: string } } } };
-      };
-    }>(
-      `query ($id: UUID!) {
-        lookup { space(ID: $id) { collaboration { timeline { calendar { id } } } } }
-      }`,
-      { id: seed.scenario.space.id },
-      'seed: space calendar'
-    );
-    const { createEventOnCalendar } = await adminGql<{
-      createEventOnCalendar: { id: string; profile: { url: string } };
-    }>(
-      `mutation ($e: CreateCalendarEventOnCalendarInput!) {
-        createEventOnCalendar(eventData: $e) { id profile { url } }
-      }`,
+    const start = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const event = await seedPost(
       {
-        e: {
-          calendarID: lookup.space.collaboration.timeline.calendar.id,
-          profileData: { displayName: `Comment images event ${label} ${uid}` },
-          startDate: new Date(
-            Date.now() + 7 * 24 * 60 * 60 * 1000
-          ).toISOString(),
-          durationMinutes: 60,
-          multipleDays: false,
-          wholeDay: false,
-          type: CalendarEventType.Meeting,
-          visibleOnParentCalendar: true,
+        parent: spaceId,
+        displayName: `Comment images event ${label} ${uid}`,
+        kind: PostKind.EVENT,
+        data: {
+          starts_at: new Date(start).toISOString(),
+          ends_at: new Date(start + 60 * 60 * 1000).toISOString(),
+          timezone: 'Europe/Amsterdam',
         },
       },
-      'seed: calendar event E'
+      'calendar event E'
     );
-    seed.eventId = createEventOnCalendar.id;
-    seed.eventUrl = appUrl(createEventOnCalendar.profile?.url, 'event E');
+    seed.eventId = event.id;
+    seed.eventUrl = event.url;
   }
 
   if (parts.discussion) {
-    const { platform } = await adminGql<{
-      platform: { forum: { id: string } };
-    }>('query { platform { forum { id } } }', {}, 'seed: platform forum');
-    const { createDiscussion } = await adminGql<{
-      createDiscussion: { id: string; profile: { url: string } };
-    }>(
-      `mutation ($d: ForumCreateDiscussionInput!) {
-        createDiscussion(createData: $d) { id profile { url } }
-      }`,
-      {
-        d: {
-          forumID: platform.forum.id,
-          category: ForumDiscussionCategory.Help,
-          profile: {
-            displayName: `Comment images discussion ${label} ${uid}`,
-            description: 'Text comments only.',
-          },
-        },
-      },
-      'seed: forum discussion D'
+    const pointers = await execute(
+      'query { config { pointers { forumSpace } } }' as never,
+      {},
+      TestUser.GLOBAL_ADMIN
     );
-    seed.discussionId = createDiscussion.id;
-    seed.discussionUrl = appUrl(createDiscussion.profile?.url, 'discussion D');
+    if (pointers.error) throw new Error(`seed: forum pointer: ${JSON.stringify(pointers.error)}`);
+    const forum = await execute(
+      'query ($id: UUID!) { node(id: $id) { ... on Forum { categories { id handle } } } }' as never,
+      { id: (pointers.data as any).config.pointers.forumSpace },
+      TestUser.GLOBAL_ADMIN
+    );
+    const help = ((forum.data as any)?.node?.categories ?? []).find((c: { handle: string }) => c.handle === 'help');
+    if (!help) throw new Error(`seed: forum has no "help" category: ${JSON.stringify(forum.error ?? forum.data)}`);
+    const discussion = await seedPost(
+      { parent: help.id, displayName: `Comment images discussion ${label} ${uid}`, description: 'Text comments only.' },
+      'forum discussion D'
+    );
+    seed.discussionId = discussion.id;
+    seed.discussionUrl = discussion.url;
   }
 }
 
 /**
- * The size limit the callout's comment room enforces on an attached image: the
- * `maxFileSize` of the room's attachment bucket, read as the platform admin.
+ * The size limit a comment room enforces on an attached image. Phoenix: one limit for every room, the Matrix
+ * content repository's `m.upload.size` (`GET /_matrix/client/v1/media/config`), which the client reads to build
+ * its image policy.
  */
-export async function commentRoomMaxFileSize(
-  seed: CommentImagesSeed
-): Promise<number> {
-  const { lookup } = await adminGql<{
-    lookup: { callout: { comments: { attachmentBucketId: string | null } } };
-  }>(
-    `query ($id: UUID!) {
-      lookup { callout(ID: $id) { comments { attachmentBucketId } } }
-    }`,
-    { id: seed.calloutId },
-    'seed: comment room bucket'
+export async function commentRoomMaxFileSize(_seed: CommentImagesSeed): Promise<number> {
+  const res = await matrixClient(TestUser.GLOBAL_ADMIN).request<{ 'm.upload.size'?: number }>(
+    'GET',
+    '/v1/media/config'
   );
-  const bucketId = lookup.callout?.comments?.attachmentBucketId;
-  if (!bucketId)
-    throw new Error('seed: the comment room has no attachment bucket');
-  const bucket = await adminGql<{
-    lookup: { storageBucket: { maxFileSize: number } };
-  }>(
-    'query ($id: UUID!) { lookup { storageBucket(ID: $id) { maxFileSize } } }',
-    { id: bucketId },
-    'seed: comment room bucket size limit'
-  );
-  const maxFileSize = bucket.lookup.storageBucket?.maxFileSize;
-  if (!maxFileSize || maxFileSize <= 0)
-    throw new Error(`seed: bucket ${bucketId} reports no size limit`);
-  return maxFileSize;
+  const max = res.body?.['m.upload.size'];
+  if (res.status !== 200 || !max || max <= 0) throw new Error(`seed: media config reports no size limit (${res.status})`);
+  return max;
 }
 
 /**
- * The `attachmentBucketId` of the comment rooms of callout C, calendar event E
- * and forum discussion D, read through the API as the platform admin. A
- * composer is image-capable exactly when its room has one.
+ * The profile display name the platform shows for a user, read as that user (`viewer`): Phoenix answers another
+ * user's actor node to the platform admin with UNAVAILABLE.
  */
-export async function commentRoomBuckets(seed: CommentImagesSeed): Promise<{
-  callout: string | null;
-  event: string | null;
-  discussion: string | null;
-}> {
-  if (!seed.eventId || !seed.discussionId)
-    throw new Error('seed: commentRoomBuckets needs event E and discussion D');
-  type Bucket = { comments: { attachmentBucketId: string | null } };
-  const { lookup, platform } = await adminGql<{
-    lookup: { callout: Bucket; calendarEvent: Bucket };
-    platform: { forum: { discussion: Bucket } };
-  }>(
-    `query ($callout: UUID!, $event: UUID!, $discussion: UUID!) {
-      lookup {
-        callout(ID: $callout) { comments { attachmentBucketId } }
-        calendarEvent(ID: $event) { comments { attachmentBucketId } }
-      }
-      platform { forum { discussion(ID: $discussion) { comments { attachmentBucketId } } } }
-    }`,
-    {
-      callout: seed.calloutId,
-      event: seed.eventId,
-      discussion: seed.discussionId,
-    },
-    'comment room buckets'
-  );
-  return {
-    callout: lookup.callout.comments.attachmentBucketId,
-    event: lookup.calendarEvent.comments.attachmentBucketId,
-    discussion: platform.forum.discussion.comments.attachmentBucketId,
-  };
-}
-
-/** The profile display name the platform shows for a user. */
-export async function displayNameOf(identity: Identity): Promise<string> {
-  const { lookup } = await adminGql<{
-    lookup: { user: { profile: { displayName: string } } };
-  }>(
-    'query ($id: UUID!) { lookup { user(ID: $id) { profile { displayName } } } }',
-    { id: identity.id },
-    `seed: display name of ${identity.id}`
-  );
-  const name = lookup.user?.profile?.displayName;
-  if (!name) throw new Error(`seed: user ${identity.id} has no display name`);
+export async function displayNameOf(identity: Identity, seed?: CommentImagesSeed): Promise<string> {
+  const account = seed?.users.find(u => u.id === identity.id);
+  const res = await readViewer(account ? { session: account.session } : { email: identity.email });
+  const name = res.data?.viewer.actor?.about?.displayName;
+  if (!name) throw new Error(`seed: user ${identity.id} has no display name (${JSON.stringify(res.error)})`);
   return name;
 }
 
-/**
- * Registers a disposable, verified Kratos identity with an Alkemio user (it
- * can sign in). The identity is recorded on the seed as soon as Kratos holds
- * it, so a later failed step still leaves teardown something to delete.
- */
-async function registerIdentity(
-  seed: CommentImagesSeed,
-  role: string
-): Promise<Identity> {
-  const email = `ci-${role}-${seed.uid}@alkem.io`;
-  const firstName = `${role[0].toUpperCase()}${role.slice(1)}${seed.uid}`;
-  const { verificationFlowId } = await registerInKratosOrFail(
-    firstName,
-    'Walker',
-    email
-  );
-  const recorded: RecordedIdentity = { email };
-  seed.users.push(recorded);
-  await verifyInKratosOrFail(email, verificationFlowId);
-  const id = await registerInAlkemioOrFail(firstName, 'Walker', email);
-  recorded.id = id;
-  return { id, email };
+/** Registers a disposable, verified user (it can sign in); recorded on the seed for teardown. */
+async function registerIdentity(seed: CommentImagesSeed, role: string): Promise<TestUserAccount> {
+  const account = await registerTestUser({
+    email: `ci-${role}-${seed.uid}@alkem.io`,
+    name: { first: `${role[0].toUpperCase()}${role.slice(1)}${seed.uid}`, last: 'Walker' },
+  });
+  seed.users.push(account);
+  return account;
 }
 
-/** A disposable ORDINARY member of the seeded Space (member role only, no admin rights). */
-export async function addMember(
-  seed: CommentImagesSeed,
-  role: string
-): Promise<Identity> {
-  if (!seed.scenario)
-    throw new Error('seed: seedCommentImages must run before addMember');
-  const identity = await registerIdentity(seed, role);
-  const assigned = await assignRoleToUser(
-    identity.id,
-    seed.scenario.space.community.roleSetId,
-    RoleName.Member
-  );
-  expect(assigned?.error, `seed: ${role} joins the Space`).toBeFalsy();
-  return identity;
+/**
+ * A disposable ORDINARY member of the seeded Space (member role only). Phoenix: a top-level Space admits members
+ * only by invite + accept, so the admin invites and the user accepts.
+ */
+export async function addMember(seed: CommentImagesSeed, role: string): Promise<Identity> {
+  return join(seed, role, [SpaceRole.MEMBER]);
 }
 
 /** A disposable member of the seeded Space who also holds its Admin role. */
-export async function addSpaceAdmin(
-  seed: CommentImagesSeed,
-  role: string
-): Promise<Identity> {
-  const identity = await addMember(seed, role);
-  const assigned = await assignRoleToUser(
-    identity.id,
-    seed.scenario!.space.community.roleSetId,
-    RoleName.Admin
+export async function addSpaceAdmin(seed: CommentImagesSeed, role: string): Promise<Identity> {
+  return join(seed, role, [SpaceRole.MEMBER, SpaceRole.ADMIN]);
+}
+
+async function join(seed: CommentImagesSeed, role: string, roles: string[]): Promise<Identity> {
+  if (!seed.scenario) throw new Error('seed: seedCommentImages must run before adding members');
+  const account = await registerIdentity(seed, role);
+  await addToSpaceByInvitation(
+    seed.scenario.space.id,
+    { id: account.id, actor: { session: account.session } },
+    roles,
+    TestUser.GLOBAL_ADMIN
   );
-  expect(assigned?.error, `seed: ${role} becomes a Space admin`).toBeFalsy();
-  return identity;
+  return { id: account.id, email: account.email };
 }
 
 /** A disposable signed-in user who is NOT a member of the seeded Space. */
-export const addOutsider = (
-  seed: CommentImagesSeed,
-  role: string
-): Promise<Identity> => registerIdentity(seed, role);
+export const addOutsider = async (seed: CommentImagesSeed, role: string): Promise<Identity> => {
+  const account = await registerIdentity(seed, role);
+  return { id: account.id, email: account.email };
+};
 
 /**
- * Signs in in a fresh browser context; the context is closed by
- * `cleanUpCommentImages`. Cookie consent is granted up front, so the banner
- * never renders over a composer.
+ * A fresh browser context signed in as `email` (BFF session cookie + cookie consent as storage state); closed by
+ * `cleanUpCommentImages`.
  */
 export async function signIn(
   browser: Browser,
@@ -550,12 +380,9 @@ export async function signIn(
   email: string,
   viewport = { width: 1280, height: 1100 }
 ): Promise<Page> {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, storageState: await ensurePersonaState(browser, email) });
   seed.contexts.push(context);
-  await grantCookieConsent(context);
-  const page = await context.newPage();
-  await loginViaCrd(page, email);
-  return page;
+  return context.newPage();
 }
 
 // --- composer ------------------------------------------------------------------------------------
@@ -632,40 +459,80 @@ export async function holdUploads(page: Page): Promise<() => void> {
 
 // --- sends ---------------------------------------------------------------------------------------
 
-/** The GraphQL mutations a comment and a reply are posted with. */
+/**
+ * A comment and a reply, by their legacy GraphQL names. Phoenix: both are one Matrix
+ * `PUT /_matrix/client/v3/rooms/{room}/send/m.room.message/{txn}`; a reply carries an `m.thread` relation.
+ */
 export type SendOperation = 'sendMessageToRoom' | 'sendMessageReplyToRoom';
+
+type MatrixContent = {
+  msgtype?: string;
+  body?: string;
+  url?: string;
+  filename?: string;
+  'm.relates_to'?: { rel_type?: string };
+};
+
+const contentOf = (request: Request): MatrixContent => {
+  try {
+    return JSON.parse(request.postData() ?? '{}');
+  } catch {
+    return {};
+  }
+};
 
 export const isSendOf =
   (operation: SendOperation) =>
-  (request: Request): boolean =>
-    request.url().includes('graphql') &&
-    (request.postData() ?? '').includes(operation);
+  (request: Request): boolean => {
+    if (request.method() !== 'PUT' || !/\/_matrix\/client\/v3\/rooms\/[^/]+\/send\/m\.room\.message\//.test(request.url()))
+      return false;
+    const isReply = contentOf(request)['m.relates_to']?.rel_type === 'm.thread';
+    return operation === 'sendMessageReplyToRoom' ? isReply : !isReply;
+  };
+
+const isUpload = (request: Request): boolean =>
+  request.method() === 'POST' && request.url().includes('/_matrix/media/v3/upload');
 
 export type SendTracker = {
   requests: Request[];
+  /** The legacy-shaped answer per send: `{ data: { [operation]: { message, attachments } } }` or `{ errors }`. */
   bodies: Array<{ data?: any; errors?: unknown }>;
   stop: () => void;
 };
 
 /**
- * Collects the page's calls of one send mutation. `requests` records each call
- * as it leaves the page, in the order the calls leave, so once a later send
- * has been seen every earlier one is counted. `bodies` fills in only as the
- * responses are read: use it to inspect a send already counted, never to
- * count.
+ * Collects the page's sends of one kind. `requests` records each send as it leaves the page, in order; `bodies`
+ * fills in as the responses land, shaped like the legacy GraphQL answer (message text and attachments with their
+ * MIME type, taken from the Matrix event content and the preceding media upload).
  */
-export function trackSends(
-  page: Page,
-  operation: SendOperation = 'sendMessageToRoom'
-): SendTracker {
+export function trackSends(page: Page, operation: SendOperation = 'sendMessageToRoom'): SendTracker {
   const isSend = isSendOf(operation);
   const requests: Request[] = [];
   const bodies: Array<{ data?: any; errors?: unknown }> = [];
+  const uploads = new Map<string, string>();
+  let lastUploadType: string | undefined;
   const onRequest = (request: Request) => {
     if (isSend(request)) requests.push(request);
+    if (isUpload(request)) lastUploadType = request.headers()['content-type'];
   };
   const onResponse = async (response: Response) => {
-    if (isSend(response.request())) bodies.push(await response.json());
+    const request = response.request();
+    if (isUpload(request) && response.ok()) {
+      const uri = (await response.json().catch(() => ({})))?.content_uri;
+      if (uri && lastUploadType) uploads.set(uri, lastUploadType);
+      return;
+    }
+    if (!isSend(request)) return;
+    if (!response.ok()) {
+      bodies.push({ errors: [{ status: response.status(), body: await response.text().catch(() => '') }] });
+      return;
+    }
+    const content = contentOf(request);
+    const attachments =
+      content.msgtype === 'm.image' && content.url
+        ? [{ url: content.url, name: content.filename, mimeType: uploads.get(content.url) ?? lastUploadType }]
+        : [];
+    bodies.push({ data: { [operation]: { message: content.body ?? '', attachments } } });
   };
   page.on('request', onRequest);
   page.on('response', onResponse);
@@ -679,21 +546,26 @@ export function trackSends(
   };
 }
 
-/** The variables a counted send carried. */
-export const sentVariables = (request: Request): Record<string, any> =>
-  JSON.parse(request.postData() ?? '{}').variables ?? {};
+/** A counted send in the legacy variables shape: `{ messageData: { message, attachmentUpload } }`. */
+export const sentVariables = (request: Request): Record<string, any> => {
+  const content = contentOf(request);
+  return {
+    messageData: {
+      message: content.body ?? '',
+      attachmentUpload: content.msgtype === 'm.image' ? (content.url ?? null) : null,
+    },
+  };
+};
 
 /**
- * Checks that exactly one `operation` call was made, carrying one image (and
- * `text` / of `mimeType` when given), and that it did not error. Call it once
- * the send has settled, so every call it made has left the page.
+ * Checks that exactly one `operation` send was made, carrying one image (and `text` / of `mimeType` when given),
+ * and that it did not error. Call it once the send has settled.
  */
 export async function expectOneSend(
   sends: SendTracker,
   operation: SendOperation,
   expected: { text?: string; mimeType?: string } = {}
 ): Promise<void> {
-  // Response bodies are read asynchronously; wait for this one to land.
   await expect.poll(() => sends.bodies.length).toBe(1);
   sends.stop();
   expect(sends.requests, `exactly one ${operation} call`).toHaveLength(1);
@@ -702,96 +574,28 @@ export async function expectOneSend(
   const sent = body.data[operation];
   expect(sent.attachments).toHaveLength(1);
   if (expected.text !== undefined) expect(sent.message).toBe(expected.text);
-  if (expected.mimeType)
-    expect(sent.attachments[0].mimeType).toBe(expected.mimeType);
+  if (expected.mimeType) expect(sent.attachments[0].mimeType).toBe(expected.mimeType);
 }
 
 /**
- * Removes a disposable person: the Alkemio user together with its Kratos
- * identity when the user exists (looked up by email when its id was never
- * learned), otherwise the bare Kratos identity through the Kratos admin API —
- * the only way to remove one that never became a platform user.
+ * Undoes what the seed recorded. PHOENIX GAP: spaces, users and forum posts are not deleted (no deletion of
+ * spaces/users; the scenario cleanup is a no-op and every name is run-unique); only the disposable Kratos
+ * identities are removed. The forum discussion is deleted through `deletePost`.
  */
-async function deleteIdentity(user: RecordedIdentity): Promise<void> {
-  let userId = user.id;
-  if (!userId) {
-    const { usersPaginated } = await adminGql<{
-      usersPaginated: { users: Array<{ id: string; email: string }> };
-    }>(
-      `query ($email: String!) {
-        usersPaginated(first: 10, filter: { email: $email }) { users { id email } }
-      }`,
-      { email: user.email },
-      `teardown: user lookup for ${user.email}`
-    );
-    userId = usersPaginated.users.find(u => u.email === user.email)?.id;
-  }
-  if (userId) {
-    await adminGql(
-      'mutation ($d: DeleteUserInput!) { deleteUser(deleteData: $d) { id } }',
-      { d: { ID: userId, deleteIdentity: true } },
-      `teardown: user ${userId}`
-    );
-    return;
-  }
-  const admin = testConfiguration.endPoints.kratos.admin;
-  if (!admin)
-    throw new Error(
-      `teardown: ${user.email} never became a platform user, and without KRATOS_ADMIN_URL its Kratos identity cannot be removed`
-    );
-  const identities = `${admin.replace(/\/$/, '')}/admin/identities`;
-  const { data } = await axios.get<
-    Array<{ id: string; traits?: { email?: string } }>
-  >(identities, { params: { credentials_identifier: user.email } });
-  for (const identity of data.filter(i => i.traits?.email === user.email))
-    await axios.delete(`${identities}/${identity.id}`);
-}
-
-/**
- * Undoes everything `seedCommentImages`, `addMember`, `addSpaceAdmin` and
- * `addOutsider` recorded: the discussion, the identities, then the Space and
- * its organization. Every step is attempted; any failure fails the hook,
- * because a leaked fixture breaks the next run.
- */
-export async function cleanUpCommentImages(
-  seed: CommentImagesSeed
-): Promise<void> {
+export async function cleanUpCommentImages(seed: CommentImagesSeed): Promise<void> {
   const failures: string[] = [];
-  for (const context of seed.contexts)
-    await context.close().catch(() => undefined);
+  for (const context of seed.contexts) await context.close().catch(() => undefined);
   if (seed.discussionId) {
-    await adminGql(
-      'mutation ($d: DeleteDiscussionInput!) { deleteDiscussion(deleteData: $d) { id } }',
-      { d: { ID: seed.discussionId } },
-      `teardown: discussion ${seed.discussionId}`
-    ).catch((e: Error) => failures.push(e.message));
+    const res = await execute(
+      'mutation ($id: UUID!) { deletePost(id: $id) { deletedId } }' as never,
+      { id: seed.discussionId },
+      TestUser.GLOBAL_ADMIN
+    );
+    if (res.error) failures.push(`discussion ${seed.discussionId}: ${JSON.stringify(res.error)}`);
   }
   for (const user of seed.users) {
-    await deleteIdentity(user).catch((e: Error) =>
-      failures.push(`${user.email}: ${e.message}`)
-    );
+    await deleteIdentity(user.identityId).catch((e: Error) => failures.push(`${user.email}: ${e.message}`));
   }
-  // The Space first: its organization cannot be deleted while it hosts one.
-  if (seed.scenario) {
-    const { space, organization } = seed.scenario;
-    const attempt = async (
-      what: string,
-      remove: () => Promise<{ error?: unknown }>
-    ) => {
-      try {
-        const res = await remove();
-        if (res.error) failures.push(`${what}: ${JSON.stringify(res.error)}`);
-      } catch (e) {
-        failures.push(`${what}: ${String(e)}`);
-      }
-    };
-    await attempt(`space ${space.id}`, () => deleteSpace(space.id));
-    await attempt(`organization ${organization.id}`, () =>
-      deleteOrganization(organization.id)
-    );
-  }
-  if (failures.length > 0)
-    throw new Error(
-      `comment-images teardown leaked fixtures: ${failures.join('; ')}`
-    );
+  await TestScenarioFactory.cleanUpBaseScenario(seed.scenario);
+  if (failures.length > 0) throw new Error(`comment-images teardown leaked fixtures: ${failures.join('; ')}`);
 }

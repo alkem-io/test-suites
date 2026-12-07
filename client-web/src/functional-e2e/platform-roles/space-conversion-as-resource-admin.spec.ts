@@ -3,23 +3,24 @@
 // Conversions & Transfers. Disposable scenario; the promoted space is deleted
 // by the scenario clean-up (it deletes by id, whatever the level).
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  platformRoleEmail,
-  readSpaceLevelAndVisibility,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readSpace, TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// CLIENT GAP: Administration → Conversions & Transfers is still on legacy GraphQL in the phoenix client
+// (domain/platformAdmin/management/transfer/spaceConversion/useSpaceConversion → ConvertSpaceL1ToL0 from
+// '@/core/apollo/generated/apollo-hooks'); Phoenix's schema has no space conversion mutation either
+// (PHOENIX GAP: no convertSpace* in internal/adapter/graphql/schema).
+base.skip(true, 'CLIENT GAP + PHOENIX GAP: space conversion (L1 → L0) is legacy-only');
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let scenario: OrganizationWithSpaceModel;
 
 base.beforeAll(async () => {
   base.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
   scenario = await TestScenarioFactory.createBaseScenario({ name: 'pr-convert', space: { subspace: {} } });
 });
@@ -27,9 +28,11 @@ base.afterAll(async () => {
   if (scenario) await TestScenarioFactory.cleanUpBaseScenario(scenario).catch(() => undefined);
 });
 
-const levelOf = async (page: Page, id: string) =>
-  must(await readSpaceLevelAndVisibility(id, await sessionActor(page)), 'read space level').lookup.space!
-    .level as string;
+/** The space's level as L0/L1/L2, from Phoenix's `depth`. */
+const levelOf = async (page: Page, id: string) => {
+  const node = must(await readSpace(id, await sessionActor(page)), 'read space level').node as { depth?: number };
+  return `L${node?.depth ?? '?'}`;
+};
 
 const asResourceAdmin = createPersonaTest(platformRoleEmail('PLATFORM_RESOURCE_ADMIN'));
 asResourceAdmin('promotes a subspace to a top-level space (L1 → L0)', async ({ page }) => {

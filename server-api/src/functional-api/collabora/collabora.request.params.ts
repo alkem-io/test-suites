@@ -1,601 +1,279 @@
+ 
+import { createHash } from 'node:crypto';
+import { readFileSync, type PathLike } from 'node:fs';
+import nodePath from 'node:path';
 import {
-  getDocument,
+  createDocument,
+  createPost,
+  DocDraftPurpose,
+  DocType,
+  downloadFile,
+  execute,
+  openDocument,
+  PostKind,
+  queryHarnessDb,
+  readPost,
   TestUser,
-  TestUserManager,
-  testConfiguration,
+  UniqueIDGenerator,
+  uploadFile,
+  UploadAction,
+  type GraphqlActor,
+  type GraphqlResult,
 } from '@alkemio/tests-lib';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  CollaboraDocumentType,
-  TemplateType,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  graphqlRequest,
-  graphqlRequestAuth,
-} from '@alkemio/tests-lib/utils/graphql.request';
-import { createHash } from 'crypto';
-import { readFileSync, PathLike } from 'fs';
-import nodePath from 'path';
 
 /**
- * Raw GraphQL operations for the Collabora document surface.
+ * Collabora (office) documents on Phoenix: a legacy CollaboraDocument is a `Document` with an office `docType`
+ * (OFFICE_TEXT, …) and engine `wopi`. A framing document is the content document of a `document` post; a
+ * contribution document is the content document of a `document` response under a post whose response policy allows
+ * `office_text`. `openDocument` answers the WOPI editor session (legacy `collaboraEditorUrl`), `requestUpload` with
+ * REPLACE_CONTENT replaces the bytes (legacy `replaceCollaboraDocument`, S28-UPLOAD-TICKET-GRANT), and
+ * `createDocument({ file })` imports an upload (legacy `importCollaboraDocument`).
  *
- * These use `graphqlRequestAuth` rather than the generated client because the
- * lib's committed codegen output has no operation documents for
- * `collaboraEditorUrl`, `replaceCollaboraDocument` or `importCollaboraDocument`
- * — only the schema types. Keeping the operations here means the whole surface
- * is expressed in one file; when the lib codegen next emits these operations
- * they can move to the generated client without touching the specs.
- *
- * `importCollaboraDocument` and `replaceCollaboraDocument` take `Upload!`, so
- * they go through the GraphQL multipart request spec rather than a JSON body.
+ * Entitlement: office documents need the space flag `space-flag-office-documents` (legacy plan
+ * SPACE_FEATURE_OFFICE_DOCUMENTS). `assignPlan` is not mounted in Phoenix core, so it is granted the way Phoenix's own
+ * tests do (cmd/core/document_create_office_test.go `officeFlag`): a space-scope plan row through the harness DB.
  */
 
-export type EditorUrlResult = {
-  editorUrl: string;
-  accessTokenTTL: number;
-};
+export const ODT_MIME = 'application/vnd.oasis.opendocument.text';
 
-/** A `collaboraEditorUrl` call plus the wall-clock time the server took. */
-export type TimedEditorUrl = {
-  /** Populated on success; undefined when the query errored. */
-  result?: EditorUrlResult;
-  /** GraphQL errors, when the query was refused. */
-  errors?: Array<{ message: string; extensions?: { code?: string } }>;
-  /** Round-trip milliseconds, measured client-side around the request. */
-  elapsedMs: number;
-  status: number;
-};
-
-const EDITOR_URL_QUERY = `query CollaboraEditorUrl($collaboraDocumentID: UUID!) {
-  collaboraEditorUrl(collaboraDocumentID: $collaboraDocumentID) {
-    editorUrl
-    accessTokenTTL
-  }
-}`;
-
-/**
- * Resolve the editor URL, measuring how long the server took.
- *
- * The elapsed time is a round trip, not the APM `CollaboraEditorUrl`
- * transaction — it includes network and Kratos-free auth overhead. It is a
- * coarse guard against the ~8 s regression class (server#6360), NOT the
- * measurement SC-001 is accepted on. See ./README.md.
- */
-export const getCollaboraEditorUrl = async (
-  collaboraDocumentID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-): Promise<TimedEditorUrl> => {
-  const startedAt = Date.now();
-  const response = await graphqlRequestAuth(
-    {
-      operationName: 'CollaboraEditorUrl',
-      query: EDITOR_URL_QUERY,
-      variables: { collaboraDocumentID },
-    },
-    userRole
+/** Grants a space the office-documents flag (harness SQL; loopback stack only). */
+export const grantOfficeDocuments = async (spaceId: string): Promise<void> => {
+  await queryHarnessDb(
+    `WITH p AS (INSERT INTO license_plan(name, scope) VALUES ($1, 'space') RETURNING id),
+          e AS (INSERT INTO plan_entitlement(plan_id, entitlement) SELECT id, 'space-flag-office-documents' FROM p)
+     INSERT INTO plan_assignment(plan_id, target_entity_id) SELECT id, $2 FROM p`,
+    [`qa-office-${UniqueIDGenerator.getID()}`, spaceId]
   );
-  const elapsedMs = Date.now() - startedAt;
-
-  return {
-    result: response.body?.data?.collaboraEditorUrl ?? undefined,
-    errors: response.body?.errors,
-    elapsedMs,
-    status: response.status,
-  };
-};
-
-/** The same query with no Authorization header at all. */
-export const getCollaboraEditorUrlNoAuth = async (
-  collaboraDocumentID: string
-): Promise<TimedEditorUrl> => {
-  const startedAt = Date.now();
-  const response = await graphqlRequest({
-    operationName: 'CollaboraEditorUrl',
-    query: EDITOR_URL_QUERY,
-    variables: { collaboraDocumentID },
-  });
-  const elapsedMs = Date.now() - startedAt;
-
-  return {
-    result: response.body?.data?.collaboraEditorUrl ?? undefined,
-    errors: response.body?.errors,
-    elapsedMs,
-    status: response.status,
-  };
 };
 
 /**
- * The side-effect-free health check. Documented as issuing no token and
- * recording no analytics — used here as the negative control for the
- * analytics paths.
+ * A blank office document as a post's content. PHOENIX DEFECT (worked around): a blank office node in the post
+ * blueprint (`data: { has_content: false, doc_type: 'office_text', engine: 'wopi' }`) fails with INTERNAL — server log
+ * "createPost transaction: ingest the blank office_text document: file ingest: status 500" — while `createDocument`
+ * makes a blank one fine. So the blank is made as a draft in the space and adopted by the post blueprint (the path
+ * phoenix cmd/core/post_controls_test.go exercises: `{ type: 'document', role: 'CONTENT', adopt: <draft> }`).
  */
-export const getCollaboraServiceAvailable = async (
-  collaboraDocumentID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
+const officeDocumentNode = async (space: string, displayName: string, actor: GraphqlActor) => {
+  const draft = await createDocument({ parent: space, displayName, docType: DocType.OfficeText, draft: true, draftPurpose: DocDraftPurpose.CalloutDraft }, actor);
+  const id = (draft as any).data?.createDocument?.node?.id;
+  if (!id) throw new Error(`office draft ${displayName}: ${JSON.stringify((draft as any).error)}`);
+  return { key: 'body', parent: 'post', type: 'document', role: 'CONTENT', adopt: id };
+};
+
+const postBlueprintWith = (displayName: string, data: Record<string, unknown>, children: unknown[]) => ({
+  v: 1,
+  root: 'post',
+  nodes: [
     {
-      operationName: 'CollaboraServiceAvailable',
-      query: `query CollaboraServiceAvailable($collaboraDocumentID: UUID!) {
-        collaboraServiceAvailable(collaboraDocumentID: $collaboraDocumentID)
-      }`,
-      variables: { collaboraDocumentID },
+      key: 'post',
+      parent: null,
+      type: 'post',
+      data: { settings: {}, response_policy: {}, ...data },
+      profile: { display_name: displayName },
+      attributes: [],
     },
-    userRole
-  );
+    ...children,
+  ],
+  choiceSets: [],
+  labels: [],
+  references: [],
+  links: [],
+  defaults: [],
+  files: [],
+  assets: {},
+  artifacts: {},
+  bindings: { assets: {}, documents: {} },
+});
 
-/**
- * Create a callout whose *framing* is a blank Collabora document.
- *
- * Blank-create requires both `displayName` and `documentType` on
- * `framing.collaboraDocument`; the type is only sniffed on the upload path.
- */
+const contentDocumentId = async (postId: string, actor: GraphqlActor): Promise<string> => {
+  const read = await readPost(postId, actor);
+  const id = (read as any).data?.post?.content?.document?.id;
+  if (!id) throw new Error(`post ${postId} has no content document: ${JSON.stringify((read as any).error ?? (read as any).data)}`);
+  return id;
+};
+
+const createdPostId = (result: GraphqlResult<any>, what: string): string => {
+  const id = (result as any).data?.createPost?.node?.id;
+  if (!id) throw new Error(`${what}: ${JSON.stringify((result as any).error ?? (result as any).data)}`);
+  return id;
+};
+
+/** A `document` post framed by a blank office document (legacy Collabora-framed callout). */
 export const createCollaboraFramingCallout = async (
-  calloutsSetID: string,
+  parent: string,
   displayName: string,
-  documentType: CollaboraDocumentType = CollaboraDocumentType.Wordprocessing,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ calloutId: string; documentId: string }> => {
+  const created = await createPost(
     {
-      operationName: 'CreateCollaboraFramingCallout',
-      query: `mutation CreateCollaboraFramingCallout($calloutData: CreateCalloutOnCalloutsSetInput!) {
-        createCalloutOnCalloutsSet(calloutData: $calloutData) {
-          id
-          framing {
-            id
-            type
-            collaboraDocument { id documentType profile { id displayName } }
-          }
-        }
-      }`,
-      variables: {
-        calloutData: {
-          calloutsSetID,
-          framing: {
-            profile: { displayName, description: 'Collabora framing callout' },
-            type: CalloutFramingType.CollaboraDocument,
-            collaboraDocument: { displayName, documentType },
-          },
-          settings: { visibility: CalloutVisibility.Published },
-        },
-      },
+      parent,
+      displayName,
+      publish: true,
+      blueprint: postBlueprintWith(displayName, { content_kind: PostKind.DOCUMENT }, [await officeDocumentNode(parent, displayName, actor)]),
     },
-    userRole
+    actor
   );
+  const calloutId = createdPostId(created, `framing post ${displayName}`);
+  return { calloutId, documentId: await contentDocumentId(calloutId, actor) };
+};
+
+/** A post collecting office-document responses, with one response (legacy Collabora contribution callout). */
+export const createCollaboraContributionCallout = async (
+  space: string,
+  displayName: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ calloutId: string; responseId: string; documentId: string }> => {
+  const collection = await createPost(
+    {
+      parent: space,
+      displayName,
+      publish: true,
+      responseKind: PostKind.DOCUMENT,
+      responsePolicy: { allowed_document_types: ['office_text'] },
+    },
+    actor
+  );
+  const calloutId = createdPostId(collection, `collection post ${displayName}`);
+  const response = await createPost(
+    {
+      parent: calloutId,
+      displayName: `${displayName} doc`,
+      publish: true,
+      blueprint: postBlueprintWith(`${displayName} doc`, { content_kind: PostKind.DOCUMENT }, [await officeDocumentNode(space, `${displayName} doc`, actor)]),
+    },
+    actor
+  );
+  const responseId = createdPostId(response, `office response ${displayName}`);
+  return { calloutId, responseId, documentId: await contentDocumentId(responseId, actor) };
+};
+
+export type EditorUrlResult = { editorUrl: string; accessTokenTTL: number; token: string; kind: string };
+
+export type TimedEditorUrl = {
+  result?: EditorUrlResult;
+  errors?: { message: string; code?: string }[];
+  elapsedMs: number;
+};
+
+/** `openDocument` (legacy `collaboraEditorUrl`), timed. `accessTokenTTL` is the session's expiry in epoch ms. */
+export const getCollaboraEditorUrl = async (documentId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN): Promise<TimedEditorUrl> => {
+  const started = Date.now();
+  const res = await openDocument(documentId, actor);
+  const elapsedMs = Date.now() - started;
+  if ('error' in res && res.error) return { errors: res.error.errors, elapsedMs };
+  const s = (res as any).data.openDocument;
+  return { result: { editorUrl: s.editorUrl, token: s.token, kind: s.kind, accessTokenTTL: Date.parse(s.expiresAt) }, elapsedMs };
+};
+
+export const getCollaboraEditorUrlNoAuth = (documentId: string) => getCollaboraEditorUrl(documentId, 'anonymous');
+
+/** `Document.saveServiceAvailable` (legacy `collaboraServiceAvailable`): read lazily, no session minted (L202). */
+export const getCollaboraServiceAvailable = (documentId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  execute('query SaveServiceAvailable($id: UUID!) { node(id: $id) { id ... on Document { saveServiceAvailable } } }' as any, { id: documentId }, actor) as Promise<
+    GraphqlResult<{ node: { id: string; saveServiceAvailable: boolean | null } | null }>
+  >;
+
+/** A document as `actor` reads it (about, docType, content file). */
+export const readOfficeDocument = (documentId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  execute(
+    'query OfficeDocument($id: UUID!) { node(id: $id) { id ... on Document { docType engine role about { displayName } contentVersion contentFile { id mime size } } } }' as any,
+    { id: documentId },
+    actor
+  ) as Promise<GraphqlResult<{ node: any }>>;
+
+const mimeOf = (file: string) => (file.endsWith('.odt') ? ODT_MIME : file.endsWith('.png') ? 'image/png' : 'application/octet-stream');
+
+/** Replaces a document's bytes (requestUpload REPLACE_CONTENT + PUT) and renames it. Returns the result or the error. */
+export const replaceCollaboraDocument = async (
+  fixture: string,
+  documentId: string,
+  displayName?: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ data?: { replaceCollaboraDocument: any }; errors?: unknown }> => {
+  try {
+    await uploadFile(
+      {
+        owner: documentId,
+        action: UploadAction.REPLACE_CONTENT,
+        mime: mimeOf(fixture),
+        content: readFileSync(fixture),
+        fileName: nodePath.basename(fixture),
+        displayName,
+      },
+      actor
+    );
+  } catch (e) {
+    return { errors: [{ message: (e as Error).message }] };
+  }
+  const read = await readOfficeDocument(documentId, actor);
+  const node = (read as any).data?.node;
+  return { data: { replaceCollaboraDocument: node ? { id: node.id, profile: { displayName: node.about?.displayName }, document: node } : null } };
+};
 
 /**
- * Create a callout that carries a blank Collabora document as a *contribution*.
- *
- * This is the other half of the attachment invariant: a CollaboraDocument is
- * reachable either through `callout_framing` or through `callout_contribution`,
- * never both — and the two are separate branches of the leaf-first ownership
- * lookup (contribution = 2 statements, framing fallback = at most 3).
+ * Imports an office file as a response document under `calloutId` (legacy `importCollaboraDocument`): the file is
+ * uploaded into the space's bucket (`requestUpload` CREATE_AND_ATTACH, destination `attachment`), a draft office
+ * document is created from it (`createDocument({ file, draft: true })` — the type comes from the file, the name from
+ * the file name without its extension when none is given), and a `document` response under the post adopts it.
  */
-export const createCollaboraContributionCallout = async (
-  calloutsSetID: string,
-  displayName: string,
-  documentType: CollaboraDocumentType = CollaboraDocumentType.Wordprocessing,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
+export const importCollaboraDocument = async (
+  fixture: string,
+  calloutId: string,
+  displayName?: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ data?: { importCollaboraDocument: any }; errors?: unknown }> => {
+  const space = (await readPost(calloutId, actor) as any).data?.post?.space?.id as string | undefined;
+  if (!space) return { errors: [{ message: `post ${calloutId} has no readable space` }] };
+  let fileId: string;
+  try {
+    fileId = (
+      await uploadFile(
+        { owner: space, mime: mimeOf(fixture), content: readFileSync(fixture), fileName: nodePath.basename(fixture), destination: 'attachment', displayName: nodePath.basename(fixture) },
+        actor
+      )
+    ).id;
+  } catch (e) {
+    return { errors: [{ message: (e as Error).message }] };
+  }
+  const draft = await createDocument({ parent: space, docType: DocType.OfficeText, file: fileId, displayName, draft: true, draftPurpose: DocDraftPurpose.CalloutDraft }, actor);
+  if ('error' in draft && draft.error) return { errors: draft.error.errors };
+  const doc = (draft as any).data.createDocument.node;
+  const name = doc.about?.displayName ?? displayName ?? 'imported document';
+  const response = await createPost(
     {
-      operationName: 'CreateCollaboraContributionCallout',
-      query: `mutation CreateCollaboraContributionCallout($calloutData: CreateCalloutOnCalloutsSetInput!) {
-        createCalloutOnCalloutsSet(calloutData: $calloutData) {
-          id
-          contributions {
-            id
-            collaboraDocument { id documentType profile { id displayName } }
-          }
-        }
-      }`,
-      variables: {
-        calloutData: {
-          calloutsSetID,
-          framing: {
-            profile: {
-              displayName,
-              description: 'Collabora contribution callout',
-            },
-            type: CalloutFramingType.None,
-          },
-          settings: {
-            visibility: CalloutVisibility.Published,
-            contribution: {
-              enabled: true,
-              allowedTypes: [CalloutContributionType.CollaboraDocument],
-              canAddContributions: CalloutAllowedActors.Members,
-            },
-          },
-          contributions: [
-            {
-              type: CalloutContributionType.CollaboraDocument,
-              collaboraDocument: { displayName, documentType },
-            },
-          ],
-        },
+      parent: calloutId,
+      displayName: name,
+      publish: true,
+      blueprint: postBlueprintWith(name, { content_kind: PostKind.DOCUMENT }, [{ key: 'body', parent: 'post', type: 'document', role: 'CONTENT', adopt: doc.id }]),
+    },
+    actor
+  );
+  if ('error' in response && response.error) return { errors: response.error.errors };
+  const responseId = (response as any).data.createPost.node.id as string;
+  return {
+    data: {
+      importCollaboraDocument: {
+        id: responseId,
+        collaboraDocument: { id: await contentDocumentId(responseId, actor), documentType: doc.docType, profile: { displayName: doc.about?.displayName } },
       },
     },
-    userRole
-  );
-
-/** Read back both attachment paths for a callout. */
-export const getCalloutCollaboraDocuments = async (
-  calloutID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
-    {
-      operationName: 'CalloutCollaboraDocuments',
-      query: `query CalloutCollaboraDocuments($calloutID: UUID!) {
-        lookup {
-          callout(ID: $calloutID) {
-            id
-            framing { id collaboraDocument { id profile { id displayName } } }
-            contributions { id collaboraDocument { id profile { id displayName } } }
-          }
-        }
-      }`,
-      variables: { calloutID },
-    },
-    userRole
-  );
-
-/** The callouts set of a Virtual Contributor's knowledge base (type KNOWLEDGE_BASE). */
-export const getVirtualContributorKnowledgeBaseCalloutsSet = async (
-  virtualContributorID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
-    {
-      operationName: 'VcKnowledgeBaseCalloutsSet',
-      query: `query VcKnowledgeBaseCalloutsSet($id: UUID!) {
-        virtualContributor(ID: $id) {
-          id
-          knowledgeBase { id calloutsSet { id type } }
-        }
-      }`,
-      variables: { id: virtualContributorID },
-    },
-    userRole
-  );
-
-// --- multipart uploads ---
-// Mirrors server-api/src/functional-api/storage/upload.params.ts. Kept local
-// because the Collabora mutations use different argument names (`uploadData`
-// for import, `replaceData` for replace) and OfficeDocs MIME types that the
-// storage helper's lookup table does not carry.
-
-interface GraphQLError {
-  message: string;
-  extensions?: { code?: string };
-}
-
-interface GraphqlUploadResponse {
-  data?: Record<string, unknown> | null;
-  errors?: GraphQLError[];
-}
-
-const OFFICE_MIME_TYPES: Record<string, string> = {
-  '.odt': 'application/vnd.oasis.opendocument.text',
-  '.ods': 'application/vnd.oasis.opendocument.spreadsheet',
-  '.odp': 'application/vnd.oasis.opendocument.presentation',
-  '.odg': 'application/vnd.oasis.opendocument.graphics',
-  '.docx':
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.pptx':
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  '.png': 'image/png',
-  '.pdf': 'application/pdf',
-};
-
-const officeMimeType = (filePath: string): string =>
-  OFFICE_MIME_TYPES[nodePath.extname(filePath).toLowerCase()] ||
-  'application/octet-stream';
-
-const graphqlUpload = async (
-  mutation: string,
-  variables: Record<string, unknown>,
-  filePath: PathLike,
-  userRole: TestUser
-): Promise<GraphqlUploadResponse> => {
-  const endpoint = testConfiguration.endPoints.graphql.private;
-  const authToken = TestUserManager.getUserModelByType(userRole).authToken;
-
-  const filePathStr = filePath.toString();
-  const fileBuffer = readFileSync(filePathStr);
-  const fileName = nodePath.basename(filePathStr);
-
-  const formData = new FormData();
-  formData.append(
-    'operations',
-    JSON.stringify({ query: mutation, variables: { ...variables, file: null } })
-  );
-  formData.append('map', JSON.stringify({ '0': ['variables.file'] }));
-  formData.append(
-    '0',
-    new Blob([fileBuffer], { type: officeMimeType(filePathStr) }),
-    fileName
-  );
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${authToken}`,
-      'apollo-require-preflight': 'true',
-      'x-apollo-operation-name': 'true',
-    },
-    body: formData,
-  });
-
-  return response.json() as Promise<GraphqlUploadResponse>;
-};
-
-/** `importCollaboraDocument` — attaches an uploaded file as a new contribution. */
-export const importCollaboraDocument = async (
-  path: PathLike,
-  calloutID: string,
-  displayName?: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const uploadData: Record<string, unknown> = { calloutID };
-  // Absent and null are different inputs; omit entirely to exercise the
-  // "derive the title from the filename" path.
-  if (displayName !== undefined) uploadData.displayName = displayName;
-
-  return graphqlUpload(
-    `mutation ImportCollaboraDocument($file: Upload!, $uploadData: ImportCollaboraDocumentInput!) {
-      importCollaboraDocument(file: $file, uploadData: $uploadData) {
-        id
-        collaboraDocument { id documentType profile { id displayName } }
-      }
-    }`,
-    { uploadData },
-    path,
-    userRole
-  );
-};
-
-/** `replaceCollaboraDocument` — swaps the backing file, preserving identity. */
-export const replaceCollaboraDocument = async (
-  path: PathLike,
-  collaboraDocumentID: string,
-  displayName?: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const replaceData: Record<string, unknown> = { ID: collaboraDocumentID };
-  if (displayName !== undefined) replaceData.displayName = displayName;
-
-  return graphqlUpload(
-    `mutation ReplaceCollaboraDocument($file: Upload!, $replaceData: ReplaceCollaboraDocumentInput!) {
-      replaceCollaboraDocument(file: $file, replaceData: $replaceData) {
-        id
-        documentType
-        profile { id displayName }
-      }
-    }`,
-    { replaceData },
-    path,
-    userRole
-  );
+  };
 };
 
 /** Fixture paths, resolved relative to this file. */
 export const collaboraFixtures = {
   import: nodePath.join(__dirname, 'files-to-upload', 'collabora-import.odt'),
-  replacement: nodePath.join(
-    __dirname,
-    'files-to-upload',
-    'collabora-replacement.odt'
-  ),
+  replacement: nodePath.join(__dirname, 'files-to-upload', 'collabora-replacement.odt'),
   /** A non-OfficeDocs file, for the refused-replace ordering check. */
-  invalid: nodePath.join(
-    __dirname,
-    '..',
-    'storage',
-    'files-to-upload',
-    'image.png'
-  ),
+  invalid: nodePath.join(__dirname, '..', 'storage', 'files-to-upload', 'image.png'),
 };
 
-// --- 085-document-post-templates: document post templates ---
-// Template authoring (upload into a template) and template application
-// (copy-on-apply), plus the byte readers the isolation proof needs.
+/** sha256 of a fixture file. */
+export const fixtureHash = (absolutePath: PathLike): string => createHash('sha256').update(readFileSync(absolutePath)).digest('hex');
 
-/**
- * `createTemplate` with a file — a CALLOUT template framed by a Collabora
- * document populated from the uploaded bytes.
- *
- * `documentType` is deliberately absent from the input: on the upload path the
- * type is derived from the file's sniffed MIME, so passing one would hide a
- * regression in that derivation. The Template's own `id` comes back because
- * AC6 reads it as another role through the shipped `GetTemplateById`.
- */
-export const createCollaboraCalloutTemplate = async (
-  path: PathLike,
-  templatesSetID: string,
-  name: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlUpload(
-    `mutation CreateCollaboraCalloutTemplate($file: Upload, $templateData: CreateTemplateOnTemplatesSetInput!) {
-      createTemplate(file: $file, templateData: $templateData) {
-        id
-        callout {
-          framing {
-            collaboraDocument {
-              id
-              documentType
-              previewUrl
-            }
-          }
-        }
-      }
-    }`,
-    {
-      templateData: {
-        templatesSetID,
-        type: TemplateType.Callout,
-        profileData: { displayName: name },
-        calloutData: {
-          framing: {
-            profile: { displayName: name },
-            type: CalloutFramingType.CollaboraDocument,
-            collaboraDocument: {},
-          },
-        },
-      },
-    },
-    path,
-    userRole
-  );
-
-/**
- * Apply a document template: create a callout whose framing document is a copy
- * of `sourceCollaboraDocumentID`.
- *
- * `framing.type` is load-bearing, not boilerplate. `createCalloutFraming`
- * builds a `collaboraDocument` only inside
- * `if (calloutFraming.type === CalloutFramingType.COLLABORA_DOCUMENT)`, so
- * omitting it makes the create *succeed* with a null `collaboraDocument` — AC2
- * would then fail on a null `previewUrl` rather than on distinctness, and AC6
- * would *succeed* where it must be refused, reporting the feature's one
- * authorization rule as broken when the harness is at fault.
- */
-export const applyCollaboraTemplate = async (
-  calloutsSetID: string,
-  sourceCollaboraDocumentID: string,
-  displayName: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
-    {
-      operationName: 'ApplyCollaboraTemplate',
-      query: `mutation ApplyCollaboraTemplate($calloutData: CreateCalloutOnCalloutsSetInput!) {
-        createCalloutOnCalloutsSet(calloutData: $calloutData) {
-          id
-          framing {
-            collaboraDocument { id previewUrl }
-          }
-        }
-      }`,
-      variables: {
-        calloutData: {
-          calloutsSetID,
-          framing: {
-            profile: { displayName },
-            type: CalloutFramingType.CollaboraDocument,
-            collaboraDocument: { sourceCollaboraDocumentID },
-          },
-        },
-      },
-    },
-    userRole
-  );
-
-/**
- * Re-read the current `previewUrl` of the document framing a callout, and the
- * reading role's privileges on that document.
- *
- * Keyed off the **callout**, not the document: nothing in the schema returns a
- * `CollaboraDocument` by its own id. Required after every write, because
- * `replaceCollaboraDocument` stages a new backing `Document`, re-points the FK
- * and deletes the old row — a captured `previewUrl` then points at a deleted
- * row and the byte fetch 404s.
- */
-export const getCalloutCollaboraPreviewUrl = async (
-  calloutID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  graphqlRequestAuth(
-    {
-      operationName: 'CalloutCollaboraPreviewUrl',
-      query: `query CalloutCollaboraPreviewUrl($calloutID: UUID!) {
-        lookup {
-          callout(ID: $calloutID) {
-            framing {
-              collaboraDocument {
-                id
-                previewUrl
-                authorization { myPrivileges }
-              }
-            }
-          }
-        }
-      }`,
-      variables: { calloutID },
-    },
-    userRole
-  );
-
-/**
- * The backing file ID a `previewUrl` names. Identity comparisons in the suite
- * go through this (not the raw URL string), so two URLs that differ only in
- * prefix or encoding but serve the same file cannot pass as "distinct".
- */
-export const extractDocumentFileID = (previewUrl: string): string => {
-  const fileID = previewUrl.match(
-    /\/api\/private\/wopi\/files\/([^/]+)\/preview$/
-  )?.[1];
-  if (!fileID) {
-    throw new Error(`not a Collabora preview URL: ${previewUrl}`);
-  }
-  return decodeURIComponent(fileID);
-};
-
-/**
- * The only byte reader in the suite: sha256 of a document's current content,
- * fetched through the storage REST endpoint named by its `previewUrl`.
- */
-export const fetchDocumentBytesHash = async (
-  previewUrl: string
-): Promise<string> => {
-  const fileID = extractDocumentFileID(previewUrl);
-
-  // getDocument (NOT getAuthDocument) — the latter is `async`, so awaiting it
-  // dispatches the request with superagent's DEFAULT parser and returns a
-  // Response you can no longer attach `.buffer`/`.parse` to. The parser must be
-  // attached BEFORE the request is awaited.
-  const token = TestUserManager.getUserModelByType(
-    TestUser.GLOBAL_ADMIN
-  ).authToken;
-  const res = await getDocument(fileID)
-    .set('Authorization', `Bearer ${token}`)
-    .buffer(true)
-    .parse((response, cb) => {
-      // superagent does NOT buffer application/vnd.* by default; without this
-      // res.body is {} and every hash is the hash of {}.
-      const chunks: Buffer[] = [];
-      response.on('data', (c: Buffer) => chunks.push(Buffer.from(c)));
-      response.on('end', () => cb(null, Buffer.concat(chunks)));
-    });
-
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(
-      `document fetch failed: ${res.status} ${String(res.body).slice(0, 200)}`
-    );
-  }
-  // The tautology guard: if the parser is ever lost, res.body silently becomes
-  // {} or a lossy utf8 string and EVERY AC1-AC6 comparison starts passing for
-  // the wrong reason. Assert the type before hashing.
-  if (!Buffer.isBuffer(res.body)) {
-    throw new Error(
-      'document fetch did not yield a Buffer — the binary parser was not applied'
-    );
-  }
+/** sha256 of a stored file's bytes as `actor` downloads them. */
+export const fetchDocumentBytesHash = async (fileId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN): Promise<string> => {
+  const res = await downloadFile(fileId, actor);
+  if (res.status !== 200) throw new Error(`download ${fileId}: ${res.status}`);
   return createHash('sha256').update(res.body).digest('hex');
 };
-
-/**
- * sha256 of a fixture on disk. Every "bytes equal the fixture" assertion
- * compares against this, never against a hash re-derived from another served
- * response — that would be a tautology.
- */
-export const fixtureHash = (absolutePath: PathLike): string =>
-  createHash('sha256').update(readFileSync(absolutePath)).digest('hex');

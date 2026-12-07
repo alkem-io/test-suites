@@ -8,16 +8,25 @@
 // update your local .env server file with PLATFORM_DOCUMENTATION_PATH=http://localhost:3010/documentation
 
 import { expect } from '@playwright/test';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { expectOnDashboard } from '../my-dashboard/my-dashboard-page-objects';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+
+/**
+ * PHOENIX GAP: the Phoenix local stack deploys no documentation service — its
+ * `config.links.documentation` (`<base>/documentation`) falls through to the
+ * client SPA's index.html, so the docs iframe stays empty. The journey asserts
+ * the iframe's content, so it runs only where real docs are served.
+ */
+const documentationServed = async (): Promise<boolean> => {
+  const response = await fetch(`${baseUrl}/documentation/`).catch(() => undefined);
+  if (!response?.ok) return false;
+  const body = await response.text();
+  return !body.includes('env-config.js');
+};
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -49,6 +58,10 @@ test.describe('Support Navigation Flow', () => {
     page,
   }) => {
     test.setTimeout(90_000);
+    test.skip(
+      !(await documentationServed()),
+      'PHOENIX GAP: no documentation service on this stack (/documentation serves the client SPA)'
+    );
     await page.goto(`${baseUrl}/home`);
 
     // 1. From dashboard, click "Support" link in footer to open support dialog.

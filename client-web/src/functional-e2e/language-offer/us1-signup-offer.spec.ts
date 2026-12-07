@@ -28,6 +28,7 @@ import {
   consentAcceptCookies,
   expectNoLanguageOffer,
   activeDisplayLanguage,
+  languageConfig,
 } from './helpers';
 
 test.describe('US1-AS5 de-DE — no Dutch offer (not eligible, SC-008)', () => {
@@ -35,10 +36,20 @@ test.describe('US1-AS5 de-DE — no Dutch offer (not eligible, SC-008)', () => {
   test('US1-AS5 — de-DE browser shows no offer banner', async ({ page }, testInfo) => {
     await landAnonymously(page);
     await consentAcceptCookies(page);
-    // German is not in the eligible set, so the visitor stays on the platform
-    // default and is never offered anything.
     expect(await activeDisplayLanguage(page)).toBe('en');
-    await expectNoLanguageOffer(page, 'SC-008: a de-DE visitor must not be offered a language');
+    // SC-008 is about a NON-eligible browser language. The legacy stack did not
+    // list German; Phoenix's `config.languages` does (en, nl, es, bg, de, fr —
+    // 2026-12-03), so there the correct outcome is a German offer, not none.
+    // Derive the expectation from the served set instead of assuming it.
+    const { eligible } = await languageConfig(page);
+    if (eligible.includes('de')) {
+      await expect(languageOfferBanner(page)).toBeVisible({ timeout: 15_000 });
+      await expect(languageOfferBanner(page)).toHaveAttribute('data-language', 'de');
+    } else {
+      // German is not in the eligible set, so the visitor stays on the platform
+      // default and is never offered anything.
+      await expectNoLanguageOffer(page, 'SC-008: a de-DE visitor must not be offered a language');
+    }
     await page.screenshot({ path: testInfo.outputPath('us1-as5-de-no-offer.png') });
   });
 });

@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import type { Sdk } from '@alkemio/tests-lib/core/generated/graphql';
+import { RoleName } from '../legacy';
+import type { Sdk } from '../legacy';
 import { allowedRoles, CAPABILITIES } from '../../capabilities.data';
 import { classify, describeOutcome } from '../outcome';
 import { bearer } from '../types';

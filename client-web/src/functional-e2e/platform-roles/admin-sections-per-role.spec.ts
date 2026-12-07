@@ -6,15 +6,10 @@
 // (spec §Target global role model), NOT an import of the client's access table:
 // a test that reads its expectation from the code under test proves nothing.
 import { expect, type Page } from '@playwright/test';
-import {
-  PLATFORM_ROLE_NAMES,
-  platformRoleEmail,
-  seedPlatformRoleUsers,
-  type PlatformRoleName,
-} from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { PLATFORM_ROLE_NAMES, platformRoleEmail, seedPlatformRoleUsers, type PlatformRoleName } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /** Section id → [tab label, path], in the order the shell renders them. */
 const SECTIONS = {

@@ -14,16 +14,9 @@
 // settings **Account** tab, not on the Security tab.
 
 import { expect, type Page } from '@playwright/test';
-import {
-  deleteUser,
-  findUsersPaginated,
-  getUserToken,
-  queryHarnessDb,
-  readMyUser,
-  readUserAccount,
-  registerVerifiedUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { queryHarnessDb, UniqueIDGenerator } from '@alkemio/tests-lib';
+// PHOENIX GAP: legacy-only calls, stubbed (see legacy-gap.ts).
+import { deleteUser, findUsersPaginated, getUserToken, readMyUser, readUserAccount, registerVerifiedUser } from './legacy-gap';
 import { testConfiguration } from '@src/config/test.configuration';
 import { userMenuAvatar } from '../authentication/common-authentication-page-elements';
 import { answeredNothing, must } from '../helpers/lib-actor.helper';
@@ -31,7 +24,7 @@ import { openSettingsSection } from '../helpers/settings-section.helper';
 import { signIn } from './account-deletion.helpers';
 
 export const baseUrl = (
-  process.env.ALKEMIO_BASE_URL || 'http://localhost:3000'
+  process.env.ALKEMIO_BASE_URL || 'http://localhost:3400'
 ).replace(/\/$/, '');
 
 // `registerInKratosOrFail` stores the harness admin password for every
@@ -157,7 +150,7 @@ export const userListed = async (
       bearerToken: await getAdminToken(),
     }),
     'search users by email'
-  ).usersPaginated.users.some(user => user.id === subject.userId);
+  ).usersPaginated.users.some((user: { id: string }) => user.id === subject.userId);
 
 /**
  * Teardown: delete the subject with its sign-in identity unless the walk

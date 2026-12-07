@@ -1,14 +1,4 @@
 import type { TestProject } from 'vitest/node';
-import {
-  clearAddressCounters,
-  getUserToken,
-  platformRuleOn,
-  restorePlatformRule,
-  savePlatformRule,
-  seedPlatformRoleUsers,
-  setPlatformRule,
-  TestUser,
-} from '@alkemio/tests-lib';
 
 /**
  * Once per run: clear the login proxy's per-address counters, seed the
@@ -35,40 +25,11 @@ declare module 'vitest' {
   }
 }
 
+// PHOENIX GAP: Phoenix has no second factor, so every file of this project is skipped and the setup seeds
+// nothing (the legacy setup saved the platform rule, cleared the login proxy's per-address counters and seeded
+// single-role bearer tokens — none of which Phoenix has).
 export default async function setup(project: TestProject) {
-  // The rule case switches the platform rule off again in its own `finally`;
-  // a worker killed before then leaves it on, with a deadline for every
-  // platform-role holder. The run's end switches it off when the run found it off.
-  const ruleAtStart = await savePlatformRule();
-  await clearAddressCounters();
-  const { tokens } = await seedPlatformRoleUsers();
-  const globalAdmin = await getUserToken(`${TestUser.GLOBAL_ADMIN}@alkem.io`);
-  await clearAddressCounters();
   project.provide('secondFactor', {
-    tokens: {
-      support: tokens.PLATFORM_SUPPORT,
-      usersAdmin: tokens.PLATFORM_USERS_ADMIN,
-      settingsAdmin: tokens.PLATFORM_SETTINGS_ADMIN,
-      globalAdmin,
-    },
+    tokens: { support: '', usersAdmin: '', settingsAdmin: '', globalAdmin: '' },
   });
-  return async () => {
-    try {
-      if (platformRuleOn(ruleAtStart) || !platformRuleOn(await savePlatformRule())) {
-        return;
-      }
-      const off = await setPlatformRule(false, {
-        bearerToken: tokens.PLATFORM_SETTINGS_ADMIN,
-      }).catch(() => undefined);
-      const byApi =
-        off?.body.data?.updatePlatformSettings.security
-          ?.secondFactorRequiredForPlatformRoles === false;
-      if (!byApi) await restorePlatformRule(ruleAtStart);
-      throw new Error(
-        `second-factor: the run ended with the platform rule on, which it found off; it was switched off ${byApi ? 'through the API' : 'by SQL, which records no off transition'}`
-      );
-    } finally {
-      await clearAddressCounters();
-    }
-  };
 }

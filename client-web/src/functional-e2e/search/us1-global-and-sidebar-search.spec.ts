@@ -13,7 +13,6 @@
 
 import { expect, test } from '@playwright/test';
 import { TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import {
   baseUrl,
   openPersonaPage,
@@ -44,7 +43,9 @@ import {
   spaceCardNames,
   spaceIdsFoundFor,
   type Phase,
+  SEARCH_GAP,
 } from './search.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Fixture (all PUBLIC, the viewer is `non.space`, a member of neither Space):
@@ -81,6 +82,8 @@ const ids: Record<keyof typeof titles, string> = {
 };
 
 test.describe("Search finds this run's names", { tag: '@local-stack' }, () => {
+  // PHOENIX GAP: GraphQL search is not served (WP-SRCH1); see SEARCH_GAP.
+  test.skip(true, SEARCH_GAP);
   test.beforeAll(async ({ browser }) => {
     // Seeding and sign-in, plus the whole ingest.
     test.setTimeout(150_000 + ingestBudgetMs());
@@ -90,13 +93,13 @@ test.describe("Search finds this run's names", { tag: '@local-stack' }, () => {
     phases = await phasesOf(mine.space.id);
     const firstTab = phases[0].displayName;
     const lastTab = phases[phases.length - 1].displayName;
-    const mySet = mine.space.collaboration.calloutsSetId;
+    const mySet = mine.space.id;
     ids.first = await seedPost(mySet, titles.first, firstTab);
     ids.control = await seedPost(mySet, titles.control, firstTab);
     ids.last = await seedPost(mySet, titles.last, lastTab);
     const otherFirstTab = (await phasesOf(other.space.id))[0].displayName;
     ids.elsewhere = await seedPost(
-      other.space.collaboration.calloutsSetId,
+      other.space.id,
       titles.elsewhere,
       otherFirstTab
     );

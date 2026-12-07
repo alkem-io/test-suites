@@ -1,10 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import axios from 'axios';
-import {
-  TestUser,
-  TestUserManager,
-  testConfiguration,
-} from '@alkemio/tests-lib';
+import { resolveActorCookie, testConfig, TestUser, TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
 
 /**
  * Every comparison of a response in this directory goes through these
@@ -84,34 +79,48 @@ export const holdsNoUuid = (value: unknown): boolean =>
 export const samePath = (error: GraphqlError | undefined, path: string[]) =>
   isDeepStrictEqual(error?.path, path);
 
-/** The ids a persona is known by: its user id and its actor id. */
-export const idsOf = (user: TestUser): string[] => {
-  const model = TestUserManager.getUserModelByType(user);
-  if (!model.id || !model.agentId) {
-    throw new Error(`set-up: the ids of persona ${user} are not loaded`);
-  }
-  return [model.id, model.agentId];
+/** The ids a persona is known by. Phoenix: a user's actor id is its user id. */
+export const idsOf = async (user: TestUser): Promise<string[]> => {
+  const id = await TestUserManager.id(user);
+  if (!id) throw new Error(`set-up: the id of persona ${user} is not loaded`);
+  return [id];
 };
 
-/** `GET rest/memo/<id>/pdf` as a persona, whatever the status. */
-export const getMemoPdf = async (
-  memoId: string,
-  user: TestUser
-): Promise<RawResponse> => {
-  const url = `${testConfiguration.endPoints.rest.replace(/\/$/, '')}/memo/${memoId}/pdf`;
-  const token = TestUserManager.getUserModelByType(user).authToken;
+/**
+ * One GraphQL request as `actor` (a persona, a session, or none), whatever the status, with the raw body — the lib's
+ * `execute` folds the body into `{ data } | { error }`, and these specs compare whole responses.
+ */
+export const postGraphqlRawAs = async <TData = unknown>(
+  actor: GraphqlActor | undefined,
+  query: string,
+  variables: Record<string, unknown> = {},
+  headers: Record<string, string> = {}
+): Promise<RawResponse & { body: { data?: TData | null; errors?: GraphqlError[] } }> => {
+  const cookie = actor ? await resolveActorCookie(actor) : undefined;
+  const response = await fetch(testConfig.graphqlUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      ...(cookie ? { cookie } : {}),
+      ...headers,
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+  const text = await response.text();
+  let body: { data?: TData | null; errors?: GraphqlError[] };
   try {
-    const response = await axios.get(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      validateStatus: () => true,
-      timeout: 30_000,
-    });
-    return { status: response.status, body: response.data };
-  } catch (e) {
-    // A transport error's config carries the bearer: name the code only.
-    const code = axios.isAxiosError(e) ? e.code : undefined;
-    throw new Error(
-      `GET memo pdf failed in transport: ${code ?? 'unknown error'}`
-    );
+    body = JSON.parse(text);
+  } catch {
+    body = {};
   }
+  return { status: response.status, body };
+};
+
+/**
+ * PHOENIX GAP: Phoenix serves no memo PDF route — `GET /api/private/rest/memo/<id>/pdf` answers 501
+ * `unsupported_endpoint` (every `/api/private/rest/*` path does). Kept so the skipped cases read as before.
+ */
+export const getMemoPdf = async (_memoId: string, _user: TestUser): Promise<RawResponse> => {
+  throw new Error('PHOENIX GAP: no memo PDF REST route on Phoenix');
 };

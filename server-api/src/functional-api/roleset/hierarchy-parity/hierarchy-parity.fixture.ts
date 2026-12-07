@@ -17,19 +17,14 @@
  * scenario per cell. Callers should pass a generous per-test timeout (see
  * `HIERARCHY_TEST_TIMEOUT_MS`).
  */
-import {
-  CommunityMembershipPolicy,
-  RoleName,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { assignRoleToUser } from '@functional-api/roleset/roles-request.params';
+import { registerTestUser, type GraphqlActor } from '@alkemio/tests-lib';
+import { assignRoleToUser, rememberActor, RoleName } from '@functional-api/roleset/roles-request.params';
 import { getRoleSetUsersInMemberRole } from '@functional-api/roleset/roleset.request.params';
 import {
   NEUTRAL_ERROR_CODE,
   NEUTRAL_ERROR_MESSAGE,
 } from '@functional-api/error-response/error-response.constants';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 /**
  * Per-test budget. Each cell builds an org + 3 spaces via the real API, so it
@@ -37,6 +32,18 @@ import {
  * match the global 30-minute testTimeout (a per-test timeout OVERRIDES the
  * global one, so a smaller value here would LOWER the budget, not raise it).
  */
+/**
+ * A throwaway user for one cell (Phoenix: a fresh Kratos registration), registered with the role helpers so
+ * `assignRoleToUser` can accept an invitation on its behalf. Shared personas are not used as applicants: every cell
+ * would leave them a member of more spaces.
+ */
+export const freshPersona = async (prefix: string): Promise<{ id: string; actor: GraphqlActor }> => {
+  const user = await registerTestUser({ prefix });
+  const actor: GraphqlActor = { session: user.session };
+  rememberActor(user.id, actor);
+  return { id: user.id, actor };
+};
+
 export const HIERARCHY_TEST_TIMEOUT_MS = 1_800_000; // 30 minutes, = global testTimeout
 
 type FirstError = Record<string, unknown> | undefined;

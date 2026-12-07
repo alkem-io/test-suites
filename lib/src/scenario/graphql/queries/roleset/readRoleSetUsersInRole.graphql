@@ -1,3 +1,0 @@
-query ReadRoleSetUsersInRole($roleSetId: UUID!, $role: RoleName!) {
-  lookup { roleSet(ID: $roleSetId) { id usersInRole(role: $role) { id } } }
-}

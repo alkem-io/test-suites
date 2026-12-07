@@ -1,15 +1,10 @@
 // spec: client-web/src/functional-e2e/plans/memberships-test-plan.md
 
 import { expect, test } from '@playwright/test';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  type TestScenarioConfig,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
+import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -50,7 +45,7 @@ test.describe('User Profile Membership Display', () => {
     },
     async ({ page }) => {
       await page.goto(
-        `${baseUrl}/user/${TestUserManager.users.spaceMember.nameId}`
+        `${baseUrl}/user/${TestUserManager.users.spaceMember.handle}`
       );
 
       await expect(page.getByText(/Access Restricted/i)).toBeVisible();

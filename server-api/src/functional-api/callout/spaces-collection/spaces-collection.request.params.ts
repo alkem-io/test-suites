@@ -1,83 +1,23 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-import {
-  CalloutFramingType,
-  CreateCalloutOnCalloutsSetInput,
-  SpaceCollectionCardVariant,
-  UpdateCalloutEntityInput,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+ 
+import { createPost, PostKind, TestUser, updatePost, type GraphqlActor } from '@alkemio/tests-lib';
 
 /**
- * Creates a SPACES-framed (Subspaces collection) callout on a CalloutsSet,
- * optionally with the new card-variant settings block. Thin wrapper over the
- * generated CreateSpacesCollectionCallout SDK operation — callers pass only
- * the parts of CreateCalloutOnCalloutsSetInput they need for a given case.
+ * The Subspaces (SPACES) collection callout on Phoenix: a `spaces` post whose settings are
+ * `{ card_variant: 'compact' | 'expanded', selection: { mode: 'auto' | 'custom' } }` (post_kind 'spaces' setting
+ * schema). Settings are written with `updatePost(settings)`. PHOENIX GAP: they cannot be read back — `Post` has no
+ * settings field and `post.content` is null for a `spaces` post (resolver/posts.go content switch has no spaces case).
  */
-export const createSpacesCollectionCallout = (
-  calloutData: CreateCalloutOnCalloutsSetInput,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.CreateSpacesCollectionCallout(
-      { calloutData },
-      { authorization: `Bearer ${authToken}` }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const SpaceCollectionCardVariant = { Compact: 'compact', Expanded: 'expanded' } as const;
+export type SpaceCollectionCardVariant = (typeof SpaceCollectionCardVariant)[keyof typeof SpaceCollectionCardVariant];
 
-/** Convenience wrapper: a SPACES callout with an explicit cardVariant. */
-export const createSpacesCollectionCalloutWithVariant = (
-  calloutsSetID: string,
+/** Creates a `kind` post (default `spaces`) with the given settings; the raw lib result. */
+export const createSpacesCollectionPost = (
+  spaceId: string,
   displayName: string,
-  cardVariant?: SpaceCollectionCardVariant,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) =>
-  createSpacesCollectionCallout(
-    {
-      calloutsSetID,
-      framing: {
-        type: CalloutFramingType.Spaces,
-        profile: { displayName },
-      },
-      settings:
-        cardVariant !== undefined
-          ? { framing: { spaces: { cardVariant } } }
-          : undefined,
-    },
-    userRole
-  );
+  settings: Record<string, unknown> | undefined,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN,
+  kind: string = PostKind.SPACES
+) => createPost({ parent: spaceId, displayName, kind, settings, publish: true }, userRole);
 
-/**
- * Updates a callout's stored settings, optionally touching the card-variant
- * block. Thin wrapper over the generated UpdateCalloutSpacesSettings SDK
- * operation — callers pass only the parts of UpdateCalloutEntityInput they
- * need for a given case (e.g. `settings.framing.spaces: {}` for a no-op
- * partial write, or omitting `spaces` entirely).
- */
-export const updateCalloutSpacesSettings = (
-  calloutData: UpdateCalloutEntityInput,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateCalloutSpacesSettings(
-      { calloutData },
-      { authorization: `Bearer ${authToken}` }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-/** Reads a callout's framing type and its settings.framing block (commentsEnabled, spaces, selection). */
-export const getCalloutSpacesSettings = (
-  calloutId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetCalloutSpacesSettings(
-      { calloutId },
-      { authorization: `Bearer ${authToken}` }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const updateCalloutSpacesSettings = (postId: string, settings: Record<string, unknown>, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  updatePost(postId, { settings }, userRole);

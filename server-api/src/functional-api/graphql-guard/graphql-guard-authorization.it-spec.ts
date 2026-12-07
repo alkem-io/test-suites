@@ -1,40 +1,30 @@
+import { PhoenixErrorCode, TestUser } from '@alkemio/tests-lib';
 import {
-  readAboutPrivilege,
-  sorted_read_readAbout_readLicense_notifications,
-  sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin,
-  sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notificationsAdmin,
-  sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin,
   TestScenarioConfig,
   TestScenarioFactory,
-  TestUser,
-} from '@alkemio/tests-lib';
-import {
-  getSpaceData,
-  getPrivateSpaceData,
-} from '@functional-api/journey/space/space.request.params';
-import { getSubspaceData } from '@functional-api/journey/subspace/subspace.request.params';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
+  OrganizationWithSpaceModel,
   CommunityMembershipPolicy,
   SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { getGraphqlClient } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+} from '@alkemio/tests-lib/legacy/scenario';
 import {
-  NEUTRAL_ERROR_CODE,
-  NEUTRAL_ERROR_MESSAGE,
-} from '@functional-api/error-response/error-response.constants';
+  ADMIN_PRIVILEGES,
+  MEMBER_PRIVILEGES,
+  MISSING_ID,
+  PLATFORM_ADMIN_PRIVILEGES,
+  PRIVATE_ANONYMOUS_PRIVILEGES,
+  PRIVATE_NON_MEMBER_PRIVILEGES,
+  privilegesOn,
+  readGuardHierarchy,
+  readGuardSpace,
+  tagSpace,
+} from './graphql-guard.request.params';
 
 /**
- * GraphQL Guard Authorization Tests
+ * GraphQL Guard Authorization Tests (graphql-guard.md GQL-10, GQL-11, GQL-13, GQL-14, GQL-16)
  *
- * These tests validate that the synchronous GraphqlGuard (PR #5848)
- * correctly enforces access control across the space hierarchy.
- *
- * The guard was rewritten from an async Passport-based AuthGuard to a
- * synchronous CanActivate implementation that reads req.user set by
- * AuthInterceptor. These tests ensure that authorization decisions
- * remain correct after the rewrite.
+ * Legacy: the synchronous GraphqlGuard (PR #5848) enforcing access control across the space hierarchy. Phoenix
+ * evaluates access per field from live grants; the same rules are asserted through `node(id)` and
+ * `can.privileges` (see graphql-guard.request.params.ts for the legacy → Phoenix mapping).
  */
 
 let baseScenario: OrganizationWithSpaceModel;
@@ -89,294 +79,190 @@ const scenarioConfig: TestScenarioConfig = {
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-});
+}, 300_000);
 
 afterAll(async () => {
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
+const expectAdmin = (privileges: string[] | null, platformWide: boolean) => {
+  expect(privileges).toEqual(expect.arrayContaining(ADMIN_PRIVILEGES));
+  if (platformWide) expect(privileges).toEqual(expect.arrayContaining(PLATFORM_ADMIN_PRIVILEGES));
+  else for (const p of PLATFORM_ADMIN_PRIVILEGES) expect(privileges).not.toContain(p);
+};
+
 describe('GraphQL Guard - Synchronous Authorization', () => {
   describe('Space-level authorization privileges', () => {
+    // GLOBAL_SUPPORT_ADMIN: platform support acts as an admin of a space only when the space opts in
+    // (`allow_platform_support_as_admin`, off here) — legacy's own rule (functional-changes.md FC1 evidence:
+    // `space.service.platform.roles.access.ts:139–183`); without it support is an outsider of a private space.
     test.each`
-      user                             | spaceMyPrivileges
-      ${TestUser.GLOBAL_ADMIN}         | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin}
-      ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notificationsAdmin}
-      ${TestUser.SPACE_ADMIN}          | ${sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin}
-      ${TestUser.SPACE_MEMBER}         | ${sorted_read_readAbout_readLicense_notifications}
-      ${TestUser.NON_SPACE_MEMBER}     | ${readAboutPrivilege}
+      user                             | expected
+      ${TestUser.GLOBAL_ADMIN}         | ${'platform-admin'}
+      ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${PRIVATE_NON_MEMBER_PRIVILEGES}
+      ${TestUser.SPACE_ADMIN}          | ${'space-admin'}
+      ${TestUser.SPACE_MEMBER}         | ${MEMBER_PRIVILEGES}
+      ${TestUser.NON_SPACE_MEMBER}     | ${PRIVATE_NON_MEMBER_PRIVILEGES}
     `(
       'User: "$user" has correct space authorization privileges',
-      async ({ user, spaceMyPrivileges }) => {
-        const request = await getPrivateSpaceData(baseScenario.space.id, user);
-        const result = request?.data?.lookup?.space;
+      async ({ user, expected }) => {
+        const privileges = await privilegesOn(baseScenario.space.id, user);
 
-        expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-          spaceMyPrivileges
-        );
+        if (expected === 'platform-admin') expectAdmin(privileges, true);
+        else if (expected === 'space-admin') expectAdmin(privileges, false);
+        else expect(privileges).toEqual(expected);
       }
     );
   });
 
   describe('Space data integrity for authenticated users', () => {
     test('Global admin can read full space data with nested fields', async () => {
-      // Use the full GetSpaceData query to verify nested data structure
-      const response = await getSpaceData(
-        baseScenario.space.id,
-        TestUser.GLOBAL_ADMIN
-      );
-      const space = response?.data?.lookup?.space;
+      // The nested levels come from `subtree` in the same request (Space.subspaces defect: see the request params).
+      const response = await readGuardHierarchy(baseScenario.space.id, TestUser.GLOBAL_ADMIN);
+      const space = response.space;
 
-      // Verify space core data is returned
-      expect(space).toBeDefined();
+      expect(response.error).toBeUndefined();
       expect(space?.id).toBe(baseScenario.space.id);
-      expect(space?.nameID).toBe(baseScenario.space.nameId);
+      expect(space?.handle).toBe(baseScenario.space.nameId);
+      expectAdmin(space?.can.privileges ?? null, true);
+      expect(space?.about.displayName).toBe(baseScenario.space.about.profile.displayName);
+      // community and collaboration are the space itself on Phoenix: its settings are readable.
+      expect(space?.settings).not.toBeNull();
 
-      // Verify authorization privileges match expected set
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin
-      );
-
-      // Verify about section — concrete ID and profile match
-      expect(space?.about?.id).toBe(baseScenario.space.about.id);
-      expect(space?.about?.profile?.displayName).toBe(
-        baseScenario.space.about.profile.displayName
-      );
-
-      // Verify community data — concrete ID match
-      expect(space?.community?.id).toBe(baseScenario.space.community.id);
-
-      // Verify collaboration data — concrete ID match
-      expect(space?.collaboration?.id).toBe(
-        baseScenario.space.collaboration.id
-      );
-
-      // Verify subspaces are returned
-      expect(space?.subspaces).toBeDefined();
-      expect(space?.subspaces?.length).toBeGreaterThanOrEqual(1);
+      const subspace = space?.subspaces?.find(s => s.id === baseScenario.subspace.id);
+      expect(subspace).toBeDefined();
+      expect(subspace?.subspaces?.map(s => s.id)).toContain(baseScenario.subsubspace.id);
     });
 
     test('Space admin has correct privileges', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.SPACE_ADMIN
-      );
-      const space = response?.data?.lookup?.space;
-
-      expect(space).toBeDefined();
-      expect(space?.nameID).toBe(baseScenario.space.nameId);
-
-      // Admin should have elevated privileges
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin
-      );
+      expectAdmin(await privilegesOn(baseScenario.space.id, TestUser.SPACE_ADMIN), false);
     });
 
     test('Space member has limited privileges', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.space.id,
-        TestUser.SPACE_MEMBER
-      );
-      const space = response?.data?.lookup?.space;
-
-      expect(space).toBeDefined();
-      expect(space?.nameID).toBe(baseScenario.space.nameId);
-
-      // Member should have read-only privileges
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted_read_readAbout_readLicense_notifications
-      );
+      const privileges = await privilegesOn(baseScenario.space.id, TestUser.SPACE_MEMBER);
+      expect(privileges).toEqual(MEMBER_PRIVILEGES);
+      for (const p of ['UPDATE', 'DELETE', 'GRANT', 'CREATE_SUBSPACE']) expect(privileges).not.toContain(p);
     });
   });
 
   describe('Anonymous user access', () => {
+    // GQL-16: a visitor reads a private space's About card and nothing else.
     test('Anonymous user cannot access private space data', async () => {
-      // Call graphqlErrorWrapper directly without a role to get a truly
-      // unauthenticated request. Omit the Authorization header entirely.
-      const graphqlClient = getGraphqlClient();
-      const callback = (authToken: string | undefined) =>
-        graphqlClient.PrivateSpaceData(
-          { nameId: baseScenario.space.id },
-          authToken ? { authorization: `Bearer ${authToken}` } : {}
-        );
-      const request = await graphqlErrorWrapper(callback);
-      const result = request?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.space.id, 'anonymous');
+      const space = response.data?.node;
 
-      // Anonymous user gets only READ_ABOUT for private space
-      expect(result?.authorization?.myPrivileges?.sort()).toEqual(
-        readAboutPrivilege
-      );
+      expect(response.error).toBeUndefined();
+      expect(space?.about.displayName).toBe(baseScenario.space.about.profile.displayName);
+      expect(space?.can.privileges).toEqual(PRIVATE_ANONYMOUS_PRIVILEGES);
+      expect(space?.settings).toBeNull();
+      expect(space?.subspaces).toBeNull();
     });
   });
 
   describe('Subspace-level authorization', () => {
     test('Subspace admin can read subspace with full nested data', async () => {
-      // Use the full GetSubspacePage query to verify nested data accessibility
-      const response = await getSubspaceData(
-        baseScenario.subspace.id,
-        TestUser.SUBSPACE_ADMIN
-      );
-      const subspace = response?.data?.lookup?.space;
+      const response = await readGuardHierarchy(baseScenario.subspace.id, TestUser.SUBSPACE_ADMIN);
+      const subspace = response.space;
 
-      expect(subspace).toBeDefined();
       expect(subspace?.id).toBe(baseScenario.subspace.id);
-
-      // Subspace admin should have elevated privileges
-      expect(subspace?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin
-      );
-
-      // Verify nested community data — concrete ID match
-      expect(subspace?.community?.id).toBe(baseScenario.subspace.community.id);
-
-      // Verify nested collaboration data — concrete ID match
-      expect(subspace?.collaboration?.id).toBe(
-        baseScenario.subspace.collaboration.id
-      );
-
-      // Verify nested subspaces (subsubspaces) are accessible
-      expect(subspace?.subspaces?.length).toBeGreaterThanOrEqual(1);
+      expect(subspace?.handle).toBe(baseScenario.subspace.nameId);
+      expect(subspace?.parent?.id).toBe(baseScenario.space.id);
+      expectAdmin(subspace?.can.privileges ?? null, false);
+      expect(subspace?.settings).not.toBeNull();
+      expect(subspace?.subspaces?.map(s => s.id)).toContain(baseScenario.subsubspace.id);
     });
 
+    // GQL-16: a member of the parent sees a private subspace's About card only.
     test('Space member without subspace membership has restricted access', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.subspace.id,
-        TestUser.SPACE_MEMBER
-      );
-      const space = response?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.subspace.id, TestUser.SPACE_MEMBER);
+      const subspace = response.data?.node;
 
-      // Space member who is not a subspace member should only have READ_ABOUT
-      expect(space).toBeDefined();
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        readAboutPrivilege
-      );
+      expect(subspace?.about.displayName).toBe(baseScenario.subspace.about.profile.displayName);
+      expect([...(subspace?.can.privileges ?? [])].sort()).toEqual(PRIVATE_NON_MEMBER_PRIVILEGES);
+      expect(subspace?.settings).toBeNull();
+      expect(subspace?.subspaces).toBeNull();
     });
 
+    // GQL-16 + FC-D36: a private subspace is refused to non-members — it reads as not found.
     test('Non-space member cannot access private subspace', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.subspace.id,
-        TestUser.NON_SPACE_MEMBER
-      );
-
-      // Server does not expose private subspace to non-members — returns error
-      expect(response?.data?.lookup?.space).toBeUndefined();
-      expect(response?.error).toBeDefined();
+      const response = await readGuardSpace(baseScenario.subspace.id, TestUser.NON_SPACE_MEMBER);
+      expect(response.error).toBeUndefined();
+      expect(response.data?.node).toBeNull();
     });
   });
 
   describe('Subsubspace-level authorization', () => {
     test('Subsubspace admin can read subsubspace data', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.subsubspace.id,
-        TestUser.SUBSUBSPACE_ADMIN
-      );
-      const space = response?.data?.lookup?.space;
+      const response = await readGuardSpace(baseScenario.subsubspace.id, TestUser.SUBSUBSPACE_ADMIN);
+      const subsubspace = response.data?.node;
 
-      expect(space).toBeDefined();
-
-      // Subsubspace admin should have elevated privileges
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted__create_read_readAbout_update_delete_grant_createSubspace_readLicense_notifications_notificationsAdmin
-      );
+      expect(subsubspace?.id).toBe(baseScenario.subsubspace.id);
+      expect(subsubspace?.parent?.id).toBe(baseScenario.subspace.id);
+      expectAdmin(subsubspace?.can.privileges ?? null, false);
     });
 
     test('Subsubspace member has read access with limited privileges', async () => {
-      const response = await getPrivateSpaceData(
-        baseScenario.subsubspace.id,
-        TestUser.SUBSUBSPACE_MEMBER
-      );
-      const space = response?.data?.lookup?.space;
+      const privileges = await privilegesOn(baseScenario.subsubspace.id, TestUser.SUBSUBSPACE_MEMBER);
 
-      expect(space).toBeDefined();
-
-      // Member should have read-only privileges
-      expect(space?.authorization?.myPrivileges?.sort()).toEqual(
-        sorted_read_readAbout_readLicense_notifications
-      );
+      // A subspace member may create callouts/subspaces by the subspace's default settings
+      // (allow_callouts/allow_subspaces true); it never gets the admin privileges.
+      expect(privileges).toEqual(expect.arrayContaining(['READ', 'READ_META', 'CONTRIBUTE']));
+      for (const p of ['UPDATE', 'DELETE', 'GRANT']) expect(privileges).not.toContain(p);
     });
   });
 
   describe('Cross-level authorization consistency', () => {
     test('Global admin has consistent elevated access across all levels', async () => {
-      const [spaceRes, subspaceRes, subsubspaceRes] = await Promise.all([
-        getPrivateSpaceData(baseScenario.space.id, TestUser.GLOBAL_ADMIN),
-        getPrivateSpaceData(baseScenario.subspace.id, TestUser.GLOBAL_ADMIN),
-        getPrivateSpaceData(baseScenario.subsubspace.id, TestUser.GLOBAL_ADMIN),
-      ]);
-
-      const expectedPrivileges =
-        sorted__create_read_readAbout_update_delete_grant_createSubspace_accountLicenseManage_readLicense_notifications_notificationsAdmin_globalAdmin;
-
-      // Global admin should have identical elevated privileges at all levels
-      expect(
-        spaceRes?.data?.lookup?.space?.authorization?.myPrivileges?.sort()
-      ).toEqual(expectedPrivileges);
-      expect(
-        subspaceRes?.data?.lookup?.space?.authorization?.myPrivileges?.sort()
-      ).toEqual(expectedPrivileges);
-      expect(
-        subsubspaceRes?.data?.lookup?.space?.authorization?.myPrivileges?.sort()
-      ).toEqual(expectedPrivileges);
+      const [space, subspace, subsubspace] = await Promise.all(
+        [baseScenario.space.id, baseScenario.subspace.id, baseScenario.subsubspace.id].map(id =>
+          privilegesOn(id, TestUser.GLOBAL_ADMIN)
+        )
+      );
+      for (const privileges of [space, subspace, subsubspace]) expectAdmin(privileges, true);
     });
 
     test('Non-space member has consistently no access to private hierarchy', async () => {
-      const [spaceRes, subspaceRes, subsubspaceRes] = await Promise.all([
-        getPrivateSpaceData(baseScenario.space.id, TestUser.NON_SPACE_MEMBER),
-        getPrivateSpaceData(
-          baseScenario.subspace.id,
-          TestUser.NON_SPACE_MEMBER
-        ),
-        getPrivateSpaceData(
-          baseScenario.subsubspace.id,
-          TestUser.NON_SPACE_MEMBER
-        ),
-      ]);
+      const [space, subspace, subsubspace] = await Promise.all(
+        [baseScenario.space.id, baseScenario.subspace.id, baseScenario.subsubspace.id].map(id =>
+          readGuardSpace(id, TestUser.NON_SPACE_MEMBER)
+        )
+      );
 
-      // Non-member gets READ_ABOUT on top-level private space
-      expect(
-        spaceRes?.data?.lookup?.space?.authorization?.myPrivileges?.sort()
-      ).toEqual(readAboutPrivilege);
-
-      // Non-member cannot access private subspace — server returns error
-      expect(subspaceRes?.data?.lookup?.space).toBeUndefined();
-      expect(subspaceRes?.error).toBeDefined();
-
-      // Non-member cannot access private subsubspace — server returns error
-      expect(subsubspaceRes?.data?.lookup?.space).toBeUndefined();
-      expect(subsubspaceRes?.error).toBeDefined();
+      // The top-level private space shows its face only; everything below reads as not found.
+      expect(space.data?.node?.can.privileges).toEqual(PRIVATE_NON_MEMBER_PRIVILEGES);
+      expect(space.data?.node?.settings).toBeNull();
+      expect(space.data?.node?.subspaces).toBeNull();
+      expect(subspace.data?.node).toBeNull();
+      expect(subsubspace.data?.node).toBeNull();
     });
   });
 
   describe('Guard handles error responses correctly', () => {
+    // GQL-14 + FC-D36: a missing node reads as null (the same as a hidden one), and a write on it is NOT_FOUND.
     test('Requesting a non-existent space returns error, not crash', async () => {
-      const fakeSpaceId = '00000000-0000-0000-0000-000000000000';
-      const response = await getPrivateSpaceData(
-        fakeSpaceId,
-        TestUser.GLOBAL_ADMIN
+      const read = await readGuardSpace(MISSING_ID, TestUser.GLOBAL_ADMIN);
+      expect(read.error).toBeUndefined();
+      expect(read.data?.node).toBeNull();
+
+      const write = await tagSpace(MISSING_ID, TestUser.GLOBAL_ADMIN);
+      expect(write.error?.errors).toHaveLength(1);
+      expect(write.error?.errors[0]).toEqual(
+        expect.objectContaining({ code: PhoenixErrorCode.NOT_FOUND, message: 'not found', path: ['updateSpace'] })
       );
-      // Non-existent space should result in an error response
-      expect(response?.data?.lookup?.space).toBeUndefined();
-      expect(response?.error?.errors.map(e => e.code)).toEqual([
-        NEUTRAL_ERROR_CODE,
-      ]);
-      expect(
-        response?.error?.errors[0]?.message === NEUTRAL_ERROR_MESSAGE,
-        'the missing space is answered with the generic sentence'
-      ).toBe(true);
     });
 
+    // GQL-13: a refused field answers one structured error. Phoenix: code FORBIDDEN, generic message "forbidden"
+    // (legacy FORBIDDEN_POLICY + policy text). An outsider of the space gets NOT_FOUND instead (FC-D36).
     test('Forbidden access returns structured error with FORBIDDEN_POLICY code', async () => {
-      // Use the full GetSubspacePage query for non-member on private subsubspace
-      // to trigger a FORBIDDEN error on nested fields that require elevated access
-      const response = await getSubspaceData(
-        baseScenario.subsubspace.id,
-        TestUser.NON_SPACE_MEMBER
+      const member = await tagSpace(baseScenario.space.id, TestUser.SPACE_MEMBER);
+      expect(member.data).toBeUndefined();
+      expect(member.error?.errors).toHaveLength(1);
+      expect(member.error?.errors[0]).toEqual(
+        expect.objectContaining({ code: PhoenixErrorCode.FORBIDDEN, message: 'forbidden', path: ['updateSpace'] })
       );
 
-      // Non-member on private subsubspace should always get a FORBIDDEN error
-      console.log('Response for non-existent space:', response.error?.errors);
-
-      expect(response?.error?.errors[0].code).toEqual('FORBIDDEN_POLICY');
-      expect(response?.error?.errors).toHaveLength(1);
+      const outsider = await tagSpace(baseScenario.space.id, TestUser.NON_SPACE_MEMBER);
+      expect(outsider.error?.errors[0].code).toBe(PhoenixErrorCode.NOT_FOUND);
     });
   });
 });

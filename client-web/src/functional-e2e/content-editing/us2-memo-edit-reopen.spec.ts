@@ -16,12 +16,8 @@
 // open editor (memo-pdf-download US1-AS4), the authorization negatives (API).
 
 import { expect, test } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  readMemoContent,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager } from '@alkemio/tests-lib';
+import { AuthorizationPrivilege, readMemoContent } from './phoenix-gaps';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import {
   openPersonaPage,
@@ -36,6 +32,7 @@ import {
   teardownContent,
   type SeededContent,
 } from './content-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const SEED = `Seed ${uid}`;
@@ -47,6 +44,9 @@ let seeded: SeededContent;
 let author: PersonaPage | undefined;
 
 test.describe.configure({ mode: 'serial' });
+
+// The whole walk needs the editor session; its seed (a document post) is ported and works.
+test.skip(true, 'PHOENIX GAP: the memo editor cannot open on the local stack (core: "COLLAB_PUBLIC_BASE_URL is not set: collaborative documents cannot be opened"; openDocument → UNAVAILABLE), and the lib has no memo markdown read to replace readMemoContent');
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('memo', uid, s => {

@@ -18,15 +18,9 @@
 // client-web#10437. Everything here runs on the shared test cluster.
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import {
-  assignPlatformRole,
-  createSpaceOnAccount,
-  deleteSpace,
-  deleteUser,
-  readMyAccountDeletionCanDelete,
-  RoleName,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { UniqueIDGenerator } from '@alkemio/tests-lib';
+// PHOENIX GAP: legacy-only calls, stubbed (see legacy-gap.ts).
+import { assignPlatformRole, createSpaceOnAccount, deleteSpace, deleteUser, readMyAccountDeletionCanDelete, RoleName } from './legacy-gap';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import {
   confirmDeleteButton,
@@ -126,6 +120,8 @@ test.describe(
   'Blocked by resources I still own',
   { tag: '@forge-acceptance' },
   () => {
+    // PHOENIX GAP: no user deletion mutation and no space deletion.
+    test.skip(true, 'PHOENIX GAP: no user deletion mutation and no space deletion; blockers would come from deletePreflight, which the phoenix client does not call (it sends the legacy AccountDeletionPreflight — CLIENT GAP)');
     test.describe.configure({ mode: 'serial' });
 
     let blockedPage: Page;
@@ -241,6 +237,8 @@ test.describe(
   'Capped blocker list with an accurate total and an explicit truncation indicator',
   { tag: '@forge-acceptance' },
   () => {
+    // PHOENIX GAP: no user deletion mutation and no space deletion.
+    test.skip(true, 'PHOENIX GAP: no user deletion mutation and no space deletion; blockers would come from deletePreflight, which the phoenix client does not call (it sends the legacy AccountDeletionPreflight — CLIENT GAP)');
     test.beforeAll(async () => {
       // 26 sequential admin creates on one account.
       test.setTimeout(300_000);

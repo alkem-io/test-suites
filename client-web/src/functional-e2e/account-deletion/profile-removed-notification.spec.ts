@@ -26,7 +26,9 @@
 // by its settings.
 
 import { test, expect } from '@playwright/test';
-import { seedPlatformRoleUsers, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { UniqueIDGenerator } from '@alkemio/tests-lib';
+// PHOENIX GAP: legacy-only call, stubbed (see legacy-gap.ts).
+import { seedPlatformRoleUsers } from './legacy-gap';
 import {
   acquireViewer,
   assignPlatformRole,
@@ -64,6 +66,8 @@ let departed: UsableUser | undefined;
 let departedRemoved = false;
 
 test.describe('Notification centre — profile-removed entry (054 delta)', () => {
+  // PHOENIX GAP: no user deletion mutation, so core never raises the profile-removed notification.
+  test.skip(true, 'PHOENIX GAP: no user deletion mutation, so core never raises the profile-removed notification');
   // One worker, one setup: the remover's setting is snapshotted and restored
   // around the whole file, which parallel workers would race on.
   test.describe.configure({ mode: 'default' });

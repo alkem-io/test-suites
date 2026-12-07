@@ -1,16 +1,12 @@
 import { test } from '@playwright/test';
 
-import {
-  TestScenarioConfig,
-  TestUser,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser } from '@alkemio/tests-lib';
 
 import { fillSecret } from './helpers/login.helper';
 import { acceptCookiesIfVisible } from './helpers/cookies.helper';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from './helpers/scenario.helper';
 const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 let baseScenario: OrganizationWithSpaceModel;
 

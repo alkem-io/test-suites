@@ -1,5 +1,5 @@
 import { Browser, Page, expect, test } from '@playwright/test';
-import { readPlatformBrowserMeasurement } from '@alkemio/tests-lib';
+import { readPlatformConfig } from '@alkemio/tests-lib';
 import {
   acceptAllCookiesButton,
   cookieBanner,
@@ -14,7 +14,7 @@ import {
   storedCookieChoice,
 } from '../helpers/cookies.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL ?? 'http://localhost:3400';
 
 /** Elastic APM RUM ("browser measurement") posts its events here. */
 const RUM_EVENTS = /\/intake\/v2\/rum\/events/;
@@ -35,8 +35,9 @@ const RUM_WATCH_MS = 6_000;
 async function whyMeasurementCannotBeTested(
   browser: Browser
 ): Promise<string | undefined> {
-  const { enabled, result } = await readPlatformBrowserMeasurement();
+  const result = await readPlatformConfig('anonymous');
   expect(result.error, 'the platform configuration is readable').toBeFalsy();
+  const enabled = result.data?.config.telemetry?.apm?.rumEnabled ?? false;
   if (!enabled) {
     return 'Browser measurement (APM_RUM_ENABLED) is off in this environment: the client never starts the agent, so the absence of requests would prove nothing about consent.';
   }

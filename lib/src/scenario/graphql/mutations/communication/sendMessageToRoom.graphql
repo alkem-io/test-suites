@@ -1,5 +1,0 @@
-mutation SendMessageToRoom($messageData: RoomSendMessageInput!) {
-  sendMessageToRoom(messageData: $messageData) {
-    ...MessageDetails
-  }
-}

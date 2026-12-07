@@ -9,35 +9,25 @@ import {
   type Page,
 } from '@playwright/test';
 import {
-  assignRoleToUser,
-  createSubspace,
-  deleteOrganization,
-  deleteSpace,
-  readSpaceInnovationFlowStates,
-  readSpaceMyPrivileges,
-  readSpaceRefs,
-  readSpaceSettings,
-  TestScenarioFactory,
+  addToSubspace,
+  createSpace,
+  readSpace,
+  reorderStages,
+  SpaceRole,
   TestUserManager,
+  TestUser,
   UniqueIDGenerator,
-  updateInnovationFlowStateSettings,
-  updateInnovationFlowStatesSortOrder,
   updateSpaceSettings,
+  upsertStage,
 } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  RoleName,
-  SidebarWidget,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { deleteFixtureTree } from '../subspaces-callout/subspaces-callout.helpers';
 import { grantCookieConsent } from '../helpers/cookies.helper';
 import { must as ok } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
+  SidebarWidget,
   WIDGET_LABEL as L0_WIDGET_LABEL,
 } from './sidebar-widgets.helpers';
+import { TestScenarioFactory, SpacePrivacyMode, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 export { baseUrl };
 
@@ -138,24 +128,11 @@ export type SubspaceFixture = {
   cleanupIds: string[];
 };
 
-async function spaceRef(id: string, url: string): Promise<SubspaceRef> {
-  const data = ok(await readSpaceRefs(id), 'readSpaceRefs');
-  const space = data.lookup.space;
-  if (!space) throw new Error(`readSpaceRefs returned no space for ${id}`);
-  return {
-    id,
-    nameId: space.nameID,
-    url,
-    roleSetId: space.community.roleSet.id,
-  };
-}
-
 /**
- * Seeds a PUBLIC L0 Space, an L1 "Alpha" from the platform subspace template and an L2
- * "Alpha-2" under it, through the API. `spaceAdmin` administers all three (L0 admin and lead,
- * explicit admin on Alpha and Alpha-2); `spaceMember` is a plain member of all three. Alpha's
- * members may NOT create subspaces (the platform template allows it, which would hand the
- * member CREATE_SUBSPACE and make the Create Subspace gate pass for the wrong reason).
+ * Seeds a PUBLIC L0 Space, an L1 "Alpha" and an L2 "Alpha-2" under it, through the API. `spaceAdmin`
+ * administers all three (L0 admin and lead, explicit admin on Alpha and Alpha-2); `spaceMember` is a plain member
+ * of all three. Alpha's members may NOT create subspaces (Phoenix's subspace default allows it, which would hand
+ * the member Create Subspace and make that gate pass for the wrong reason).
  * The UI is reserved for what is under test.
  */
 export async function seedSubspaceFixture(
@@ -165,7 +142,6 @@ export async function seedSubspaceFixture(
   const scenario = await TestScenarioFactory.createBaseScenario({
     name,
     space: {
-      collaboration: { addTutorialCallouts: false },
       settings: { privacy: { mode: SpacePrivacyMode.Public } },
       community: {
         admins: [TestUser.SPACE_ADMIN],
@@ -174,7 +150,6 @@ export async function seedSubspaceFixture(
       },
       subspace: {
         about: { profile: { displayName: `Alpha ${runId}` } },
-        collaboration: { addTutorialCallouts: false },
         community: {
           admins: [TestUser.SPACE_ADMIN],
           members: [TestUser.SPACE_ADMIN, TestUser.SPACE_MEMBER],
@@ -182,32 +157,30 @@ export async function seedSubspaceFixture(
       },
     },
   });
-  const cleanupIds: string[] = [scenario.subspace.id, scenario.space.id];
   const l0Url = `${baseUrl}/${scenario.space.nameId}`;
   const alphaUrl = `${l0Url}/challenges/${scenario.subspace.nameId}`;
   const fixture: SubspaceFixture = {
     runId,
     scenario,
     l0Url,
-    alpha: {
-      id: scenario.subspace.id,
-      nameId: '',
-      url: alphaUrl,
-      roleSetId: '',
-    },
+    alpha: { id: scenario.subspace.id, nameId: scenario.subspace.nameId, url: alphaUrl, roleSetId: scenario.subspace.id },
     alpha2: { id: '', nameId: '', url: '', roleSetId: '' },
-    cleanupIds,
+    cleanupIds: [scenario.subspace.id, scenario.space.id],
   };
-  // Every API call after the scenario exists runs inside the try, so a failure tears it down.
-  try {
-    fixture.alpha = await spaceRef(scenario.subspace.id, alphaUrl);
-    await pinMembersCannotCreateSubspaces(fixture.alpha.id);
-    fixture.alpha2 = await addL2(fixture, 'Alpha-2');
-  } catch (error) {
-    await teardownSubspaceFixture(fixture).catch(() => undefined);
-    throw error;
-  }
+  await pinMembersCannotCreateSubspaces(fixture.alpha.id);
+  fixture.alpha2 = await addL2(fixture, 'Alpha-2');
   return fixture;
+}
+
+async function addSubspace(parentId: string, label: string, runId: string, urlPrefix: string): Promise<SubspaceRef> {
+  const handle = `${label.toLowerCase().replace(/[^a-z0-9]/g, '')}${runId}`;
+  const created = ok(
+    await createSpace({ parent: parentId, handle, displayName: `${label} ${runId}` }, TestUser.GLOBAL_ADMIN),
+    `createSpace ${label}`
+  ).createSpace.node as { id: string; handle: string };
+  const ref: SubspaceRef = { id: created.id, nameId: created.handle, url: `${urlPrefix}/${created.handle}`, roleSetId: created.id };
+  await addMembers(ref.id);
+  return ref;
 }
 
 /** Adds an L2 under Alpha with `spaceAdmin` as admin and `spaceMember` as member. */
@@ -215,18 +188,8 @@ export async function addL2(
   fixture: SubspaceFixture,
   label: string
 ): Promise<SubspaceRef> {
-  const nameId = `${label.toLowerCase().replace(/[^a-z0-9]/g, '')}${fixture.runId}`;
-  const created = ok(
-    await createSubspace(`${label} ${fixture.runId}`, nameId, fixture.alpha.id),
-    `createSubspace ${label}`
-  );
-  const id = created.createSubspace.id;
-  fixture.cleanupIds.unshift(id);
-  const ref = await spaceRef(
-    id,
-    `${fixture.alpha.url}/opportunities/${nameId}`
-  );
-  await addMembers(ref.roleSetId);
+  const ref = await addSubspace(fixture.alpha.id, label, fixture.runId, `${fixture.alpha.url}/opportunities`);
+  fixture.cleanupIds.unshift(ref.id);
   return ref;
 }
 
@@ -235,104 +198,52 @@ export async function addL1(
   fixture: SubspaceFixture,
   label: string
 ): Promise<SubspaceRef> {
-  const nameId = `${label.toLowerCase().replace(/[^a-z0-9]/g, '')}${fixture.runId}`;
-  const created = ok(
-    await createSubspace(
-      `${label} ${fixture.runId}`,
-      nameId,
-      fixture.scenario.space.id
-    ),
-    `createSubspace ${label}`
-  );
-  const id = created.createSubspace.id;
-  fixture.cleanupIds.unshift(id);
-  const ref = await spaceRef(id, `${fixture.l0Url}/challenges/${nameId}`);
-  await addMembers(ref.roleSetId);
+  const ref = await addSubspace(fixture.scenario.space.id, label, fixture.runId, `${fixture.l0Url}/challenges`);
+  fixture.cleanupIds.unshift(ref.id);
+  await pinMembersCannotCreateSubspaces(ref.id);
   return ref;
 }
 
-async function addMembers(roleSetId: string) {
-  const admin = TestUserManager.users.spaceAdmin.id;
-  const member = TestUserManager.users.spaceMember.id;
-  for (const [userId, role] of [
-    [admin, RoleName.Member],
-    [admin, RoleName.Admin],
-    [member, RoleName.Member],
-  ] as const) {
-    ok(
-      await assignRoleToUser(userId, roleSetId, role),
-      `assignRoleToUser ${role}`
-    );
-  }
+async function addMembers(spaceId: string) {
+  await addToSubspace(spaceId, TestUserManager.users.spaceAdmin.id, [SpaceRole.MEMBER, SpaceRole.ADMIN], TestUser.GLOBAL_ADMIN);
+  await addToSubspace(spaceId, TestUserManager.users.spaceMember.id, [SpaceRole.MEMBER], TestUser.GLOBAL_ADMIN);
 }
 
-/**
- * Sets allowMembersToCreateSubspaces=false, sending every other stored setting back
- * unchanged: the lib's updateSpaceSettings fills each omitted field with its own default
- * (membership policy OPEN, allowMembersToCreateCallouts false, …) and the server stores the
- * whole block, so a bare override would also take Add Post away from members
- * (docs/qa-knowledge/harness.md). The server re-applies the space's authorization policy in
- * the same request, so the member's CREATE_SUBSPACE is gone when this resolves.
- */
+/** Sets allow_subspaces=false (Phoenix merges settings by key, so nothing else changes). */
 export async function pinMembersCannotCreateSubspaces(
   spaceId: string
 ): Promise<void> {
-  const space = ok(await readSpaceSettings(spaceId), 'readSpaceSettings').lookup
-    .space;
-  if (!space) throw new Error(`readSpaceSettings returned no space for ${spaceId}`);
-  const { settings } = space;
-  ok(
-    await updateSpaceSettings(spaceId, {
-      privacy: settings.privacy,
-      membership: settings.membership,
-      collaboration: {
-        ...settings.collaboration,
-        allowMembersToCreateSubspaces: false,
-      },
-    }),
-    'updateSpaceSettings'
-  );
+  ok(await updateSpaceSettings(spaceId, { allow_subspaces: false }, TestUser.GLOBAL_ADMIN), 'updateSpaceSettings');
 }
 
-/** The privileges `role` holds on a space — what gates Create Subspace (CREATE_SUBSPACE) and Invite (UPDATE). */
+/**
+ * The privileges `role` holds on a space, in the legacy names the walks check: Phoenix's `can` booleans map
+ * createSubspace → CREATE_SUBSPACE and update → UPDATE (its raw `privileges` are appended).
+ */
 export async function myPrivileges(
   spaceId: string,
   role: TestUser
 ): Promise<string[]> {
-  const data = ok(await readSpaceMyPrivileges(spaceId, role), 'readSpaceMyPrivileges');
-  return data.lookup.space!.authorization!.myPrivileges!;
+  const node = ok(await readSpace(spaceId, role), 'readSpace').node as {
+    can: { privileges: string[]; createSubspace: boolean; update: boolean };
+  } | null;
+  if (!node) return [];
+  return [
+    ...(node.can.createSubspace ? ['CREATE_SUBSPACE'] : []),
+    ...(node.can.update ? ['UPDATE'] : []),
+    ...node.can.privileges,
+  ];
 }
 
-/**
- * Deletes every seeded space, children first, then the scenario organization, and throws
- * listing anything left behind. A leaked Space costs account capacity on the shared stack.
- */
+/** PHOENIX GAP: spaces cannot be deleted (no deleteSpace mutation); every handle is run-unique. */
 export async function teardownSubspaceFixture(
-  fixture: SubspaceFixture | undefined
+  _fixture: SubspaceFixture | undefined
 ): Promise<void> {
-  if (!fixture) return;
-  const throwing = async (id: string) => {
-    const res = await deleteSpace(id);
-    if (res.error) throw new Error(JSON.stringify(res.error));
-  };
-  const failures: string[] = [];
-  const [spaceId, ...rest] = [...fixture.cleanupIds].reverse();
-  try {
-    await deleteFixtureTree({ spaceId, subspaceIds: rest.reverse() }, throwing);
-  } catch (error) {
-    failures.push(String(error));
-  }
-  const org = await deleteOrganization(fixture.scenario.organization.id);
-  if (org.error) failures.push(`organization: ${JSON.stringify(org.error)}`);
-  if (failures.length > 0) {
-    throw new Error(
-      `subspace sidebar fixture teardown failed:\n${failures.join('\n')}`
-    );
-  }
+  return;
 }
 
 // ---------------------------------------------------------------------------
-// Flow states over the API
+// Stages (legacy flow states) over the API
 // ---------------------------------------------------------------------------
 
 export type PhaseState = {
@@ -357,24 +268,55 @@ export function rankStates<T extends { sortOrder: number; id: string }>(
   });
 }
 
-/** A space's flow id and its phases ranked by the first-state rule. */
+type StageNode = { id: string; name: string; sortOrder: number; settings: Record<string, unknown> | null };
+type SpaceStagesNode = { id: string; depth: number; settings: Record<string, unknown> | null; stages: StageNode[] };
+
+/** Owner space of every stage this process has read (upsertStage needs the owner). */
+const stageOwner = new Map<string, { space: string; name: string }>();
+
+async function readStagesNode(spaceId: string): Promise<SpaceStagesNode> {
+  const node = ok(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), 'readSpace').node as SpaceStagesNode | null;
+  if (!node) throw new Error(`readSpace returned no space for ${spaceId}`);
+  for (const stage of node.stages) stageOwner.set(stage.id, { space: spaceId, name: stage.name });
+  return node;
+}
+
+/**
+ * A space's phases ranked by the first-state rule. `flowId` is the space id (Phoenix has no separate flow;
+ * stages are reordered on their owner).
+ */
 export async function readPhases(
   spaceId: string
 ): Promise<{ flowId: string; phases: PhaseState[] }> {
-  const data = ok(
-    await readSpaceInnovationFlowStates(spaceId),
-    'readSpaceInnovationFlowStates'
-  );
-  const flow = data.lookup.space!.collaboration.innovationFlow;
-  return { flowId: flow.id, phases: rankStates(flow.states) };
+  const node = await readStagesNode(spaceId);
+  const phases = node.stages.map(stage => {
+    const settings = stage.settings ?? {};
+    return {
+      id: stage.id,
+      displayName: stage.name,
+      sortOrder: stage.sortOrder,
+      settings: {
+        visible: settings.visible !== false,
+        sidebar: (settings.sidebar ?? []) as SidebarWidget[],
+        descriptionDisplayMode: String(settings.description_display_mode ?? 'expanded').toUpperCase(),
+      },
+    };
+  });
+  return { flowId: spaceId, phases: rankStates(phases) };
 }
 
-/** The first phase's stored list — the subspace sidebar. */
+/**
+ * The subspace sidebar. Phoenix stores ONE list per subspace in the space's `settings.subspace_sidebar` (a
+ * `sidebar` written on any of its stages is routed there — phoenix internal/app/stage_write.go); the L0 keeps a
+ * list per stage, so an L0 answers its first stage's list.
+ */
 export async function readSidebar(spaceId: string): Promise<SidebarWidget[]> {
+  const node = await readStagesNode(spaceId);
+  if (node.depth > 0) return ((node.settings ?? {}).subspace_sidebar ?? []) as SidebarWidget[];
   return (await readPhases(spaceId)).phases[0].settings.sidebar;
 }
 
-/** Settings-only phase update as the global admin: keys left out keep their stored values. */
+/** Settings-only stage update as the global admin: Phoenix merges the patch into the stored settings by key. */
 export async function updatePhaseSettings(
   stateId: string,
   settings: {
@@ -384,31 +326,29 @@ export async function updatePhaseSettings(
     showPublishDetails?: boolean;
   }
 ): Promise<void> {
+  const owner = stageOwner.get(stateId);
+  if (!owner) throw new Error(`stage ${stateId}: read its space with readPhases first`);
+  const patch: Record<string, unknown> = {};
+  if (settings.sidebar !== undefined) patch.sidebar = settings.sidebar;
+  if (settings.visible !== undefined) patch.visible = settings.visible;
+  if (settings.descriptionDisplayMode !== undefined)
+    patch.description_display_mode = settings.descriptionDisplayMode.toLowerCase();
+  if (settings.showPublishDetails !== undefined) patch.show_publish_details = settings.showPublishDetails;
   ok(
-    await updateInnovationFlowStateSettings(
-      stateId,
-      settings as NonNullable<
-        Parameters<typeof updateInnovationFlowStateSettings>[1]
-      >
-    ),
-    'updateInnovationFlowState(settings)'
+    await upsertStage(owner.space, { id: stateId, name: owner.name, settings: patch }, TestUser.GLOBAL_ADMIN),
+    'upsertStage(settings)'
   );
 }
 
 export const setSidebar = (stateId: string, sidebar: SidebarWidget[]) =>
   updatePhaseSettings(stateId, { sidebar });
 
+/** Reorders a space's stages (`flowId` is the space id, see readPhases). */
 export async function setPhaseOrder(
   flowId: string,
   stateIds: string[]
 ): Promise<void> {
-  ok(
-    await updateInnovationFlowStatesSortOrder({
-      innovationFlowID: flowId,
-      stateIDs: stateIds,
-    }),
-    'updateInnovationFlowStatesSortOrder'
-  );
+  ok(await reorderStages(flowId, stateIds, TestUser.GLOBAL_ADMIN), 'reorderStages');
 }
 
 /**

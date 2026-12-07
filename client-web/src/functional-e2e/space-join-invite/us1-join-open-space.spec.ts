@@ -2,15 +2,7 @@
 // W2 journey 1 (docs/qa/server-rebuild/plan.md § W2): join an open Space, then open it.
 
 import { test, expect } from '@playwright/test';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   aboutDialog,
   baseUrl,
@@ -23,6 +15,7 @@ import {
   userIdsInRole,
   type PersonaPage,
 } from '../helpers/space-access.helper';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * A PRIVATE Space whose membership policy is OPEN: its content (one published

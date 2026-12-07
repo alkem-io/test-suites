@@ -1,4 +1,0 @@
-fragment AgentData on Actor {
-  id
-  type
-}

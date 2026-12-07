@@ -1,0 +1,91 @@
+ 
+/**
+ * PHOENIX GAP: Phoenix has no second factor (no TOTP / recovery codes / AAL2 sign-in, no second-factor requirement,
+ * rules, reset or authentication audit rows). Every helper the legacy second-factor suite used stands here as an
+ * untyped placeholder so the suite compiles and keeps its case titles; every file is `describe.skip`.
+ */
+const gap: any = () => {
+  throw new Error('PHOENIX GAP: Phoenix has no second factor');
+};
+
+export const TestUser: any = gap;
+export const addressCounters: any = gap;
+export const addressCountersExpireAt: any = gap;
+export const ageRuleSince: any = gap;
+export const assignOrganizationAssociate: any = gap;
+export const authenticationAuditRows: any = gap;
+export const awaitLive: any = gap;
+export const changePasswordInBrowser: any = gap;
+export const clearAddressCounters: any = gap;
+export const createBrowserSettingsFlow: any = gap;
+export const createPrivateRoom: any = gap;
+export const createSettingsFlow: any = gap;
+export const createThrowawayUser: any = gap;
+export const createUser: any = gap;
+export const credentialTypes: any = gap;
+export const deleteBffSession: any = gap;
+export const deleteIdentity: any = gap;
+export const deleteThrowawayUser: any = gap;
+export const deleteThrowawayUsers: any = gap;
+export const deleteUser: any = gap;
+export const disableRecoveryCodes: any = gap;
+export const enrolTotp: any = gap;
+export const errorCodes: any = gap;
+export const eventually: any = gap;
+export const flowMessages: any = gap;
+export const generateRecoveryCodes: any = gap;
+export const getUserToken: any = gap;
+export const identitySessions: any = gap;
+export const isInvalidCodeVerdict: any = gap;
+export const kratosErrorId: any = gap;
+export const loginWithPassword: any = gap;
+export const loginWithRecoveryCode: any = gap;
+export const loginWithTotp: any = gap;
+export const mintBffSession: any = gap;
+export const mintBffSessionForUser: any = gap;
+export const passwordLogin: any = gap;
+export const platformConfigurationRowsNamingSecurity: any = gap;
+export const platformRoleEmail: any = gap;
+export const platformRuleOn: any = gap;
+export const postGraphqlRawAs = <_T = any>(..._args: any[]): any => gap();
+export const postToRoom: any = gap;
+export const queryHarnessDb = <_T = any>(..._args: any[]): any => gap();
+export const readIdentity: any = gap;
+export const readMySessionRaw: any = gap;
+export const readOrganizationSecondFactorRequired: any = gap;
+export const readPlatformSecurity: any = gap;
+export const readSecondFactorRequirement: any = gap;
+export const readServedUser: any = gap;
+export const readSettingsFlow: any = gap;
+export const readSubjectMarker: any = gap;
+export const recoverViaLink: any = gap;
+export const recoveryCodesOf: any = gap;
+export const registerTwoStep: any = gap;
+export const removeTotp: any = gap;
+export const resetSecondFactor: any = gap;
+export const restorePlatformRule: any = gap;
+export const savePlatformRule: any = gap;
+export const secondFactorCredentialsLeft: any = gap;
+export const seedPlatformRoleUsers: any = gap;
+export const setOrganizationRule: any = gap;
+export const setPlatformRule: any = gap;
+export const startSecondStep: any = gap;
+export const submitLogin: any = gap;
+export const submitSettings: any = gap;
+export const submitWrongTotp: any = gap;
+export const subscribeToRoom: any = gap;
+export const testConfiguration: any = gap;
+export const totpCode: any = gap;
+export const updateSettings: any = gap;
+export const upgradeBrowserSessionWithTotp: any = gap;
+export const verifyInKratosOrFail: any = gap;
+export const whoami: any = gap;
+export const whoamiInBrowser: any = gap;
+export const withThrowawayOrganization: any = gap;
+export const wrongTotpCode: any = gap;
+export type AuthenticationAuditRow = any;
+export type GraphqlActor = any;
+export type KratosAnswer = any;
+export type RoomSubscription = any;
+export type SecondStep = any;
+export type ThrowawayUser = any;

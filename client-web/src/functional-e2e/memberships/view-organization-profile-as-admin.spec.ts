@@ -1,16 +1,11 @@
 // spec: client-web/src/functional-e2e/plans/memberships-test-plan.md
 
 import { expect } from '@playwright/test';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  type TestScenarioConfig,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
+import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -65,6 +60,9 @@ test.afterAll(async () => {
 });
 
 test.describe('Organization Profile Access', () => {
+  // PHOENIX GAP: organizations cannot be created (no createOrganization), so there is no organization to visit.
+  test.skip(true, 'PHOENIX GAP: see the comment above');
+
   // same as member test
   test(
     'View Organization Profile - As Admin',

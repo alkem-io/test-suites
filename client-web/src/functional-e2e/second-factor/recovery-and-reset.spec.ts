@@ -1,3 +1,7 @@
+// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
+// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
+// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
+// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // Recovery codes in Security, signing in with one, and the support reset of a
@@ -6,22 +10,7 @@
 // reach until two ways to pass the second step are set up (D55) and the
 // member signs in again.
 import { expect, test, type Page } from '@playwright/test';
-import {
-  ageRuleSince,
-  clearAddressCounters,
-  createThrowawayUser,
-  credentialTypes,
-  deleteThrowawayUsers,
-  errorCodes,
-  readSecondFactorRequirement,
-  readSubjectMarker,
-  resetSecondFactor,
-  setOrganizationRule,
-  totpCode,
-  withThrowawayOrganization,
-  wrongTotpCode,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { ageRuleSince, clearAddressCounters, createThrowawayUser, credentialTypes, deleteThrowawayUsers, errorCodes, readSecondFactorRequirement, readSubjectMarker, resetSecondFactor, setOrganizationRule, totpCode, withThrowawayOrganization, wrongTotpCode, type ThrowawayUser } from '@alkemio/tests-lib';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import { fillSecret } from '../helpers/login.helper';
 import {
@@ -67,6 +56,7 @@ const signInWithCode = async (page: Page): Promise<void> => {
 };
 
 test.describe('US2 — recovery codes and the support reset', () => {
+  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.beforeAll(async () => {
     tokens = await roleTokens();
     member = await createThrowawayUser('recmember');

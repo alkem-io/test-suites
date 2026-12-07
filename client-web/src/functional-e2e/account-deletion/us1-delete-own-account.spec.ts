@@ -21,11 +21,7 @@
 //    since the Wingback integration was removed, workspace#027 FR-021).
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import {
-  queryHarnessDb,
-  UniqueIDGenerator,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
+import { queryHarnessDb, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
 import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import { fillSecret } from '../helpers/login.helper';
@@ -81,6 +77,8 @@ test.describe(
   'Delete my account, no blocking resources',
   { tag: '@forge-acceptance' },
   () => {
+    // PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser).
+    test.skip(true, "PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser); the phoenix client's Danger Zone still sends the legacy AccountDeletionPreflight/deleteUser (CLIENT GAP)");
     test.describe.configure({ mode: 'serial' });
 
     let cleanPage: Page;
@@ -225,6 +223,8 @@ test.describe(
   // from the audit row: loopback Postgres only.
   { tag: ['@forge-acceptance', '@local-stack'] },
   () => {
+    // PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser).
+    test.skip(true, "PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser); the phoenix client's Danger Zone still sends the legacy AccountDeletionPreflight/deleteUser (CLIENT GAP)");
     test.beforeAll(async () => {
       test.setTimeout(180_000);
       subSubject = await provisionSubject('us1sub');
