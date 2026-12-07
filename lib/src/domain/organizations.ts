@@ -243,8 +243,8 @@ const USER_PROFILE = `query UserProfile($id: UUID!) {
 export const readUserProfile = (id: string, actor: GraphqlActor): Promise<GraphqlResult<UserProfileRead>> =>
   execute<UserProfileRead, { id: string }>(USER_PROFILE, { id }, actor);
 
-// Merge of fix/e2e-unskip-space-structure: its contributors fixture creates agents through this file. The
-// organizations branch moved agent creation to ./crud.ts; both spellings are kept until one PR drops the other.
+// Agents by bare blueprint, as the contributors-callout fixture creates them. A virtual contributor with its
+// knowledge base and discovery settings is created through ./crud.ts (`createVirtualContributor`).
 export type AgentInit = { displayName: string; tagline?: string; description?: string };
 
 export const agentBlueprint = (init: AgentInit, type = 'virtual_contributor'): Blueprint => ({
