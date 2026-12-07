@@ -248,19 +248,25 @@ export async function uploadProfileAvatar(person: TestPerson, variant: 'a' | 'b'
 }
 
 /**
- * Why no walk can give a user a profile picture on Phoenix yet; `uploadProfileAvatar` stays for when it can.
+ * Why no chat surface shows a profile picture a user uploaded, as reproduced on 2026-12-07 against phoenix `78226a9`
+ * and client-web `60a2f211f`. The upload itself works again: `uploadProfileAvatar` goes through Settings › Profile
+ * (`requestUpload` destination `avatar` + PUT) and the picture is on the user's profile for everyone
+ * (`about.avatar` facet → `{ file_id }`, served as `/api/files/<id>`).
+ *
+ * PHOENIX DEFECT: that picture never reaches Phoenix's Matrix surface. For a user who just uploaded one,
+ * `GET /_matrix/client/v3/profile/@<user>:<server>` answers `{ "displayname": … }` with no `avatar_url`, and the
+ * user's `m.room.member` content in a room created afterwards is `{ "displayname": …, "membership": "join" }`
+ * (same 35 s later). The chat list row and the thread header take a direct chat's picture from that Matrix member
+ * (`useUnifiedConversations` › `member.getMxcAvatarUrl()`), so both show initials. In the source, Matrix serves an
+ * avatar only through an `mxc_avatar` link on the actor (`native_projection.sql`), and only the importer
+ * (`cmd/importer/files/profile_avatar_locators.sql`) and a room's own photo create one; the native avatar upload
+ * does not.
+ *
+ * When it is fixed: the chat renders Matrix media as `blob:` object URLs (`useNativeAvatarUrls`), so "the same picture"
+ * can no longer be an equal `src` with the settings page (`/api/files/<id>?size=small`); compare the image instead.
  */
 export const PROFILE_AVATAR_GAP =
-  "CLIENT GAP: the phoenix client's user profile settings tab (CrdUserProfileTab → useUserProfileTabData) still sends the legacy useUserQuery / useUploadVisualMutation, so the page renders empty and \"Change Avatar\" opens no crop dialog; Phoenix has no API path either (updateActor answers UNAVAILABLE)";
-
-/**
- * Why no walk can give a group conversation a custom photo on Phoenix yet; `setGroupPhoto` stays for when it can.
- * Evidence (run 2026-12-03): the crop dialog's Save never closes — the phoenix client's useGroupSettings uploads with
- * the legacy `uploadFileOnStorageBucket` (useUploadFileMutation + useStorageConfig) and persists with the legacy
- * `updateConversation`, neither of which Phoenix serves.
- */
-export const GROUP_PHOTO_GAP =
-  'CLIENT GAP: the phoenix client uploads a group photo with the legacy uploadFileOnStorageBucket / updateConversation mutations (useGroupSettings), which Phoenix does not serve; the crop dialog never closes';
+  'PHOENIX DEFECT: a profile picture uploaded in Settings is on the profile (about.avatar) but not on the Matrix member or profile (no avatar_url), so the chat list row and thread header show initials';
 
 /** Sets (or replaces) the open group conversation's custom photo via Group settings. */
 export async function setGroupPhoto(page: Page, variant: 'a' | 'b' = 'a'): Promise<void> {

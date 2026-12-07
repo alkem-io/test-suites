@@ -23,9 +23,10 @@ import {
   seedCallout,
   seedUploadSpace,
   expectUploadAccepted,
+  REFERENCE_UPLOAD_DEFECT,
   uploadAnswered,
+  uploadGrantAnswered,
   type UploadPayload,
-  UPLOAD_CLIENT_GAP,
 } from './file-uploads.helpers';
 import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
@@ -36,8 +37,10 @@ import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
  * actor `space.admin` (Space admin) · member `space.member` (downloads only)
  * · outsider `non.space` (read-only use)
  */
-// CLIENT GAP: reference "Attach file" still sends the legacy uploadFile mutation.
-test.skip(true, UPLOAD_CLIENT_GAP);
+// PHOENIX DEFECT + CLIENT DEFECT (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT): Edit Post offers no "Attach file",
+// and a saved file reference gets a broken address. The bodies below are ported to today's requests (requestUpload
+// + PUT, upsertLink) and were walked up to each defect; switch the file back on when both are fixed.
+test.skip(true, REFERENCE_UPLOAD_DEFECT);
 
 const uid = UniqueIDGenerator.getID();
 let scenario: OrganizationWithSpaceModel | undefined;
@@ -111,21 +114,21 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
     dialog.getByRole('button', { name: 'Attach file', exact: true }),
     payload
   );
-  await expectUploadAccepted(uploaded);
+  const published = await expectUploadAccepted(uploaded);
   await expect(
     page.getByText('File uploaded successfully', { exact: true })
   ).toBeVisible();
-  // The row is filled from the upload: the URL the server returned, the name from the file.
-  const urlField = dialog.getByRole('textbox', { name: 'URL', exact: true });
-  await expect(urlField).toHaveValue(
-    /\/api\/files\/[0-9a-f-]{36}$/
-  );
+  // The row is filled from the upload: the published file's address, the name from the file.
+  const servedUrl = `/api/files/${published.id}`;
+  await expect(
+    dialog.getByRole('textbox', { name: 'URL', exact: true })
+  ).toHaveValue(servedUrl);
   await expect(
     dialog.getByPlaceholder('Reference title', { exact: true })
   ).toHaveValue(referenceName);
-  const servedUrl = await urlField.inputValue();
 
-  const saved = expectMutationAnswered(page, 'updateCallout');
+  // Phoenix: a reference is a link of the post; a save that changes nothing else sends only upsertLink.
+  const saved = expectMutationAnswered(page, 'upsertLink');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await saved();
   await expect(dialog).toBeHidden();
@@ -178,16 +181,20 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
   });
   const urlField = dialog.getByRole('textbox', { name: 'URL', exact: true });
 
-  const refusedUpload = uploadAnswered(page);
+  // The client knows no type limit for a post (Phoenix `config.storage.allowedMime` is empty), so the refusal is
+  // the server's, at the grant: no token is issued and no PUT follows.
+  const refusedUpload = uploadGrantAnswered(page);
   await pickFile(page, attach, payload);
   const refusal = (await (await refusedUpload).json()) as {
-    errors?: unknown[];
+    errors?: { message?: string }[];
     data?: unknown;
   };
   expect(
-    refusal.errors?.length ?? 0,
-    'the server refuses the upload'
-  ).toBeGreaterThan(0);
+    refusal.errors?.map(e => e.message),
+    'the server refuses the upload for its type'
+  ).toEqual(['MIME_NOT_ALLOWED']);
+  // DEFECT CANDIDATE (2026-12-07): today the toast reads "MIME_NOT_ALLOWED", the server's raw reason. The
+  // product's own wording for a failed upload stays the oracle until product rules otherwise.
   await expect(
     page.getByText('Error occurred while uploading the file', { exact: true })
   ).toBeVisible();
@@ -198,10 +205,8 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
   // Positive control on the same row: an accepted type uploads and fills the URL.
   const acceptedUpload = uploadAnswered(page);
   await pickFile(page, attach, control);
-  await expectUploadAccepted(acceptedUpload);
-  await expect(urlField).toHaveValue(
-    /\/api\/files\//
-  );
+  const published = await expectUploadAccepted(acceptedUpload);
+  await expect(urlField).toHaveValue(`/api/files/${published.id}`);
 
   // Leave without saving: the dialog asks first, because the row is an unsaved change.
   await page.keyboard.press('Escape');
