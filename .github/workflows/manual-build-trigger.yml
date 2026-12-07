@@ -1,4 +1,7 @@
 name: Manual Clean Up Environment and Trigger Tests
+# On-demand run of the server-api nightly against the Phoenix stack on test, as
+# the legacy one did: the databases are reset (cleanup-database.yml), then the
+# tests run. Nothing is deployed; the nightly also moves test to the head.
 run-name: Manual e2e (tests @ ${{ inputs.test-ref || github.ref_name }})
 
 on:
@@ -15,15 +18,37 @@ on:
         default: ""
 
 jobs:
+  acquire-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Acquire test-cluster deploy lock
+        run: |
+          chmod +x .github/scripts/test-cluster-lock.sh
+          .github/scripts/test-cluster-lock.sh acquire "manual-${{ github.run_id }}"
+
   cleanup-db:
+    needs: acquire-lock
     uses: ./.github/workflows/cleanup-database.yml
-    with:
-      postgres_db: alkemio
     secrets: inherit
 
   run-e2e-tests:
     needs: cleanup-db
     runs-on: arc-e2e-linux-x64
+    permissions:
+      contents: read
     steps:
       # test-ref is unreviewed code running on a self-hosted runner with
       # inherited secrets, so constrain it before checkout: branches and tags
@@ -73,31 +98,76 @@ jobs:
           echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > $HOME/.kube/config
           chmod 600 $HOME/.kube/config
 
+      # The harness reaches Kratos admin, PostgreSQL and the mail catcher
+      # directly, and only on loopback (lib/src/config/loopback-guard.ts), so
+      # each is port-forwarded for the rest of the job. The forwards outlive
+      # this step; the runner kills them when the job ends.
+      - name: Port-forward Kratos admin, PostgreSQL and Swarmail
+        run: |
+          set -euo pipefail
+          forward() { # <name> <namespace> <service> <local:remote>
+            nohup kubectl port-forward -n "$2" "svc/$3" "$4" > "/tmp/$1-pf.log" 2>&1 &
+            for i in $(seq 1 20); do
+              grep -q "Forwarding from" "/tmp/$1-pf.log" && return 0
+              sleep 1
+            done
+            echo "$1 port-forward failed"; cat "/tmp/$1-pf.log"; exit 1
+          }
+          forward kratos-admin default kratos-admin 4434:80
+          forward postgres default postgres 5432:5432
+          forward swarmail default swarmail 8025:8025
+
+      - name: Set the Phoenix harness environment
+        run: |
+          {
+            echo "ALKEMIO_BASE_URL=${{ vars.ALKEMIO_BASE_URL }}"
+            echo "KRATOS_ADMIN_URL=http://127.0.0.1:4434"
+            echo "MAIL_API_URL=http://127.0.0.1:8025"
+            echo "POSTGRES_HOST=127.0.0.1"
+            echo "POSTGRES_PORT=5432"
+            echo "POSTGRES_DATABASE=alkemio"
+            echo "LOG_LEVEL=warn"
+          } >> "$GITHUB_ENV"
+
+      - name: Run the Phoenix tests-lib contract
+        id: contract
+        continue-on-error: true
+        env:
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
+        run: pnpm --filter @alkemio/tests-lib run test:contract
+
       - name: Run server API nightly tests
         env:
-          ALKEMIO_SERVER: ${{ vars.ALKEMIO_SERVER }}
-          ALKEMIO_SERVER_URL: ${{ vars.ALKEMIO_SERVER_URL }}
-          ALKEMIO_BASE_URL: ${{ vars.ALKEMIO_BASE_URL }}
-          ALKEMIO_SERVER_WS: ${{ vars.ALKEMIO_SERVER_WS }}
-          ALKEMIO_SERVER_REST: ${{ vars.ALKEMIO_SERVER_REST }}
-          KRATOS_ENDPOINT: ${{ vars.KRATOS_ENDPOINT }}
-          MAIL_SLURPER_ENDPOINT: ${{ vars.MAIL_SLURPER_ENDPOINT }}
+          POSTGRES_USER: alkemio
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
-          # Deterministic Kratos provisioning (#565 Phase 2): the harness upserts
-          # test identities via the in-cluster admin API, port-forwarded below.
-          KRATOS_ADMIN_URL: http://localhost:4434
+        run: pnpm --filter @alkemio/test-suite-server-api run test:nightly
+
+      - name: Fail job if the contract failed
+        if: ${{ steps.contract.outcome == 'failure' }}
+        run: exit 1
+
+  release-lock:
+    needs: [acquire-lock, run-e2e-tests]
+    if: always() && needs.acquire-lock.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
         run: |
-          set -uo pipefail
-          # kratos-admin is ClusterIP (network-isolated); reach it via a
-          # port-forward that lives for the whole test run.
-          kubectl port-forward -n default svc/kratos-admin 4434:80 > /tmp/kratos-admin-pf.log 2>&1 &
-          PF_PID=$!
-          trap 'kill $PF_PID 2>/dev/null || true' EXIT
-          for i in $(seq 1 20); do
-            grep -q "Forwarding from" /tmp/kratos-admin-pf.log && break
-            sleep 1
-          done
-          if ! grep -q "Forwarding from" /tmp/kratos-admin-pf.log; then
-            echo "kratos-admin port-forward failed"; cat /tmp/kratos-admin-pf.log; exit 1
-          fi
-          pnpm --filter @alkemio/test-suite-server-api run test:nightly
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Release test-cluster deploy lock
+        run: |
+          chmod +x .github/scripts/test-cluster-lock.sh
+          .github/scripts/test-cluster-lock.sh release "manual-${{ github.run_id }}"
