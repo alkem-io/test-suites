@@ -69,6 +69,7 @@ export const personaEmail = (persona: TestUser): string =>
 const DEPUTY_EMAIL = () => `harness.roles-deputy@${testConfig.personaEmailDomain}`;
 
 const personaName = (persona: TestUser) => {
+  if (persona === TestUser.GLOBAL_ADMIN) return { first: 'admin', last: 'alkemio' };
   const [first, ...rest] = persona.split('.');
   return { first, last: rest.join(' ') || 'persona' };
 };
@@ -163,10 +164,9 @@ export class TestUserManager {
 
   private static async signIn(persona: TestUser): Promise<Session> {
     const email = personaEmail(persona);
-    if (persona !== TestUser.GLOBAL_ADMIN) {
-      const state = await ensureVerifiedIdentity(email, personaName(persona));
-      if (state !== 'existing') LogManager.getLogger().info(`[personas] ${email}: ${state}`);
-    }
+    // The admin too: Phoenix seeds its user, but a fresh Kratos database has no identity for it.
+    const state = await ensureVerifiedIdentity(email, personaName(persona));
+    if (state !== 'existing') LogManager.getLogger().info(`[personas] ${email}: ${state}`);
     return loginWithPassword(email);
   }
 
