@@ -22,11 +22,8 @@ import {
   emailOf,
   entriesOf,
   libraryTemplates,
-  okOr,
   openPersona,
-  OUTSIDER,
   pinCrd,
-  readEntries,
   seedClassificationsSpace,
   setActiveSpace,
   spaceUrl,
@@ -73,6 +70,7 @@ import {
   unsavedChangesCount,
   waitForGraphQLBody,
 } from './classifications.helpers';
+import { entryValueKeys } from './classifications.phoenix';
 import {
   assertConsoleClean,
   attachConsoleGuard,
@@ -141,7 +139,7 @@ test.describe('SL-01 add + select roundtrip', () => {
   test('SL-01 US1-AS2/AS4/AS8 — staged add written by the tab Save bar, authored order, persistence, sibling-safe deselect, same entry after reselection (FR-006a as amended for the CRD client by 024 Session 2026-10-22, FR-002b/012a/012d, SC-002)', async ({
     page,
   }) => {
-    test.skip(true, 'CLIENT GAP: the classification picker (Step A) is fed by the legacy ClassificationTemplatesForSpace / ClassificationTemplatesPlatformWide queries (worktrees/phoenix/client-web src/main/crdPages/topLevelPages/spaceSettings/about/useClassificationPicker.ts, generated/ not generated-v2); Phoenix answers them 422 VALIDATION, so the picker lists no template');
+    test.skip(true, 'PHOENIX DEFECT: Template.body is null for a CLASSIFICATION template unless the same selection also asks for `kind` (phoenix internal/adapter/graphql/resolver/boot.go bootTemplate builds the Classification body only when the kind was read). The picker\'s ClassificationPickerTemplate fragment (client src/main/crdPages/topLevelPages/spaceSettings/about/SpaceSettingsAbout.v2.graphql) selects body without kind, so NativeSpaceClassificationTemplates answers `body: null` and the picker shows "No Classification Templates yet". Seen 2026-12-07 on phoenix 78226a9 / client-web 60a2f211f. The body passes unchanged once the request also selects kind (checked by adding it to the outgoing query). The picker also raises an error toast on every open (CLIENT DEFECT, see TL-03).');
     test.setTimeout(120_000);
     test.info().annotations.push({
       type: 'info',
@@ -303,7 +301,7 @@ test.describe('SL-02 duplicate guard', () => {
     page,
     consoleGuard,
   }) => {
-    test.skip(true, 'CLIENT GAP: the classification picker (Step A) is fed by the legacy ClassificationTemplatesForSpace / ClassificationTemplatesPlatformWide queries (worktrees/phoenix/client-web src/main/crdPages/topLevelPages/spaceSettings/about/useClassificationPicker.ts, generated/ not generated-v2); Phoenix answers them 422 VALIDATION, so the picker lists no template');
+    test.skip(true, 'PHOENIX DEFECT: Template.body is null for a CLASSIFICATION template unless the same selection also asks for `kind` (phoenix internal/adapter/graphql/resolver/boot.go bootTemplate builds the Classification body only when the kind was read). The picker\'s ClassificationPickerTemplate fragment (client src/main/crdPages/topLevelPages/spaceSettings/about/SpaceSettingsAbout.v2.graphql) selects body without kind, so NativeSpaceClassificationTemplates answers `body: null` and the picker shows "No Classification Templates yet". Seen 2026-12-07 on phoenix 78226a9 / client-web 60a2f211f. The body passes once the request also selects kind and asks for a page of 100 (checked on the outgoing queries). The picker also raises an error toast on every open (CLIENT DEFECT, see TL-03).');
     test.setTimeout(150_000);
     test.info().annotations.push({
       type: 'info',
@@ -414,7 +412,11 @@ test.describe('SL-02 duplicate guard', () => {
         e.displayLabel.toLowerCase().startsWith(OURS.toLowerCase())
       );
       expect(ours.map(e => e.displayLabel)).toEqual([TPL, ALIAS]);
-      expect(ours[1].values).toEqual(ours[0].values);
+      // Phoenix: every snapshot gets its own choice ids; the stable value id both entries
+      // carry verbatim from the template (FR-010c) is the choice key, with its label and order.
+      const stable = await entryValueKeys(fixture.spaceId);
+      expect(stable[ours[0].id].map(v => v.label)).toEqual(VALUES);
+      expect(stable[ours[1].id]).toEqual(stable[ours[0].id]);
     });
 
     await test.step('the server guard holds at Save (FR-011b): a label taken behind the client\'s back is rejected, the add stays staged', async () => {
@@ -495,9 +497,9 @@ test.describe('SL-03 single-select cardinality', () => {
     });
     const card = entryCard(page, TPL);
 
-    // CLIENT GAP: the picker lists no templates on Phoenix (useClassificationPicker.ts → legacy
-    // ClassificationTemplatesForSpace query), so the 'Single' badge on its row cannot be checked; the entry is
-    // added through the API and the radio semantics are walked in the UI.
+    // PHOENIX DEFECT: the picker lists no templates (Template.body is null unless the request also selects
+    // `kind`, see SL-01), so the 'Single' badge on its row cannot be checked; the entry is added through the API
+    // and the radio semantics are walked in the UI.
     await test.step('the single-select entry (added through the API) shows on the About tab', async () => {
       await addEntryApi(fixture.spaceId, single.id);
       await gotoSettingsAbout(page);
@@ -711,7 +713,7 @@ test.describe('SL-04 About-page display', () => {
     await test.step('US3-AS5: removing and re-adding Zulu moves it to the end, with an empty selection', async () => {
       await gotoSettingsAbout(page);
       await removeEntry(page, TPL_A);
-      // CLIENT GAP: the picker lists no templates on Phoenix (useClassificationPicker.ts → legacy query), so the
+      // PHOENIX DEFECT: the picker lists no templates (Template.body null without `kind`, see SL-01), so the
       // re-add goes through the API (addClassification), then the tab is reloaded.
       await addEntryApi(fixture.spaceId, zuluTemplateId);
       await reloadSettingsAbout(page);
@@ -765,8 +767,8 @@ test.describe('SL-05 show/hide toggle', () => {
       });
       const controlEntry = await addEntryApi(fixture.spaceId, control.id);
       await selectEntryValues(controlEntry.id, [controlEntry.values[0].id]);
-      // CLIENT GAP: the picker (Step A) lists no templates on Phoenix (useClassificationPicker.ts reads the legacy
-      // ClassificationTemplatesForSpace query), so the entry under test is added and selected through the API.
+      // PHOENIX DEFECT: the picker (Step A) lists no templates (Template.body null without `kind`, see SL-01),
+      // so the entry under test is added and selected through the API.
       const hidden = await createTemplateApi(fixture, { name: TPL, values: VALUES });
       const entry = await addEntryApi(fixture.spaceId, hidden.id);
       await selectEntryValues(entry.id, [entry.values[0].id]);
@@ -907,9 +909,8 @@ test.describe('SL-06 removal gate', () => {
     );
 
     await test.step('seed: two entries (second under an alias)', async () => {
-      // CLIENT GAP: the picker lists no templates on Phoenix (useClassificationPicker.ts → legacy
-      // ClassificationTemplatesForSpace), so both entries are added through the API: the second with the alias the
-      // duplicate-retry dialog would have given it.
+      // PHOENIX DEFECT: the picker lists no templates (Template.body null without `kind`, see SL-01), so both
+      // entries are added through the API: the second with the alias the duplicate-retry dialog would have given it.
       await addEntryApi(fixture.spaceId, template.id);
       await addEntryApi(fixture.spaceId, template.id, KEEP);
       await gotoSettingsAbout(page);
@@ -962,9 +963,11 @@ test.describe('SL-06 removal gate', () => {
       ).toBeVisible();
     });
 
-    // CLIENT GAP: "source template still exists" was read on Settings → Templates, which the phoenix client loads
-    // through the legacy SpaceTemplatesManager query (422 VALIDATION on Phoenix). The API step below still asserts
-    // the template is untouched.
+    await test.step('source template still exists in the space library (FR-014)', async () => {
+      await gotoTemplatesSettings(page);
+      await ensureClassificationTemplatesSectionOpen(page);
+      await expect(templatePreviewButton(page, TPL)).toBeVisible();
+    });
 
     await test.step('reload: removal persisted, sibling still renders', async () => {
       await gotoSettingsAbout(page);
@@ -1123,7 +1126,7 @@ test.describe('SL-08 subspace picker', () => {
   test('SL-08 US1-AS7 — a subspace is offered its top-level Space library and the entry attaches to the subspace itself (FR-007a, FR-008, FR-011a scope)', async ({
     page,
   }) => {
-    test.skip(true, 'CLIENT GAP: the classification picker (Step A) is fed by the legacy ClassificationTemplatesForSpace / ClassificationTemplatesPlatformWide queries (worktrees/phoenix/client-web src/main/crdPages/topLevelPages/spaceSettings/about/useClassificationPicker.ts, generated/ not generated-v2); Phoenix answers them 422 VALIDATION, so the picker lists no template');
+    test.skip(true, 'PHOENIX DEFECT: Template.body is null for a CLASSIFICATION template unless the same selection also asks for `kind` (phoenix internal/adapter/graphql/resolver/boot.go bootTemplate builds the Classification body only when the kind was read). The picker\'s ClassificationPickerTemplate fragment (client src/main/crdPages/topLevelPages/spaceSettings/about/SpaceSettingsAbout.v2.graphql) selects body without kind, so NativeSpaceClassificationTemplates answers `body: null` and the picker shows "No Classification Templates yet". Also CLIENT DEFECT: the picker\'s platform query NativeLibraryClassificationTemplates asks library(first: 500), Phoenix caps a library page at 100 (internal/app/templates_read.go) and answers VALIDATION "invalid", so the Platform-wide group never loads and every picker open raises the toast "Input validation error. Contact Support"; that toast covers "Save changes" long enough to time the Save out. Seen 2026-12-07 on phoenix 78226a9 / client-web 60a2f211f. The body passes unchanged once the outgoing queries select kind and ask for a page of 100.');
     test.setTimeout(120_000);
     await createTemplateApi(fixture, {
       name: TPL,
