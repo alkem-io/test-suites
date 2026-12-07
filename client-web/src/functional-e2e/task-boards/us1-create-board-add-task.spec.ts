@@ -64,9 +64,7 @@ test.afterAll(async () => {
 });
 
 test.describe('W2 extras — a Tasks board created and added to in the browser', () => {
-  // CLIENT GAP: the Create Post dialog sends legacy `createCalloutOnCalloutsSet` (Phoenix: VALIDATION "invalid";
-  // the dialog stays open), and the column's "Create task" sends legacy `createContributionOnCallout`.
-  test.skip('TB-1 (CLIENT GAP: Create Post sends legacy createCalloutOnCalloutsSet) the admin creates a post with a Tasks board response; the server stores a POST-only board with the default columns', async () => {
+  test('TB-1 the admin creates a post with a Tasks board response; the server stores a POST-only board with the default columns', async () => {
     const page = admin!.page;
     await page.goto(`${baseUrl}/${scenario!.space.nameId}`);
     await page
@@ -111,7 +109,7 @@ test.describe('W2 extras — a Tasks board created and added to in the browser',
     );
   });
 
-  test.skip('TB-2 (CLIENT GAP: Create task sends legacy createContributionOnCallout) a member adds a task through a column\'s "Add task"; the server stores it in that column, as the member, and the reloaded board shows it there', async () => {
+  test('TB-2 a member adds a task through a column\'s "Add task"; the server stores it in that column, as the member, and the reloaded board shows it there', async () => {
     test.skip(!boardId, 'TB-1 did not create the board');
     const page = member!.page;
     const target = 'In Progress';

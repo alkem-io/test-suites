@@ -3,7 +3,7 @@
 
 import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { CalloutVisibility, createCalloutPost } from './callout-posts.helper';
+import { CalloutVisibility } from './callout-posts.helper';
 import { expect, test } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { CollaborationPage } from './pages';
@@ -49,23 +49,6 @@ const memberFixture = createAuthenticatedSessionFixture({
 test.describe.serial('Callout Full Workflow', () => {
   test.beforeAll(async () => {
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-    // CLIENT GAP: the phoenix client creates, publishes and adds contributions to a callout with legacy GraphQL
-    // (createCalloutOnCalloutsSet → VALIDATION "invalid"; updateCalloutVisibility; createContributionOnCallout),
-    // so Steps 1–3's UI writes cannot run. The callout (a published post collection) and one member contribution
-    // are seeded through the lib so the read-side steps (member view, comments, moderation) still run.
-    const callout = await createCalloutPost(
-      {
-        parent: baseScenario.space.collaboration.calloutsSetId,
-        displayName: sharedCalloutName,
-        description: 'A post collection for the full workflow test',
-        responseKind: 'text',
-      },
-      TestUser.SPACE_ADMIN
-    );
-    await createCalloutPost(
-      { parent: callout.id, displayName: `Member Post ${Date.now()}`, description: 'This is a contribution from a space member' },
-      TestUser.SPACE_MEMBER
-    );
   });
 
   test.afterAll(async () => {
@@ -90,8 +73,8 @@ test.describe.serial('Callout Full Workflow', () => {
         await adminFixture.teardownAuthentication();
       });
 
-      adminFixture.test.skip(
-        'Step 1: Admin creates Post Collection callout (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet)',
+      adminFixture.test(
+        'Step 1: Admin creates Post Collection callout',
         async ({ page }) => {
           adminFixture.test.setTimeout(45_000);
           const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -129,8 +112,8 @@ test.describe.serial('Callout Full Workflow', () => {
         }
       );
 
-      adminFixture.test.skip(
-        'Step 2: Admin publishes the callout (CLIENT GAP: publish sends legacy updateCalloutVisibility)',
+      adminFixture.test(
+        'Step 2: Admin publishes the callout',
         async ({ page }) => {
           adminFixture.test.setTimeout(30_000);
           const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -175,7 +158,7 @@ test.describe.serial('Callout Full Workflow', () => {
     });
 
     memberFixture.test(
-      'Step 3: Member sees the published callout (adding the contribution: CLIENT GAP)',
+      'Step 3: Member adds post contribution',
       async ({ page }) => {
         memberFixture.test.setTimeout(45_000);
         const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -199,11 +182,8 @@ test.describe.serial('Callout Full Workflow', () => {
 
         await collaborationPage.clickCallout(sharedCalloutName);
 
-        // CLIENT GAP: adding the post contribution (`addPostContribution(postTitle, postContent)`) sends legacy
-        // createContributionOnCallout; the contribution is seeded through the lib in beforeAll instead.
-        void postTitle;
-        void postContent;
-        await expect(collaborationPage.commentInput).toBeVisible();
+        await collaborationPage.addPostContribution(postTitle, postContent);
+        await expect(page.getByText(postTitle).first()).toBeVisible();
       }
     );
 

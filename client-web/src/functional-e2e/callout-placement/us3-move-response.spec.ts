@@ -113,9 +113,8 @@ const space = () => scenario!.space;
 const responsesOf = async (calloutId: string, actor: TestUser) =>
   (await readCalloutResponses(calloutId, actor)).map(c => ({ id: c.id, name: c.displayName }));
 
-// CLIENT GAP: the Edit Post dialog saves with legacy `updatePost(updateData:)` and moves with legacy
-// `moveContributionToCallout` (phoenix client CrdPostContributionDialog.tsx); Phoenix serves `movePost(parent:)`.
-test.skip("MC-1 — admin moves the member's response to a post in another phase (CLIENT GAP: Edit Post sends legacy moveContributionToCallout)", async () => {
+// The Edit Post dialog moves a response with `movePost(id, parent)` (phoenix client CrdPostContributionDialog.tsx).
+test("MC-1 — admin moves the member's response to a post in another phase", async () => {
   const { last } = await phases(space().id);
   const [S, T, R] = [ids.S!, ids.T!, ids.R!];
   const page = admin!.page;
@@ -226,11 +225,17 @@ test('MC-2 — the author is not offered the move on their own response', async 
     .click();
 
   const dialog = page.getByRole('dialog', { name: 'Edit Post' });
-  await expect(dialog).toBeVisible();
-  // CLIENT GAP: the Edit Post dialog loads its form (title, "Post location") through the legacy `PostSettings`
-  // query, which Phoenix does not serve: the dialog opens empty (only Cancel / Save; observed 2026-12-03), so the
-  // UI absence of the move cannot be observed. The server-side gate above (can.update true, can.move false) is
-  // the oracle that remains.
+  // The title is pre-filled from the same read that carries `can.move`; "Post location" also waits for the sibling
+  // posts, so it can appear after the title. These absence checks back the read-back above; on their own they
+  // could pass before the section would have rendered.
+  await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue(
+    keptReply
+  );
+  await expect(dialog.getByText('Post location', { exact: true })).toHaveCount(
+    0
+  );
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+
   // Not saved: the response must stay as it is for re-runs.
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toBeHidden();
