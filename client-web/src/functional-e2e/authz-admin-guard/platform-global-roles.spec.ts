@@ -107,6 +107,8 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await expectRoleSelected(page);
     await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
     await removeSubject(page);
+    // As in 4.1: the row leaves "Current members" once the write is answered; do not reload before that.
+    await expect(memberRow(page)).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
     await expectRoleSelected(page);

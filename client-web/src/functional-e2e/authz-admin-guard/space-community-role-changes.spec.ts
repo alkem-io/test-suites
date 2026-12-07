@@ -124,7 +124,7 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
 });
 
 globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the space surface)', () => {
-  // 1.4 (the UI revert) is skipped (CLIENT GAP above): put the subject back to a plain member over the API so
+  // 1.4 (the UI revert) is skipped (CLIENT DEFECT above): put the subject back to a plain member over the API so
   // 2.1 starts from the state it expects.
   globalSupportTest.beforeAll(async () => {
     must(
@@ -174,19 +174,22 @@ globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the 
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(confirm).toBeHidden();
+    // Scoped to the MEMBERS table (rows with a per-member "Actions" menu): on Phoenix the Community tab also lists
+    // the accepted invitation that admitted the subject, which stays after the removal.
+    const memberRow = () =>
+      page
+        .getByRole('row')
+        .filter({ hasText: subjectName() })
+        .filter({ has: page.getByRole('button', { name: 'Actions' }) });
+    // The row leaves the table once the write is answered; reloading before that aborts the request (seen on a
+    // loaded stack, 2026-12-07: the subject was still a member after the reload).
+    await expect(memberRow()).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
 
     await page.reload();
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
-    // Scoped to the MEMBERS table (rows with a per-member "Actions" menu): on Phoenix the Community tab also lists
-    // the accepted invitation that admitted the subject, which stays after the removal.
     await expect(page.getByRole('heading', { name: 'Space Members' })).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page
-        .getByRole('row')
-        .filter({ hasText: subjectName() })
-        .filter({ has: page.getByRole('button', { name: 'Actions' }) })
-    ).toHaveCount(0);
+    await expect(memberRow()).toHaveCount(0);
   });
 });
 
