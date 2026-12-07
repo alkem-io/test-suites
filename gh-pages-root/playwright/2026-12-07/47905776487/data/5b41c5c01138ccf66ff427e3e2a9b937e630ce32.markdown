@@ -1,0 +1,255 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - generic [ref=e25]: L
+                - link "l0-w2-pol-0e387-15474" [ref=e26] [cursor=pointer]:
+                  - /url: /w2-pol-0e387-15474
+              - listitem [ref=e27]:
+                - img [ref=e28]
+              - listitem [ref=e30]:
+                - link "Settings" [ref=e31] [cursor=pointer]:
+                  - /url: /w2-pol-0e387-15474/settings
+              - listitem [ref=e32]:
+                - img [ref=e33]
+              - listitem [ref=e35]:
+                - generic [ref=e36]: Settings
+        - navigation "Menu" [ref=e37]:
+          - button "Search" [ref=e38] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e39] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e40] [cursor=pointer]:
+            - img
+            - generic [ref=e42]: 100 unread notifications
+          - button "Platform navigation" [ref=e43] [cursor=pointer]:
+            - img
+          - button "SA" [ref=e45] [cursor=pointer]:
+            - generic [ref=e48]: SA
+    - main [ref=e49]:
+      - generic [ref=e50]:
+        - generic [ref=e55]:
+          - generic [ref=e56]: L
+          - generic [ref=e57]:
+            - heading "l0-w2-pol-0e387-15474" [level=1] [ref=e58]:
+              - link "l0-w2-pol-0e387-15474" [ref=e59] [cursor=pointer]:
+                - /url: /w2-pol-0e387-15474
+            - paragraph [ref=e60]: A home to go from here to there, together!
+        - generic [ref=e62]:
+          - tablist [ref=e66]:
+            - tab "About" [ref=e67] [cursor=pointer]:
+              - img [ref=e68]
+              - generic [ref=e70]: About
+            - tab "Layout" [ref=e71] [cursor=pointer]:
+              - img [ref=e72]
+              - generic [ref=e77]: Layout
+            - tab "Community" [ref=e78] [cursor=pointer]:
+              - img [ref=e79]
+              - generic [ref=e84]: Community
+            - tab "Updates" [ref=e85] [cursor=pointer]:
+              - img [ref=e86]
+              - generic [ref=e89]: Updates
+            - tab "Subspaces" [ref=e90] [cursor=pointer]:
+              - img [ref=e91]
+              - generic [ref=e95]: Subspaces
+            - tab "Templates" [ref=e96] [cursor=pointer]:
+              - img [ref=e97]
+              - generic [ref=e99]: Templates
+            - tab "Storage" [ref=e100] [cursor=pointer]:
+              - img [ref=e101]
+              - generic [ref=e103]: Storage
+            - tab "Settings" [selected] [ref=e104] [cursor=pointer]:
+              - img [ref=e105]
+              - generic [ref=e108]: Settings
+            - tab "Account" [ref=e109] [cursor=pointer]:
+              - img [ref=e110]
+              - generic [ref=e114]: Account
+          - generic [ref=e116]:
+            - generic [ref=e118]:
+              - generic [ref=e119]:
+                - heading "Visibility" [level=3] [ref=e120]:
+                  - button "Visibility" [expanded] [ref=e121] [cursor=pointer]:
+                    - img [ref=e123]
+                    - generic [ref=e128]: Visibility
+                    - img [ref=e129]
+                - generic [ref=e132]:
+                  - radiogroup [ref=e133]:
+                    - generic [ref=e134] [cursor=pointer]:
+                      - radio "Public This Space and its contents are visible to everyone on the platform. Users can only contribute if they are a member." [checked] [ref=e135]:
+                        - img [ref=e136]
+                      - generic [ref=e138]:
+                        - generic [ref=e139]:
+                          - img [ref=e140]
+                          - text: Public
+                        - paragraph [ref=e143]: This Space and its contents are visible to everyone on the platform. Users can only contribute if they are a member.
+                    - generic [ref=e144] [cursor=pointer]:
+                      - radio "Signed-in users This Space and its contents are visible to everyone who is signed in to the platform; visitors who are not signed in cannot see its content. Users can only contribute if they are a member." [ref=e145]
+                      - generic [ref=e146]:
+                        - generic [ref=e147]:
+                          - img [ref=e148]
+                          - text: Signed-in users
+                        - paragraph [ref=e152]: This Space and its contents are visible to everyone who is signed in to the platform; visitors who are not signed in cannot see its content. Users can only contribute if they are a member.
+                    - generic [ref=e153] [cursor=pointer]:
+                      - radio "Private This Space is visible to everyone on the platform, but the content is only visible to members." [ref=e154]
+                      - generic [ref=e155]:
+                        - generic [ref=e156]:
+                          - img [ref=e157]
+                          - text: Private
+                        - paragraph [ref=e160]: This Space is visible to everyone on the platform, but the content is only visible to members.
+                  - paragraph [ref=e161]: Consider your space's purpose and audience when choosing visibility.
+                  - generic [ref=e162]:
+                    - generic [ref=e163]:
+                      - heading "User information visibility" [level=4] [ref=e164]
+                      - paragraph [ref=e165]: Control who can see member user information in this space. Organizations and virtual contributors follow the space visibility.
+                    - radiogroup [ref=e166]:
+                      - generic [ref=e167] [cursor=pointer]:
+                        - radio "Follow space visibility Member user information is visible according to the space visibility." [checked] [ref=e168]:
+                          - img [ref=e169]
+                        - generic [ref=e171]:
+                          - generic [ref=e172]:
+                            - img [ref=e173]
+                            - text: Follow space visibility
+                          - paragraph [ref=e176]: Member user information is visible according to the space visibility.
+                      - generic [ref=e177] [cursor=pointer]:
+                        - radio "Members only Only members of this space can see member user information." [ref=e178]
+                        - generic [ref=e179]:
+                          - generic [ref=e180]:
+                            - img [ref=e181]
+                            - text: Members only
+                          - paragraph [ref=e184]: Only members of this space can see member user information.
+              - generic [ref=e185]:
+                - heading "Membership" [level=3] [ref=e186]:
+                  - button "Membership" [expanded] [ref=e187] [cursor=pointer]:
+                    - img [ref=e189]
+                    - generic [ref=e194]: Membership
+                    - img [ref=e195]
+                - radiogroup [ref=e199]:
+                  - generic [ref=e200] [cursor=pointer]:
+                    - radio "No Application Required All Space members can directly join, without you having to review their applications. Best for public, open collaboration spaces" [ref=e201]
+                    - generic [ref=e202]:
+                      - generic [ref=e203]:
+                        - img [ref=e204]
+                        - text: No Application Required
+                      - paragraph [ref=e207]: All Space members can directly join, without you having to review their applications.
+                      - paragraph [ref=e208]: Best for public, open collaboration spaces
+                  - generic [ref=e209] [cursor=pointer]:
+                    - radio "Application Required If people want to become a member, they have to fill in the application form. You receive their applications (see community tab here) and you can accept them or reject them. Best for curated spaces with specific requirements" [checked] [ref=e210]:
+                      - img [ref=e211]
+                    - generic [ref=e213]:
+                      - generic [ref=e214]:
+                        - img [ref=e215]
+                        - text: Application Required
+                      - paragraph [ref=e217]: If people want to become a member, they have to fill in the application form. You receive their applications (see community tab here) and you can accept them or reject them.
+                      - paragraph [ref=e218]: Best for curated spaces with specific requirements
+                  - generic [ref=e219] [cursor=pointer]:
+                    - radio "Invitation Only Users can only become a member after you've invited them. There is no 'apply' or 'join' button for others to click. Best for private, restricted collaboration teams" [ref=e220]
+                    - generic [ref=e221]:
+                      - generic [ref=e222]:
+                        - img [ref=e223]
+                        - text: Invitation Only
+                      - paragraph [ref=e226]: Users can only become a member after you've invited them. There is no 'apply' or 'join' button for others to click.
+                      - paragraph [ref=e227]: Best for private, restricted collaboration teams
+              - generic [ref=e228]:
+                - heading "Allowed Actions" [level=3] [ref=e229]:
+                  - button "Allowed Actions" [expanded] [ref=e230] [cursor=pointer]:
+                    - img [ref=e232]
+                    - generic [ref=e236]: Allowed Actions
+                    - img [ref=e237]
+                - generic [ref=e241]:
+                  - generic [ref=e242]:
+                    - generic [ref=e243]:
+                      - img [ref=e245]
+                      - generic [ref=e247]:
+                        - generic [ref=e248] [cursor=pointer]: Create Posts
+                        - paragraph [ref=e249]: Allow members to create posts in the community.
+                    - switch "Create Posts" [ref=e250] [cursor=pointer]
+                  - generic [ref=e251]:
+                    - generic [ref=e252]:
+                      - img [ref=e254]
+                      - generic [ref=e257]:
+                        - generic [ref=e258] [cursor=pointer]: Video Calls
+                        - paragraph [ref=e259]: Show video call button for Jitsi conferences.
+                    - switch "Video Calls" [checked] [ref=e260] [cursor=pointer]
+                  - generic [ref=e261]:
+                    - generic [ref=e262]:
+                      - img [ref=e264]
+                      - generic [ref=e270]:
+                        - generic [ref=e271] [cursor=pointer]: Guest Contributions
+                        - paragraph [ref=e272]: Allow whiteboards to be shared with non-members.
+                    - switch "Guest Contributions" [ref=e273] [cursor=pointer]
+                  - generic [ref=e274]:
+                    - generic [ref=e275]:
+                      - img [ref=e277]
+                      - generic [ref=e279]:
+                        - generic [ref=e280] [cursor=pointer]: Create Subspaces
+                        - paragraph [ref=e281]: Allow members to create Subspaces in this Space.
+                    - switch "Create Subspaces" [ref=e282] [cursor=pointer]
+                  - generic [ref=e283]:
+                    - generic [ref=e284]:
+                      - img [ref=e286]
+                      - generic [ref=e288]:
+                        - generic [ref=e289] [cursor=pointer]: Subspace Events
+                        - paragraph [ref=e290]: Allow events from Subspaces to be visible here.
+                    - switch "Subspace Events" [checked] [ref=e291] [cursor=pointer]
+                  - generic [ref=e292]:
+                    - generic [ref=e293]:
+                      - img [ref=e295]
+                      - generic [ref=e297]:
+                        - generic [ref=e298] [cursor=pointer]: Alkemio Support
+                        - paragraph [ref=e299]: Allow Alkemio Support team to act as admin.
+                    - switch "Alkemio Support" [ref=e300] [cursor=pointer]
+                  - generic [ref=e301]:
+                    - generic [ref=e302]:
+                      - img [ref=e304]
+                      - generic [ref=e307]:
+                        - generic [ref=e308] [cursor=pointer]: Subspace Membership
+                        - paragraph [ref=e309]: Let Subspaces bring in their own members. They become members here too.
+                    - switch "Subspace Membership" [checked] [ref=e310] [cursor=pointer]
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+    - contentinfo [ref=e311]:
+      - generic [ref=e312]:
+        - generic [ref=e313]:
+          - img "Alkemio" [ref=e315]
+          - generic [ref=e321]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e322]:
+          - link "Terms" [ref=e323] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e324] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e325] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e326] [cursor=pointer]
+          - link "About" [ref=e327] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e328] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e329] [cursor=pointer]
+        - button "English" [ref=e331] [cursor=pointer]:
+          - img [ref=e332]
+          - generic [ref=e335]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e336]:
+    - img [ref=e337]
+```

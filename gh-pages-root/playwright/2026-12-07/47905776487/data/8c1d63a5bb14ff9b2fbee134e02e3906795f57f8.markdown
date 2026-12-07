@@ -1,0 +1,140 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - generic: l0-apps-invitation-on-3619c
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 20 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: NS
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=1]: l0-apps-invitation-on-3619c
+                      - generic:
+                        - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - tablist:
+                          - tab [selected]: Home
+                          - tab: Community
+                          - tab: Subspaces
+                          - tab: Knowledge
+                        - generic:
+                          - generic:
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "l0-apps-invitation-on-3619c" [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e5]:
+        - heading "l0-apps-invitation-on-3619c" [level=2] [ref=e6]
+        - paragraph [ref=e7]: A home to go from here to there, together!
+        - paragraph [ref=e8]: About This Space
+      - button "Close" [active] [ref=e9] [cursor=pointer]:
+        - img
+    - generic [ref=e11]:
+      - generic [ref=e13]:
+        - generic [ref=e15]:
+          - img [ref=e16]
+          - text: 2 members
+        - generic [ref=e21]:
+          - heading "Leads" [level=3] [ref=e22]
+          - list [ref=e23]:
+            - listitem [ref=e24]:
+              - link "a admin alkemio" [ref=e25] [cursor=pointer]:
+                - /url: /user/admin-alkemio
+                - generic [ref=e27]: a
+                - generic [ref=e28]: admin alkemio
+      - generic [ref=e29]:
+        - heading "Hosted by" [level=2] [ref=e30]
+        - generic [ref=e31]:
+          - link "a admin alkemio" [ref=e32] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+            - generic [ref=e34]: a
+            - generic [ref=e36]: admin alkemio
+          - link "Contact host" [ref=e38] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+            - img [ref=e39]
+            - text: Contact host
+    - button [ref=e42] [cursor=pointer]:
+      - img
+```

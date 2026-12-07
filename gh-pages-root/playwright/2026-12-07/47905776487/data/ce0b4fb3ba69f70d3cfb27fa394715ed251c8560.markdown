@@ -1,0 +1,27 @@
+# Page snapshot
+
+```yaml
+- iframe [ref=e3]:
+  - generic [ref=f1e2]:
+    - generic [ref=f1e3]:
+      - img [ref=f1e4]
+      - generic [ref=f1e9]: ALKEMIO
+    - main [ref=f1e10]:
+      - heading "Sorry, Alkemio is offline right now" [level=1] [ref=f1e11]
+      - paragraph [ref=f1e12]: We’ve run into an unexpected problem, and we’re working hard to restore the service as soon as possible. Our apologies for the inconvenience.
+      - paragraph [ref=f1e13]: You can follow the latest on our status page.
+      - link "View status page" [ref=f1e15] [cursor=pointer]:
+        - /url: https://alkemio.statuspage.io
+        - generic [ref=f1e16]: View status page
+        - img [ref=f1e17]
+      - paragraph [ref=f1e19]:
+        - text: "Questions? We’re happy to help:"
+        - link "support@alkem.io" [ref=f1e20] [cursor=pointer]:
+          - /url: mailto:support@alkem.io
+    - contentinfo [ref=f1e21]:
+      - generic [ref=f1e22]: © 2026 Alkemio B.V.
+      - button "Nederlands" [ref=f1e23] [cursor=pointer]:
+        - img [ref=f1e24]
+        - generic [ref=f1e27]: Nederlands
+    - img [ref=f1e29]
+```

@@ -1,0 +1,284 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - generic: l0-callout-comments-0fbd0
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 100 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: SM
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=1]: l0-callout-comments-0fbd0
+                      - generic:
+                        - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - tablist:
+                          - tab [selected]: Home
+                          - tab: Community
+                          - tab: Subspaces
+                          - tab: Knowledge
+                        - generic:
+                          - generic:
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                  - generic:
+                    - generic:
+                      - navigation:
+                        - generic:
+                          - generic:
+                            - paragraph: Space Lead
+                            - list:
+                              - listitem:
+                                - link:
+                                  - /url: /user/admin-alkemio
+                                  - generic:
+                                    - generic:
+                                      - generic: AA
+                                    - generic:
+                                      - paragraph: admin alkemio
+                        - button:
+                          - img
+                          - generic: About this Space
+                        - generic:
+                          - generic:
+                            - img
+                            - searchbox
+                        - generic:
+                          - generic:
+                            - generic:
+                              - heading [level=3]: Events
+                              - img
+                          - paragraph: No upcoming events
+                          - button: Show calendar
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic:
+                                  - paragraph: 🔍 A journey of discovery! Gather insights through research and observation.
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - link:
+                                  - /url: "#"
+                                  - generic: Open callout-comments - post
+                                - generic:
+                                  - link:
+                                    - /url: /user/admin-alkemio
+                                    - generic:
+                                      - generic: a
+                                  - generic:
+                                    - generic:
+                                      - link:
+                                        - /url: /user/admin-alkemio
+                                        - text: admin alkemio
+                                      - generic: • Today
+                                - generic:
+                                  - button:
+                                    - img
+                              - generic:
+                                - heading [level=3]:
+                                  - link:
+                                    - /url: "#"
+                                    - text: callout-comments - post
+                              - generic:
+                                - generic:
+                                  - generic:
+                                    - button:
+                                      - img
+                                      - img
+                                      - generic: 1 Comments
+                                    - generic:
+                                      - generic:
+                                        - button:
+                                          - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - link:
+                                  - /url: "#"
+                                  - generic: Open 👋 Welcome to your space!
+                                - generic:
+                                  - link:
+                                    - /url: /user/admin-alkemio
+                                    - generic:
+                                      - generic: a
+                                  - generic:
+                                    - generic:
+                                      - link:
+                                        - /url: /user/admin-alkemio
+                                        - text: admin alkemio
+                                      - generic: • Today
+                                - generic:
+                                  - button:
+                                    - img
+                              - generic:
+                                - heading [level=3]:
+                                  - link:
+                                    - /url: "#"
+                                    - text: 👋 Welcome to your space!
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - generic:
+                                        - paragraph: An empty space for you to configure!.
+                              - generic:
+                                - generic:
+                                  - generic:
+                                    - button:
+                                      - img
+                                      - img
+                                      - generic: 0 Comments
+                                    - generic:
+                                      - generic:
+                                        - button:
+                                          - img
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "callout-comments - post" [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e5]:
+        - heading "callout-comments - post" [level=2] [ref=e6]
+        - paragraph [ref=e7]:
+          - link "admin alkemio" [ref=e8] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+      - generic [ref=e9]:
+        - button "Share" [active] [ref=e10] [cursor=pointer]:
+          - img
+        - button "Settings" [ref=e11] [cursor=pointer]:
+          - img
+        - button "Close dialog" [ref=e13] [cursor=pointer]:
+          - img
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - heading "callout-comments - post" [level=1] [ref=e17]
+        - link "a admin alkemio Today" [ref=e18] [cursor=pointer]:
+          - /url: /user/admin-alkemio
+          - generic [ref=e19]:
+            - generic [ref=e21]: a
+            - generic [ref=e22]:
+              - paragraph [ref=e23]: admin alkemio
+              - paragraph [ref=e24]: Today
+      - button "Add reaction" [ref=e27] [cursor=pointer]:
+        - img
+      - generic [ref=e28]:
+        - generic [ref=e29]:
+          - heading "Discussion" [level=2] [ref=e30]
+          - generic [ref=e31]: "1"
+        - generic [ref=e33]:
+          - generic [ref=e35]: s
+          - generic [ref=e37]:
+            - textbox "Add a comment..." [ref=e42]
+            - generic [ref=e43]:
+              - button "Add image" [ref=e44] [cursor=pointer]:
+                - img
+              - button "Mention someone" [ref=e45] [cursor=pointer]:
+                - img
+              - button "Add reaction" [ref=e46] [cursor=pointer]:
+                - img
+              - button "Send" [disabled]:
+                - img
+        - list [ref=e48]:
+          - listitem [ref=e49]:
+            - generic [ref=e51]:
+              - link "space member" [ref=e52] [cursor=pointer]:
+                - /url: /user/space-member
+                - generic [ref=e54]: s
+              - generic [ref=e55]:
+                - generic [ref=e57]:
+                  - generic [ref=e58]:
+                    - generic [ref=e59]: space member
+                    - generic [ref=e60]: 1 second ago
+                  - paragraph [ref=e62]: Test comment from member 1796674332457
+                - generic [ref=e63]:
+                  - button "Add reaction" [ref=e64] [cursor=pointer]:
+                    - img
+                  - button "Reply" [ref=e65] [cursor=pointer]
+                  - button "Delete" [ref=e66] [cursor=pointer]
+```

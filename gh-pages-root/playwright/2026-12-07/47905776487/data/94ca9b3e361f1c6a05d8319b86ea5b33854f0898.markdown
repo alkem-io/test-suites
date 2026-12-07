@@ -1,0 +1,149 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - generic [ref=e25]: L
+                - link "l0-apps-invitation-on-1bf2c" [ref=e26] [cursor=pointer]:
+                  - /url: /apps-invitation-on-1bf2c
+              - listitem [ref=e27]:
+                - img [ref=e28]
+              - listitem [ref=e30]:
+                - generic [ref=e31]: L
+                - generic [ref=e32]: l1-apps-invitation-only
+        - navigation "Menu" [ref=e33]:
+          - button "Search" [ref=e34] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e35] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e36] [cursor=pointer]:
+            - img
+            - generic [ref=e38]: 20 unread notifications
+          - button "Platform navigation" [ref=e39] [cursor=pointer]:
+            - img
+          - button "NS" [ref=e41] [cursor=pointer]:
+            - generic [ref=e44]: NS
+    - main [ref=e45]:
+      - generic [ref=e46]:
+        - generic [ref=e47]:
+          - img "SubSpace banner for l1-apps-invitation-only" [ref=e51]
+          - generic [ref=e54]:
+            - heading "l1-apps-invitation-only" [level=1] [ref=e55]
+            - paragraph [ref=e57]: Work together in this subspace!
+        - main [ref=e58]:
+          - generic [ref=e60]:
+            - button "Apply" [ref=e63] [cursor=pointer]:
+              - img
+              - text: Apply
+            - generic [ref=e64]:
+              - generic [ref=e66]:
+                - navigation "Innovation flow phases" [ref=e67]:
+                  - list [ref=e69]:
+                    - listitem [ref=e70]:
+                      - button "Switch to phase Explore" [ref=e71] [cursor=pointer]: Explore
+                    - listitem [ref=e72]:
+                      - img [ref=e74]
+                      - button "Switch to phase Define" [ref=e77] [cursor=pointer]: Define
+                    - listitem [ref=e78]:
+                      - img [ref=e80]
+                      - button "Switch to phase Brainstorm" [ref=e83] [cursor=pointer]: Brainstorm
+                    - listitem [ref=e84]:
+                      - img [ref=e86]
+                      - button "Switch to phase Validate" [ref=e89] [cursor=pointer]: Validate
+                    - listitem [ref=e90]:
+                      - img [ref=e92]
+                      - button "Switch to phase Evaluate" [ref=e95] [cursor=pointer]: Evaluate
+                - generic [ref=e97]:
+                  - button "Activity" [ref=e98] [cursor=pointer]:
+                    - img
+                  - button "Expand to full width" [ref=e99] [cursor=pointer]:
+                    - img
+                  - button "Share" [ref=e100] [cursor=pointer]:
+                    - img
+              - paragraph [ref=e107]: 🔍 A journey of discovery! Gather insights through research and observation.
+              - region "Space content feed" [ref=e108]:
+                - generic [ref=e111]:
+                  - generic [ref=e112]:
+                    - link "Open 👋 Welcome to your subspace!" [ref=e113] [cursor=pointer]:
+                      - /url: "#"
+                      - generic [ref=e114]: Open 👋 Welcome to your subspace!
+                    - generic [ref=e115]:
+                      - link "admin alkemio" [ref=e116] [cursor=pointer]:
+                        - /url: /user/admin-alkemio
+                        - generic [ref=e118]: a
+                      - generic [ref=e120]:
+                        - link "admin alkemio" [ref=e121] [cursor=pointer]:
+                          - /url: /user/admin-alkemio
+                        - generic [ref=e122]: • Today
+                    - button "Settings" [ref=e124] [cursor=pointer]:
+                      - img
+                  - generic [ref=e125]:
+                    - heading "👋 Welcome to your subspace!" [level=3] [ref=e126]:
+                      - link "👋 Welcome to your subspace!" [ref=e127] [cursor=pointer]:
+                        - /url: "#"
+                    - paragraph [ref=e132]: Take an interactive tour below to discover how our subspaces are designed. We're excited to have you here!
+                  - button "Expand comments" [ref=e136] [cursor=pointer]:
+                    - img [ref=e137]
+                    - img [ref=e139]
+                    - generic [ref=e141]: 0 Comments
+                - generic [ref=e144]:
+                  - generic [ref=e145]:
+                    - link "Open 🪇 Write, draw, or link anything with the Collaboration Tools" [ref=e146] [cursor=pointer]:
+                      - /url: "#"
+                      - generic [ref=e147]: Open 🪇 Write, draw, or link anything with the Collaboration Tools
+                    - generic [ref=e148]:
+                      - link "admin alkemio" [ref=e149] [cursor=pointer]:
+                        - /url: /user/admin-alkemio
+                        - generic [ref=e151]: a
+                      - generic [ref=e153]:
+                        - link "admin alkemio" [ref=e154] [cursor=pointer]:
+                          - /url: /user/admin-alkemio
+                        - generic [ref=e155]: • Today
+                    - button "Settings" [ref=e157] [cursor=pointer]:
+                      - img
+                  - generic [ref=e158]:
+                    - heading "🪇 Write, draw, or link anything with the Collaboration Tools" [level=3] [ref=e159]:
+                      - link "🪇 Write, draw, or link anything with the Collaboration Tools" [ref=e160] [cursor=pointer]:
+                        - /url: "#"
+                    - paragraph [ref=e165]: Collaboration tools allow you to gather existing knowledge from your community and (co-)create new insights through text and visuals. In the tour below you will learn all about the different tools and how to use them. Enjoy!
+                  - button "Expand comments" [ref=e169] [cursor=pointer]:
+                    - img [ref=e170]
+                    - img [ref=e172]
+                    - generic [ref=e174]: 0 Comments
+    - contentinfo [ref=e175]:
+      - generic [ref=e176]:
+        - generic [ref=e177]:
+          - img "Alkemio" [ref=e179]
+          - generic [ref=e185]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e186]:
+          - link "Terms" [ref=e187] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e188] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e189] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e190] [cursor=pointer]
+          - link "About" [ref=e191] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e192] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e193] [cursor=pointer]
+        - button "English" [ref=e195] [cursor=pointer]:
+          - img [ref=e196]
+          - generic [ref=e199]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e200]:
+    - img [ref=e201]
+```
