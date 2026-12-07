@@ -33,6 +33,23 @@ budgets). That config runs every project with `workers: 1` and
 Outside nightly, run them explicitly with the command above, or via
 `/forge`'s verification phase.
 
+## Status on the Phoenix stack (2026-12-07)
+
+Organizations can be created on Phoenix, and invitations, applications and role changes work through the API. Of
+the 42 cases, 10 run and 32 are skipped:
+
+| Why skipped | Cases |
+| --- | --- |
+| PHOENIX DEFECT (DEFECT-1): every `/organization/<handle>` page and settings tab shows the error page (`Organization.can.invite` is answered UNAVAILABLE) | US1 AS1, AS2, AS7 (both), AS5, AS8 UI half; US2 AS2, AS3, AS5; US3 AS1–AS5, AS7–AS9; US5 all |
+| PHOENIX DEFECT (DEFECT-2): an invitation offering Admin or Owner is answered NOT_ALLOWED | US1 AS3 (both); also needed by US2 AS2 and AS5 |
+| PHOENIX DEFECT (DEFECT-7): a user removed from an organization keeps its admin in-app notifications | US7 AS4 |
+| PHOENIX DEFECT (DEFECT-8): deleting a user leaves their open organization application and invitation listed | US7 AS5 |
+| PHOENIX GAP: no stored per-organization APPLY rule and no authorization reset | US7 AS6 |
+
+Running: US1 AS4 (three outcomes), AS6, AS8 API half; US2 AS4; US3 AS6; US7 AS1, AS2, AS3. Each spec's header
+names the Phoenix calls it uses and what was probed behind the skipped walks. Fixtures are throwaway users and
+run-owned organizations, removed in `afterAll` through `parkActor`.
+
 ## Scenario map
 
 | Spec                                  | User Story                                                                                        | Scenarios     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
