@@ -85,7 +85,7 @@ jobs:
         with:
           ref: ${{ inputs.test-ref || github.ref }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
 
       - uses: actions/setup-node@v7
         with:
@@ -179,7 +179,7 @@ jobs:
 
       - name: Upload the encrypted blob report
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: blob-serial
           path: encrypted/
@@ -224,7 +224,7 @@ jobs:
         with:
           ref: ${{ inputs.test-ref || github.ref }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
 
       - uses: actions/setup-node@v7
         with:
@@ -302,7 +302,7 @@ jobs:
 
       - name: Upload the encrypted blob report
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: blob-parallel-${{ matrix.shard }}
           path: encrypted/
@@ -352,7 +352,7 @@ jobs:
           path: out
           fetch-depth: 1
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
 
       - uses: actions/setup-node@v7
         with:
@@ -368,7 +368,7 @@ jobs:
           echo "RUN_ID=${{ github.run_id }}" >> $GITHUB_ENV
 
       - name: Download the encrypted blob reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: blob-*
           path: encrypted

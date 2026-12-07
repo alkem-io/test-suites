@@ -140,7 +140,7 @@ jobs:
           echo "RUN_DATE=$(date +'%Y-%m-%d')" >> "$GITHUB_ENV"
           echo "RUN_ID=${{ github.run_id }}" >> "$GITHUB_ENV"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
 
       - uses: actions/setup-node@v7
         with:
