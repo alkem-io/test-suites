@@ -42,10 +42,11 @@ test.describe('My Profile Tab - View and Edit', () => {
     await expect(page.getByText('Contact support to change email')).toBeVisible();
 
     // 3. About You starts collapsed — its fields are in the DOM but hidden
+    // (the phoenix client labels the tagline "Headline")
     // until the section is opened.
-    await expect(profile.field('Tagline')).toBeHidden();
+    await expect(profile.field('Headline')).toBeHidden();
     await profile.openSection('About You');
-    await expect(profile.field('Tagline')).toBeVisible();
+    await expect(profile.field('Headline')).toBeVisible();
 
     // 3. Verify the City field is visible (a combobox since client-web#10499)
     await expect(profile.cityCombobox).toBeVisible();
@@ -78,6 +79,9 @@ test.describe('My Profile Tab - View and Edit', () => {
 
     // 3. Verify References section shows no references message
     await expect(page.getByText('No references yet')).toBeVisible();
+
+    // CLIENT GAP: the tab reads the user through the legacy `useUserQuery`, which Phoenix does not serve, so every
+    // field renders empty ("Display Name is required"); this walk asserts only that the fields are there.
 
     // Nothing above edited a field, so the tab must still be clean: the
     // unsaved-changes bar stays hidden.

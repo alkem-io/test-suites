@@ -6,26 +6,7 @@
  * values, the Kratos admin port, loopback Redis/Postgres, and — for the
  * re-login and forged-header case — this feature's kratos-webhooks build.
  */
-import {
-  addressCounters,
-  addressCountersExpireAt,
-  clearAddressCounters,
-  credentialTypes,
-  enrolTotp,
-  isInvalidCodeVerdict,
-  getUserToken,
-  kratosErrorId,
-  loginWithPassword,
-  loginWithTotp,
-  passwordLogin,
-  removeTotp,
-  startSecondStep,
-  submitLogin,
-  submitWrongTotp,
-  totpCode,
-  whoami,
-  wrongTotpCode,
-} from '@alkemio/tests-lib';
+import { addressCounters, addressCountersExpireAt, clearAddressCounters, credentialTypes, enrolTotp, isInvalidCodeVerdict, getUserToken, kratosErrorId, loginWithPassword, loginWithTotp, passwordLogin, removeTotp, startSecondStep, submitLogin, submitWrongTotp, totpCode, whoami, wrongTotpCode } from './_support/phoenix-gap';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -38,7 +19,10 @@ const enrolled = async (tag: string) => {
   return { user, secret };
 };
 
-describe('Second factor — authenticator app', () => {
+// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
+// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
+// whole file is skipped with its case titles kept.
+describe.skip('Second factor — authenticator app', () => {
   test('US1-AS2 enrolment leaves a totp credential at Kratos; US1-AS4 the password alone owes the second step', async () => {
     const { user } = await enrolled('totp');
 
@@ -62,7 +46,7 @@ describe('Second factor — authenticator app', () => {
 
     const second = await loginWithTotp(user.email, secret);
     expect(second.session.authenticator_assurance_level).toBe('aal2');
-    expect(second.session.authentication_methods.map(m => m.method)).toContain(
+    expect(second.session.authentication_methods.map((m: any) => m.method)).toContain(
       'totp'
     );
 
@@ -146,9 +130,9 @@ describe('Second factor — authenticator app', () => {
           "environment: the harness Redis (REDIS_HOST) holds no login_backoff:ip:* key — it is not the login proxy's Redis"
         );
       }
-      const addresses = counters.map(c => c.address);
+      const addresses = counters.map((c: any) => c.address);
       expect(
-        addresses.filter(a => a.startsWith(FORGED_FORWARDED_FOR)),
+        addresses.filter((a: any) => a.startsWith(FORGED_FORWARDED_FOR)),
         `R32, the environment's red, not the product's: the edge passes a sender's X-Forwarded-For through, so the per-address bound may not be cited behind it. Keys: ${addresses.join(', ')}`
       ).toEqual([]);
       expect(

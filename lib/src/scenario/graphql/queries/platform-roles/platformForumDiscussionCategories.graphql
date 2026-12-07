@@ -1,8 +1,0 @@
-query platformForumDiscussionCategories {
-  platform {
-    forum {
-      id
-      discussionCategories
-    }
-  }
-}

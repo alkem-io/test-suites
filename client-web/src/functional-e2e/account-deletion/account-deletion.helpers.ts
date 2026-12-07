@@ -20,28 +20,10 @@
 import { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import axios from 'axios';
-import {
-  assignPlatformRole as assignPlatformRoleToUser,
-  AuthorizationPrivilege,
-  CalloutContributionType,
-  createContributionOnCallout,
-  deleteUser,
-  getUserToken,
-  introspectEnumValues,
-  NotificationEvent,
-  provisionTestIdentities,
-  readMyNotifications,
-  readMyPlatformRoles,
-  readMyPrivileges,
-  readMyUser,
-  readMyUserSettings,
-  registerTestUser,
-  removePlatformRoleFromUser,
-  RoleName,
-  testConfiguration,
-  updateUserSettings,
-} from '@alkemio/tests-lib';
-import type { PlatformRoleName } from '@alkemio/tests-lib';
+import { registerTestUser } from '@alkemio/tests-lib';
+import { testConfiguration } from '@src/config/test.configuration';
+// PHOENIX GAP: legacy-only calls, stubbed (see legacy-gap.ts).
+import { assignPlatformRole as assignPlatformRoleToUser, AuthorizationPrivilege, CalloutContributionType, createContributionOnCallout, deleteUser, getUserToken, introspectEnumValues, NotificationEvent, provisionTestIdentities, readMyNotifications, readMyPlatformRoles, readMyPrivileges, readMyUser, readMyUserSettings, removePlatformRoleFromUser, RoleName, updateUserSettings, type PlatformRoleName } from './legacy-gap';
 import { must } from '../helpers/lib-actor.helper';
 import {
   acceptAllCookiesButton,
@@ -49,7 +31,7 @@ import {
 } from '../authentication/common-authentication-page-elements';
 
 import { fillSecret } from '../helpers/login.helper';
-export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 export const adminEmail = process.env.AUTH_ADMIN_EMAIL || 'admin@alkem.io';
 export const defaultPassword =
   process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
@@ -234,10 +216,11 @@ export const identityEmail = (userName: string): string =>
  * `userName`: `<first>.<last>`, lowercase letters and digits.
  */
 export const provisionIdentity = async (userName: string): Promise<void> => {
-  if (testConfiguration.endPoints.kratos.admin) {
+  if ((testConfiguration.endPoints.kratos as { admin?: string }).admin) {
     await provisionTestIdentities([userName]);
   } else {
-    await registerTestUser(userName);
+    const [first, last] = userName.split('.');
+    await registerTestUser({ email: `${userName}@alkem.io`, name: { first, last: last ?? first } });
   }
 };
 
@@ -303,7 +286,7 @@ export const removeUnconfirmedUser = async (
     await deleteUserAs(removerToken, userId);
     return;
   }
-  const admin = testConfiguration.endPoints.kratos.admin;
+  const admin = (testConfiguration.endPoints.kratos as { admin?: string }).admin;
   if (!admin) {
     throw new Error(
       `${email} may be left behind: it never became a platform user, and without the Kratos admin API its identity cannot be removed`
@@ -339,7 +322,7 @@ const platformRolesOf = async (token: string): Promise<string[]> => {
     await readMyPlatformRoles({ bearerToken: token }),
     'read own platform roles'
   );
-  return platform.roleSet.myRoles.filter(role => role !== 'REGISTERED');
+  return platform.roleSet.myRoles.filter((role: string) => role !== 'REGISTERED');
 };
 
 /**
@@ -458,8 +441,8 @@ export const profileRemovedNotificationsTriggeredBy = async (
     'read own profile-removed notifications'
   );
   return me.notifications.inAppNotifications
-    .filter(notification => notification.triggeredBy?.id === actorId)
-    .map(notification => notification.id);
+    .filter((notification: { triggeredBy?: { id: string } }) => notification.triggeredBy?.id === actorId)
+    .map((notification: { id: string }) => notification.id);
 };
 
 /**

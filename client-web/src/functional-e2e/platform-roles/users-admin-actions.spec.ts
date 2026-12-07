@@ -4,46 +4,33 @@
 // file; nothing else is touched. (Viewing / revoking another user's MCP API
 // keys is API-only by design — no admin UI exists for it.)
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  deleteUser,
-  getUserToken,
-  platformRoleEmail,
-  readMyUser,
-  registerTestUser,
-  seedPlatformRoleUsers,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { deleteIdentity, registerTestUser, TestUserManager, type TestUserAccount } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { must } from '../helpers/lib-actor.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// CLIENT GAP: Administration → Users is on legacy GraphQL in the phoenix client
+// (domain/platformAdmin/domain/users/useAdminGlobalUserList, emailChange/useChangeUserEmail and
+// admin/users/CrdAdminUserPage import '@/core/apollo/generated/apollo-hooks'), so the list never renders.
+// PHOENIX GAP: there is no user deletion and no admin login-email change in Phoenix's schema
+// (no deleteUser / adminUserEmailChange in internal/adapter/graphql/schema).
+base.skip(true, 'CLIENT GAP: admin Users page on legacy GraphQL; PHOENIX GAP: no user deletion / email change');
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const victim = `pr-usersadmin-${Math.random().toString(36).slice(2, 7)}`;
 const victimEmail = `${victim}@alkem.io`;
 const newEmail = `${victim}-renamed@alkem.io`;
 
+let victimAccount: TestUserAccount | undefined;
 base.beforeAll(async () => {
   base.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
-  await registerTestUser(victim);
+  victimAccount = await registerTestUser({ email: victimEmail });
 });
 
-// The victim is registered for THIS run: remove it through the API whatever the
-// tests above managed — its login email may already have moved to `newEmail`,
-// and the delete test is expected to fail before the list settles.
+// PHOENIX GAP: no user deletion — only the victim's Kratos identity is removed; the Alkemio user stays.
 base.afterAll(async () => {
-  const { tokens } = await seedPlatformRoleUsers();
-  for (const email of [victimEmail, newEmail]) {
-    const token = await getUserToken(email).catch(() => undefined);
-    if (!token) continue;
-    const { me } = must(await readMyUser({ bearerToken: token }), `read ${email}`);
-    if (!me.user) continue;
-    must(
-      await deleteUser(me.user.id, { bearerToken: tokens.PLATFORM_USERS_ADMIN }, true),
-      `delete ${email}`
-    );
-    return;
-  }
+  if (victimAccount) await deleteIdentity(victimAccount.identityId).catch(() => undefined);
 });
 
 const search = async (page: Page, term: string) => {

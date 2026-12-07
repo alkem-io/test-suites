@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import axios from 'axios';
-import { testConfiguration } from '@alkemio/tests-lib';
-import type { MailItem } from '@alkemio/tests-lib';
+import { testConfiguration } from '../_support/legacy';
+import type { MailItem } from '../_support/legacy';
 import type { PlatformRole } from '../capabilities.data';
 import {
   createDisposableUser,
@@ -171,7 +171,7 @@ const deliveriesAfterSettle = async (
   const read = async () =>
     (await allMails())
       .filter(m => m.subject?.startsWith(prefix))
-      .flatMap(m => (m.toAddresses ?? []).map(a => a.toLowerCase()))
+      .flatMap(m => (m.toAddresses ?? []).map((a: any) => a.toLowerCase()))
       .flatMap(address =>
         OBSERVED.filter(role => emailOf(role).toLowerCase() === address)
       )
@@ -198,7 +198,8 @@ const sorted = (roles: readonly Observed[]) => [...roles].sort();
 const DELETE_USER =
   'mutation($id: UUID!) { deleteUser(deleteData: { ID: $id, deleteIdentity: true }) { id } }';
 
-describe('N1.admin-notification-routing', () => {
+// PHOENIX GAP: admin notifications are routed by legacy role credentials through MailSlurper; no equivalent routing surface on Phoenix.
+describe.skip('N1.admin-notification-routing', () => {
   const snapshots = new Map<Observed, { id: string; admin: AdminSettings }>();
   let subject: DisposableUser | undefined;
   const cleanups: (() => Promise<unknown>)[] = [];

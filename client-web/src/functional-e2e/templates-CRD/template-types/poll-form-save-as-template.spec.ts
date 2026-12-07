@@ -8,27 +8,9 @@
 // is accepted).
 
 import { expect, Locator, Page } from '@playwright/test';
-import {
-  getGraphqlClient,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  CalloutFormQuestionType,
-  CalloutFormResponseMode,
-  CalloutFormResponseVisibility,
-  CalloutFramingType,
-  CalloutVisibility,
-  CreateCalloutOnCalloutsSetInput,
-  PollStatus,
-} from '@alkemio/tests-lib';
-import {
-  graphqlErrorWrapper,
-  GraphQLReturnType,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { createPost, PostKind, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { must } from '@src/functional-e2e/helpers/lib-actor.helper';
+import { phoenixGap, TEMPLATES_PAGE_CLIENT_GAP } from './phoenix-templates.helper';
 import { createAuthenticatedSessionFixture } from '@src/functional-e2e/fixtures/authenticated-session.fixture';
 import { acceptCookiesIfVisible } from '@src/functional-e2e/helpers/cookies.helper';
 import { randomBytes } from 'crypto';
@@ -39,6 +21,7 @@ import {
   formQuestionOptions,
 } from './forms/callout/callout-template-framing';
 import { verifyFormTemplatePreview } from './verify/callout-template-verify';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '../../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -46,7 +29,7 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'r25-save-as-template',
@@ -79,14 +62,14 @@ const FORM = {
     {
       prompt: `Your name ${hexId}`,
       type: 'Short text' as const,
-      apiType: CalloutFormQuestionType.ShortText,
+      apiType: 'SHORT_TEXT',
       required: true,
       options: [] as string[],
     },
     {
       prompt: `Pick a track ${hexId}`,
       type: 'Single choice' as const,
-      apiType: CalloutFormQuestionType.SingleChoice,
+      apiType: 'SINGLE_CHOICE',
       required: false,
       options: [`Track A ${hexId}`, `Track B ${hexId}`],
     },
@@ -94,8 +77,8 @@ const FORM = {
   // Non-default, so a Post started from the template must carry them (R25f).
   // Expanded (the default) and OPEN, so the walk can answer the new Form.
   settings: {
-    visibility: CalloutFormResponseVisibility.Members,
-    responseMode: CalloutFormResponseMode.Multiple,
+    visibility: 'MEMBERS',
+    responseMode: 'MULTIPLE',
   },
 };
 
@@ -103,117 +86,55 @@ const FORM = {
 // API fixtures (the Posts being saved are set up, the walk is the subject)
 // ---------------------------------------------------------------------------
 
-const asAdmin = <TData>(
-  call: (headers: { authorization: string }) => GraphQLReturnType<TData>
-) =>
-  graphqlErrorWrapper<TData>(
-    (authToken: string | undefined) =>
-      call({ authorization: `Bearer ${authToken}` }),
-    TestUser.GLOBAL_ADMIN
-  );
-
-const calloutBase = (
-  displayName: string
-): Pick<CreateCalloutOnCalloutsSetInput, 'calloutsSetID' | 'settings'> & {
-  profile: { displayName: string; description: string };
-} => ({
-  calloutsSetID: baseScenario.space.collaboration.calloutsSetId,
-  profile: { displayName, description: `R25 source Post ${hexId}` },
-  settings: {
-    visibility: CalloutVisibility.Draft,
-    contribution: { enabled: false },
-    framing: { commentsEnabled: false },
-  },
-});
-
-const publish = async (calloutID: string) => {
-  const result = await asAdmin(headers =>
-    getGraphqlClient().UpdateCalloutVisibility(
-      {
-        calloutData: {
-          calloutID,
-          visibility: CalloutVisibility.Published,
-          sendNotification: false,
-        },
-      },
-      headers
-    )
-  );
-  expect(result.error, `publish ${calloutID}`).toBeUndefined();
-};
-
+/**
+ * Phoenix: a Poll Post is a post of kind `poll` (its options a core.poll_option choice set, the question in its
+ * settings), created published under the space. The legacy Form definition and the legacy read-backs
+ * (`calloutsSetFramingDefinitions`, `calloutFormResponses`) have no Phoenix-shaped stand-in in the lib yet; they are
+ * only reached by the walks, which are skipped (CLIENT GAP: Save as Template and the template library are on legacy
+ * GraphQL).
+ */
 const createSourcePollPost = async (): Promise<string> => {
-  const { calloutsSetID, settings, profile } = calloutBase(POLL.postTitle);
-  const created = await asAdmin(headers =>
-    getGraphqlClient().createPollCalloutOnCalloutsSet(
+  const created = must(
+    await createPost(
       {
-        calloutData: {
-          calloutsSetID,
-          settings,
-          framing: {
-            type: CalloutFramingType.Poll,
-            profile,
-            poll: { title: POLL.question, options: POLL.options },
-          },
-        },
+        parent: baseScenario.space.id,
+        kind: PostKind.POLL,
+        displayName: POLL.postTitle,
+        description: `R25 source Post ${hexId}`,
+        poll: { question: POLL.question, options: POLL.options },
+        publish: true,
+        notify: false,
       },
-      headers
-    )
-  );
-  const callout = created.data?.createCalloutOnCalloutsSet;
-  expect(callout, JSON.stringify(created.error)).toBeDefined();
-  await publish(callout!.id);
-  return callout!.framing.profile.url;
+      TestUser.GLOBAL_ADMIN
+    ),
+    'create the source Poll Post'
+  ).createPost.node as { url?: string | null };
+  return created.url ?? '';
 };
 
-const createSourceFormPost = async (): Promise<string> => {
-  const { calloutsSetID, settings, profile } = calloutBase(FORM.postTitle);
-  const created = await asAdmin(headers =>
-    getGraphqlClient().createFormCalloutOnCalloutsSet(
-      {
-        calloutData: {
-          calloutsSetID,
-          settings,
-          framing: {
-            type: CalloutFramingType.Form,
-            profile,
-            form: {
-              title: FORM.title,
-              description: FORM.description,
-              questions: FORM.questions.map(question => ({
-                prompt: question.prompt,
-                type: question.apiType,
-                required: question.required,
-                options: question.options.map(label => ({ label })),
-              })),
-              settings: FORM.settings,
-            },
-          },
-        },
-      },
-      headers
-    )
-  );
-  const callout = created.data?.createCalloutOnCalloutsSet;
-  expect(callout, JSON.stringify(created.error)).toBeDefined();
-  await publish(callout!.id);
-  return callout!.framing.profile.url;
+const createSourceFormPost = async (): Promise<string> =>
+  phoenixGap('PHOENIX GAP: the lib has no Form-post blueprint helper yet (form definition: questions, settings)');
+
+type LegacyFramingRead = {
+  framing: {
+    type: string;
+    poll?: { title: string; status: string; totalVotes: number; options: { sortOrder: number; text: string }[] };
+    form?: {
+      id: string;
+      title: string;
+      description: string;
+      settings: { visibility: string; responseMode: string };
+      questions: { prompt: string; type: string; required: boolean; options?: { label: string }[] }[];
+    };
+  };
 };
 
-/** The space's callouts with their Poll / Form definitions, found by Post title. */
-const findPost = async (displayName: string) => {
-  const result = await asAdmin(headers =>
-    getGraphqlClient().calloutsSetFramingDefinitions(
-      { calloutsSetId: baseScenario.space.collaboration.calloutsSetId },
-      headers
-    )
-  );
-  const callout = result.data?.lookup.calloutsSet?.callouts.find(
-    item => item.framing.profile.displayName === displayName
-  );
-  expect(callout, `Post "${displayName}"`).toBeDefined();
-  return callout!;
-};
+/** The space's Posts with their Poll / Form definitions, found by Post title (legacy read shape). */
+const findPost = async (displayName: string): Promise<LegacyFramingRead> =>
+  phoenixGap(`legacy calloutsSetFramingDefinitions read of "${displayName}" has no Phoenix port yet`);
+
+const formResponseCount = async (formId: string): Promise<number> =>
+  phoenixGap(`legacy calloutFormResponses read of ${formId} has no Phoenix port yet`);
 
 // ---------------------------------------------------------------------------
 // UI steps
@@ -340,6 +261,10 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
   // failure in one does not skip the other.
   test.describe.configure({ mode: 'default' });
   test.setTimeout(240_000);
+  // CLIENT GAP: "Save as Template" (useSaveAsTemplate → useTemplateForms), the template library preview and
+  // "Find Template" in the create dialog all send legacy operations (SpaceTemplatesManager, createTemplate with
+  // calloutData); Phoenix answers VALIDATION. PHOENIX GAP too: a POST-kind template needs a structural body.
+  test.skip(true, TEMPLATES_PAGE_CLIENT_GAP);
 
   let pollPostUrl = '';
   let formPostUrl = '';
@@ -424,14 +349,14 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
 
     // The new poll is live: it is OPEN with no votes, and takes a vote.
     const before = await findPost(newPostTitle);
-    expect(before.framing.type).toBe(CalloutFramingType.Poll);
+    expect(before.framing.type).toBe('POLL');
     expect(before.framing.poll?.title).toBe(editedQuestion);
     expect(
       [...(before.framing.poll?.options ?? [])]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map(option => option.text)
     ).toEqual(POLL.options);
-    expect(before.framing.poll?.status).toBe(PollStatus.Open);
+    expect(before.framing.poll?.status).toBe('OPEN');
     expect(before.framing.poll?.totalVotes).toBe(0);
 
     await card.getByRole('radio').first().click();
@@ -506,7 +431,7 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
     // The new Form has the edited definition, fresh ids and no responses.
     const created = await findPost(newPostTitle);
     const form = created.framing.form;
-    expect(created.framing.type).toBe(CalloutFramingType.Form);
+    expect(created.framing.type).toBe('FORM');
     expect(form?.questions.map(q => q.prompt)).toEqual([
       editedPrompt,
       FORM.questions[1].prompt,
@@ -537,12 +462,7 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
       responseMode: FORM.settings.responseMode,
     });
     const formId = form!.id;
-    const responses = async () =>
-      (
-        await asAdmin(headers =>
-          getGraphqlClient().calloutFormResponses({ formID: formId }, headers)
-        )
-      ).data?.lookup.calloutFormResponses.all.total;
+    const responses = () => formResponseCount(formId);
     expect(await responses()).toBe(0);
 
     // It takes a response.

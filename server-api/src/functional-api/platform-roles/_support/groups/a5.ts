@@ -1,9 +1,6 @@
 import { expect } from 'vitest';
-import { getUserToken } from '@alkemio/tests-lib';
-import {
-  McpApiKeyOperation,
-  McpApiKeyStatus,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { getUserToken } from '../legacy';
+import { McpApiKeyOperation, McpApiKeyStatus } from '../legacy';
 import { rawRead } from '../raw-request';
 import { bearer } from '../types';
 import type { GroupModule } from '../types';

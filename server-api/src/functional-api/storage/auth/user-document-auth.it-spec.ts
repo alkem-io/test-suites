@@ -1,67 +1,77 @@
-import {
-  getAuthDocument,
-  sorted__create_read_update_delete_fileUpload_fileDelete_readUserPii_updateNameId,
-  sorted__create_read_update_delete_fileUpload_fileDelete_readUserPii_readUserSettings_globalAdmin,
-  sorted__create_read_update_delete_readUserPii_readUserSettings_globalAdmin,
-  sorted__create_read_update_delete_readUserPii_updateNameId,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  deleteDocument,
-  getProfileDocuments,
-  uploadFileOnRef,
-  uploadFileOnStorageBucket,
-  uploadImageOnVisual,
-} from '../upload.params';
+import { readFileSync } from 'fs';
 import path from 'path';
-import { lookupProfileVisuals } from '../../lookup/lookup-request.params';
+import { createPngFixture, deleteIdentity, registerTestUser, TestUser, uploadFile, type TestUserAccount } from '@alkemio/tests-lib';
 import {
-  deleteReferenceOnProfile,
-  createReferenceOnProfile,
-} from '../../references/references.request.params';
+  sorted__create_read_update_delete_fileUpload_fileDelete_readUserPii_readUserSettings_globalAdmin,
+  sorted__create_read_update_delete_fileUpload_fileDelete_readUserPii_updateNameId,
+  sorted__create_read_update_delete_readUserPii_readUserSettings_globalAdmin,
+  sorted__create_read_update_delete_readUserPii_updateNameId
+} from './legacy-privileges';
+import {
+  actorAliases,
+  expectBucketRow,
+  expectDocumentRow,
+  FC_D34_OUTSIDER_FILE,
+  FC_D34_OUTSIDER_IMAGE,
+  FC_D34_OUTSIDER_LISTING,
+  FILES_DIR,
+  type PhoenixRow,
+  type SeededFile,
+} from './document-auth.phoenix';
 
-let refId = '';
-let documentId = '';
+/**
+ * Phoenix port of the user document matrix (see document-auth.phoenix.ts for how a legacy row is checked). The legacy
+ * owner was the shared QA persona; Phoenix's harness forbids changing a persona's profile, so a disposable registered
+ * user plays the `qa.user` rows (actorAliases). A user's images and attached files are public (legacy GDPR ruling).
+ */
+let owner: TestUserAccount;
 
-const scenarioConfig: TestScenarioConfig = {
-  name: 'storage-auth-user-document',
+/**
+ * Anonymous rows: a signed-out visitor holds only a user's face tier (READ_META) — user profiles are read by signed-in
+ * actors (FC-AUDIENCE-ACTOR-KIND) and file bytes follow READ of their owner (FC-D34) — so the visitor still gets the
+ * avatar image but neither lists the user's files nor reads the attached ones. Signed-in rows keep the legacy values.
+ */
+const anonymous = (image: boolean, table: 'document' | 'bucket'): PhoenixRow =>
+  table === 'bucket' ? FC_D34_OUTSIDER_LISTING : image ? FC_D34_OUTSIDER_IMAGE : FC_D34_OUTSIDER_FILE;
+
+const seedUserFile = async (destination: 'avatar' | 'attachment'): Promise<SeededFile> => {
+  const avatar = destination === 'avatar';
+  const content = avatar
+    ? readFileSync(createPngFixture({ width: 200, height: 200 }) as unknown as string)
+    : readFileSync(path.join(FILES_DIR, 'doc.pdf'));
+  const up = await uploadFile(
+    {
+      owner: owner.id,
+      mime: avatar ? 'image/png' : 'application/pdf',
+      content,
+      fileName: avatar ? 'avatar.png' : 'doc.pdf',
+      displayName: destination,
+      destination,
+    },
+    { session: owner.session }
+  );
+  return { owner: owner.id, fileId: up.id };
 };
 
 beforeAll(async () => {
-  await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
+  owner = await registerTestUser();
+  actorAliases.set(TestUser.QA_USER, { session: owner.session });
+});
+
+afterAll(async () => {
+  actorAliases.delete(TestUser.QA_USER);
+  // PHOENIX GAP: users cannot be deleted; only the Kratos identity is removed.
+  if (owner) await deleteIdentity(owner.identityId);
 });
 
 describe('User - documents', () => {
   describe('Access to User Profile visual', () => {
-    afterAll(async () => {
-      await deleteDocument(documentId);
-    });
+    let seed: SeededFile;
     beforeAll(async () => {
-      const visualData = await lookupProfileVisuals(
-        TestUserManager.users.qaUser.profileId
-      );
-      const visualId = visualData.data?.lookup.profile?.visuals[0].id ?? '';
-      await uploadImageOnVisual(
-        path.join(__dirname, 'files-to-upload', '190-410.jpg'),
-        visualId,
-        TestUser.QA_USER
-      );
-
-      const getDocId = await getProfileDocuments(
-        TestUserManager.users.qaUser.profileId,
-        TestUser.QA_USER
-      );
-
-      documentId =
-        getDocId.data?.lookup?.profile?.storageBucket?.documents[0].id ?? '';
+      seed = await seedUserFile('avatar');
     });
 
-    // Arrange
-    // The 'undefined' (unauthenticated) user has profile visual READ privileges by default as per discussion for GDPR
-    test.each`
+    test.for`
       userRole                     | privileges                                                                         | expectedStatus
       ${undefined}                 | ${['READ']} | ${200}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']} | ${200}
@@ -70,21 +80,11 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user profile visual document',
       async ({ userRole, privileges, expectedStatus }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket?.documents[0];
-        const dataAuthorization = data?.authorization;
-
-        expect(dataAuthorization?.myPrivileges?.sort()).toEqual(privileges);
-
-        const restResponse = await getAuthDocument(documentId, userRole);
-        expect(restResponse.status).toEqual(expectedStatus);
+        await expectDocumentRow(seed, userRole, privileges, expectedStatus, userRole ? undefined : anonymous(true, 'document'));
       }
     );
 
-    test.each`
+    test.for`
       userRole                     | privileges                                                                   | parentEntityType
       ${undefined}                 | ${['READ']}                                                                  | ${'USER'}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']}                                                                  | ${'USER'}
@@ -93,46 +93,19 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user profile storage bucket',
       async ({ userRole, privileges, parentEntityType }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket;
-
-        expect(data?.authorization?.myPrivileges?.sort()).toEqual(privileges);
-        expect(data?.parentEntity?.type).toEqual(parentEntityType);
+        await expectBucketRow(seed, userRole, privileges, parentEntityType, userRole ? undefined : anonymous(true, 'bucket'));
       }
     );
+
   });
 
   describe('Access to User Profile reference document', () => {
-    afterAll(async () => {
-      await deleteDocument(documentId);
-      await deleteReferenceOnProfile(refId);
-    });
+    let seed: SeededFile;
     beforeAll(async () => {
-      const refData = await createReferenceOnProfile(
-        TestUserManager.users.qaUser.profileId,
-        TestUser.QA_USER
-      );
-      refId = refData?.data?.createReferenceOnProfile?.id ?? '';
-      await uploadFileOnRef(
-        path.join(__dirname, 'files-to-upload', 'image.png'),
-        refId,
-        TestUser.QA_USER
-      );
-
-      const getDocId = await getProfileDocuments(
-        TestUserManager.users.qaUser.profileId,
-        TestUser.GLOBAL_ADMIN
-      );
-      documentId =
-        getDocId.data?.lookup?.profile?.storageBucket?.documents[0].id ?? '';
+      seed = await seedUserFile('attachment');
     });
 
-    // Arrange
-    // The 'undefined' (unauthenticated) user has profile reference docs READ privileges by default as per discussion for GDPR
-    test.each`
+    test.for`
       userRole                     | privileges                                                                         | expectedStatus
       ${undefined}                 | ${['READ']} | ${200}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']} | ${200}
@@ -141,21 +114,11 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user reference document',
       async ({ userRole, privileges, expectedStatus }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket?.documents[0];
-        const dataAuthorization = data?.authorization;
-
-        expect(dataAuthorization?.myPrivileges?.sort()).toEqual(privileges);
-
-        const restResponse = await getAuthDocument(documentId, userRole);
-        expect(restResponse.status).toEqual(expectedStatus);
+        await expectDocumentRow(seed, userRole, privileges, expectedStatus, userRole ? undefined : anonymous(false, 'document'));
       }
     );
 
-    test.each`
+    test.for`
       userRole                     | privileges                                                                   | parentEntityType
       ${undefined}                 | ${['READ']}                                                                  | ${'USER'}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']}                                                                  | ${'USER'}
@@ -164,51 +127,19 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user profile reference storage bucket',
       async ({ userRole, privileges, parentEntityType }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket;
-
-        expect(data?.authorization?.myPrivileges?.sort()).toEqual(privileges);
-        expect(data?.parentEntity?.type).toEqual(parentEntityType);
+        await expectBucketRow(seed, userRole, privileges, parentEntityType, userRole ? undefined : anonymous(false, 'bucket'));
       }
     );
+
   });
 
   describe('Access to User storage bucket', () => {
-    afterAll(async () => {
-      await deleteDocument(documentId);
-      await deleteReferenceOnProfile(refId);
-    });
+    let seed: SeededFile;
     beforeAll(async () => {
-      const getSpaceStorageId = await getProfileDocuments(
-        TestUserManager.users.qaUser.profileId,
-        TestUser.GLOBAL_ADMIN
-      );
-
-      const storageId =
-        getSpaceStorageId.data?.lookup?.profile?.storageBucket?.id ?? '';
-
-      await uploadFileOnStorageBucket(
-        path.join(__dirname, 'files-to-upload', 'image.png'),
-        storageId,
-        TestUser.QA_USER
-      );
-
-      const getDocId = await getProfileDocuments(
-        TestUserManager.users.qaUser.profileId,
-        TestUser.GLOBAL_ADMIN
-      );
-
-      documentId =
-        getDocId.data?.lookup?.profile?.storageBucket?.documents[0].id ?? '';
+      seed = await seedUserFile('attachment');
     });
 
-    // Arrange
-    // The 'undefined' (unauthenticated) user has profile storageBucket docs READ privileges by default as per discussion for GDPR
-
-    test.each`
+    test.for`
       userRole                     | privileges                                                                         | expectedStatus
       ${undefined}                 | ${['READ']} | ${200}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']} | ${200}
@@ -217,21 +148,11 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user description visual document',
       async ({ userRole, privileges, expectedStatus }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket?.documents[0];
-        const dataAuthorization = data?.authorization;
-
-        expect(dataAuthorization?.myPrivileges?.sort()).toEqual(privileges);
-
-        const restResponse = await getAuthDocument(documentId, userRole);
-        expect(restResponse.status).toEqual(expectedStatus);
+        await expectDocumentRow(seed, userRole, privileges, expectedStatus, userRole ? undefined : anonymous(false, 'document'));
       }
     );
 
-    test.each`
+    test.for`
       userRole                     | privileges                                                                   | parentEntityType
       ${undefined}                 | ${['READ']}                                                                  | ${'USER'}
       ${TestUser.NON_SPACE_MEMBER} | ${['READ']}                                                                  | ${'USER'}
@@ -240,15 +161,9 @@ describe('User - documents', () => {
     `(
       'User: "$userRole" has this privileges: "$privileges" to user description (storageBucket) document',
       async ({ userRole, privileges, parentEntityType }) => {
-        const res = await getProfileDocuments(
-          TestUserManager.users.qaUser.profileId,
-          userRole
-        );
-        const data = res.data?.lookup?.profile?.storageBucket;
-
-        expect(data?.authorization?.myPrivileges?.sort()).toEqual(privileges);
-        expect(data?.parentEntity?.type).toEqual(parentEntityType);
+        await expectBucketRow(seed, userRole, privileges, parentEntityType, userRole ? undefined : anonymous(false, 'bucket'));
       }
     );
+
   });
 });

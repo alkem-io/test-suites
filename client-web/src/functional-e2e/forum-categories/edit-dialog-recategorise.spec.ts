@@ -4,17 +4,11 @@
 // The post is created through the API (GA) and deleted through the API at
 // the end, whatever happened in between.
 import { expect } from '@playwright/test';
-import {
-  createPlatformDiscussion,
-  deletePlatformDiscussion,
-  ForumDiscussionCategory,
-  readPlatformForumDiscussions,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
+import { deletePost, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { createForumDiscussion } from '../forum-discussions/forum-discussions.helpers';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const title = `forum-e2e-move-${Math.random().toString(36).slice(2, 7)}`;
 let discussionId = '';
 let permalink = '';
@@ -22,26 +16,20 @@ let permalink = '';
 const test = createPersonaTest('admin@alkem.io');
 
 test.beforeAll(async () => {
-  await TestUserManager.populateUserModelMap();
-  const forumRes = await readPlatformForumDiscussions(TestUser.GLOBAL_ADMIN);
-  const forumId = forumRes.data?.platform.forum.id;
-  const created = await createPlatformDiscussion(
-    forumId ?? '',
-    {
-      title,
-      description: 'Created by the forum E2E suite.',
-      category: ForumDiscussionCategory.Help,
-    },
-    TestUser.GLOBAL_ADMIN
-  );
-  discussionId = created.data?.createDiscussion?.id ?? '';
-  permalink = created.data?.createDiscussion?.profile?.url ?? '';
+  await TestUserManager.ensure();
+  // Phoenix: a discussion is a text post under the forum's `help` category.
+  const created = await createForumDiscussion('help', {
+    title,
+    description: 'Created by the forum E2E suite.',
+  });
+  discussionId = created.id;
+  permalink = created.url;
   expect(discussionId, 'API discussion creation must succeed').toBeTruthy();
 });
 
 test.afterAll(async () => {
   if (discussionId) {
-    await deletePlatformDiscussion(discussionId, TestUser.GLOBAL_ADMIN);
+    await deletePost(discussionId, TestUser.GLOBAL_ADMIN);
   }
 });
 
@@ -73,14 +61,21 @@ test('TC-E1 — admin recategorises through the edit dialog (US2-AS1/2, SC-002)'
   await expect(page.getByRole('option', { name: 'Q&A' })).toBeVisible();
   await page.getByRole('option', { name: 'Tips & Tricks' }).click();
 
-  const saved = page.waitForResponse(
-    res =>
-      res.url().includes('/graphql') &&
-      res.request().postDataJSON()?.operationName === 'updateDiscussion'
-  );
+  // Phoenix client: a category change is a movePost (ForumMoveDiscussion) to
+  // the new category, then the field update (ForumUpdateDiscussion).
+  const answered = (operationName: string) =>
+    page.waitForResponse(
+      res =>
+        res.url().includes('/graphql') &&
+        res.request().postDataJSON()?.operationName === operationName
+    );
+  const moved = answered('ForumMoveDiscussion');
+  const saved = answered('ForumUpdateDiscussion');
   await dialog.getByRole('button', { name: 'Save Changes' }).click();
-  const savedBody = await (await saved).json();
-  expect(savedBody.errors, `updateDiscussion failed: ${JSON.stringify(savedBody.errors)}`).toBeUndefined();
+  for (const [name, response] of [['ForumMoveDiscussion', moved], ['ForumUpdateDiscussion', saved]] as const) {
+    const body = await (await response).json();
+    expect(body.errors, `${name} failed: ${JSON.stringify(body.errors)}`).toBeUndefined();
+  }
 
   // URL is unchanged after the save
   await expect(page).toHaveURL(new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));

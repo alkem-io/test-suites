@@ -1,8 +1,5 @@
 import { expect } from 'vitest';
-import {
-  CredentialType,
-  RoleName,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { CredentialType, RoleName } from '../legacy';
 import { allowedRoles, CAPABILITIES } from '../../capabilities.data';
 import { bearer } from '../types';
 import type { GroupModule, PerRole } from '../types';

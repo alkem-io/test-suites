@@ -1,520 +1,183 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Applications to join a space (roleset knowledge: the application rules, RS-03).
+ *
+ * Phoenix: `apply(actor, target, answers)` creates an inbound MembershipRequest (state NEW); the lifecycle is
+ * `respondToRequest(id, event)` — admin: approve / reject, then reopen / archive; the applicant's only event on a NEW
+ * application is `reject` (withdraw). Applications are listed by `requests(resource)` (deciders only) and by
+ * `viewer.pendingApplications` (the applicant). Applicants are throwaway users (personas are never mutated by a
+ * membership they keep).
+ */
 import {
-  createApplication,
-  deleteApplication,
-  getRoleSetInvitationsApplications,
-  meQuery,
-} from './application.request.params';
-import { updateSpaceSettings } from '../../journey/space/space.request.params';
-import {
-  deleteUser,
-  reregisterUser,
-} from '../../contributor-management/user/user.request.params';
-import {
-  assignRoleToUser,
-  removeRoleFromUser,
-} from '@functional-api/roleset/roles-request.params';
-import { eventOnRoleSetApplication } from '../roleset-events.request.params';
-import {
-  delay,
-  TestScenarioConfig,
-  TestScenarioFactory,
+  PhoenixErrorCode,
+  readPendingMemberships,
+  RequestState,
+  registerTestUser,
   TestUser,
-  TestUserManager,
+  updateSpaceSettings,
+  type TestUserAccount,
 } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  SpacePrivacyMode,
-  CommunityMembershipPolicy,
-} from '@alkemio/client-lib';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-
-let applicationId = '';
-let subspaceApplicationId = '';
-let applicationData: any;
-let roleSetPendingMemberships: any;
-const isMember = '';
+import { TestScenarioFactory, type OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
+import { getCommunityApplicationsInvitations } from '../roleset.request.params';
+import { createApplication, deleteApplication } from './application.request.params';
+import { eventOnRoleSetApplication } from '../roleset-events.request.params';
+import { rolesOf } from '../roles-request.params';
 
 let baseScenario: OrganizationWithSpaceModel;
 
-const scenarioConfig: TestScenarioConfig = {
-  name: 'application',
-  space: {
-    collaboration: {
-      addTutorialCallouts: false,
-    },
-    settings: {
-      privacy: {
-        mode: SpacePrivacyMode.Public,
-      },
-      membership: {
-        policy: CommunityMembershipPolicy.Applications,
-      },
-    },
-    subspace: {},
-  },
-};
+const pendingApplications = async (user: TestUserAccount) =>
+  (await readPendingMemberships({ session: user.session })).data?.viewer.pendingApplications ?? [];
+
+const spaceApplications = async (spaceId: string) =>
+  (await getCommunityApplicationsInvitations(spaceId)).data?.lookup.roleSet.applications ?? [];
+
+const newApplicant = () => registerTestUser({ prefix: 'applicant' });
 
 beforeAll(async () => {
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-});
-
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  baseScenario = await TestScenarioFactory.createBaseScenario({
+    name: 'application',
+    space: {
+      settings: { privacy: { mode: 'PUBLIC' }, membership: { policy: 'APPLICATIONS' } },
+      subspace: {},
+    },
+  });
 });
 
 describe('Application', () => {
-  afterEach(async () => {
-    await removeRoleFromUser(
-      TestUserManager.users.qaUser.id,
-      baseScenario.space.community.roleSetId,
-      RoleName.Member
-    );
-
-    if (applicationId && applicationId.length === 36) {
-      await deleteApplication(applicationId);
-      applicationId = '';
-    }
-  });
-
   test('should create application', async () => {
-    // Act
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    applicationId = applicationData?.data?.applyForEntryRoleOnRoleSet?.id;
-    const userAppsData = await meQuery(TestUser.QA_USER);
+    const user = await newApplicant();
 
-    const getApp = userAppsData?.data?.me?.communityApplications;
+    const res = await createApplication(baseScenario.space.id, { session: user.session });
+    const request = res.data?.apply.request;
 
-    // Assert
-    expect(applicationData.status).toBe(200);
-    expect(applicationData?.data?.applyForEntryRoleOnRoleSet?.state).toEqual(
-      'new'
-    );
-    expect(getApp).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          application: expect.objectContaining({
-            id: applicationId,
-            state: 'new',
-          }),
-          spacePendingMembershipInfo: { id: baseScenario.space.id },
-        }),
-      ])
-    );
-    expect(getApp).toHaveLength(1);
+    expect(res.error).toBeUndefined();
+    expect(request?.state).toEqual(RequestState.New);
+    const pending = await pendingApplications(user);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ id: request!.id, state: RequestState.New, space: { id: baseScenario.space.id } });
   });
 
   test('should create space application, when previous was REJECTED and ARCHIVED', async () => {
-    // Arrange
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    applicationId = applicationData?.data?.applyForEntryRoleOnRoleSet?.id;
+    const user = await newApplicant();
+    const first = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
+    expect((await eventOnRoleSetApplication(first.id, 'REJECT')).error).toBeUndefined();
+    expect((await eventOnRoleSetApplication(first.id, 'ARCHIVE')).error).toBeUndefined();
 
-    // Reject and Archive Space application
-    await eventOnRoleSetApplication(applicationId, 'REJECT');
-    await eventOnRoleSetApplication(applicationId, 'ARCHIVE');
+    const second = await createApplication(baseScenario.space.id, { session: user.session });
 
-    // Act
-    // Creates application second time
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    const applicationId2 =
-      applicationData?.data?.applyForEntryRoleOnRoleSet?.id;
-
-    const userAppsData = await meQuery(TestUser.QA_USER);
-    const getApp = userAppsData?.data?.me?.communityApplications;
-
-    // Assert
-    expect(applicationData.status).toBe(200);
-    expect(applicationData?.data?.applyForEntryRoleOnRoleSet?.state).toEqual(
-      'new'
-    );
-    expect(getApp).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          application: expect.objectContaining({
-            id: applicationId2,
-            state: 'new',
-          }),
-          spacePendingMembershipInfo: { id: baseScenario.space.id },
-        }),
-      ])
-    );
-    const getAppFiltered =
-      getApp?.filter(app => app.application.state !== 'archived') ?? [];
-    expect(getAppFiltered).toHaveLength(1);
-    await deleteApplication(applicationId2);
+    expect(second.error).toBeUndefined();
+    expect(second.data!.apply.request!.state).toEqual(RequestState.New);
+    expect(second.data!.apply.request!.id).not.toEqual(first.id);
+    const open = (await pendingApplications(user)).filter(a => a.state !== RequestState.Archived);
+    expect(open.map(a => a.id)).toEqual([second.data!.apply.request!.id]);
   });
 
   test('should throw error for creating the same application twice', async () => {
-    // Act
-    const applicationDataOne = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    applicationId =
-      applicationDataOne?.data?.applyForEntryRoleOnRoleSet?.id ?? '';
+    const user = await newApplicant();
+    expect((await createApplication(baseScenario.space.id, { session: user.session })).error).toBeUndefined();
 
-    const applicationDataTwo = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
+    const again = await createApplication(baseScenario.space.id, { session: user.session });
 
-    // Assert
-    expect(applicationDataTwo.error?.errors[0].message).toContain(
-      'Application not possible: An open application already exists for actor'
-    );
+    expect(again.error?.errors[0].code).toBe(PhoenixErrorCode.CONFLICT);
   });
 
+  // Phoenix: the applicant withdraws (`reject`); the application leaves the open lists.
   test('should remove application', async () => {
-    // Arrange
-    // The pending-applications list is readable only by those who decide
-    // applications (GRANT holders), so it is counted as the platform admin,
-    // never as the applying QA_USER — a plain member's read is refused and
-    // the optional chains below would silently compare undefined to undefined.
-    const applicationsBeforeCreateDelete =
-      await getRoleSetInvitationsApplications(
-        baseScenario.space.community.roleSetId
-      );
-    const countAppBeforeCreateDelete =
-      applicationsBeforeCreateDelete?.data?.lookup?.roleSet?.applications
-        .length;
-    expect(countAppBeforeCreateDelete).toEqual(expect.any(Number));
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    applicationId = applicationData?.data?.applyForEntryRoleOnRoleSet?.id;
+    const user = await newApplicant();
+    const openBefore = (await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New).length;
+    const request = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
+    expect((await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New)).toHaveLength(openBefore + 1);
 
-    // Act
-    await deleteApplication(applicationId);
-    await delay(300);
-    const userAppsData = await meQuery(TestUser.QA_USER);
-    const getApp = userAppsData?.data?.me?.communityApplications;
-    const applicationsAfterCreateDelete =
-      await getRoleSetInvitationsApplications(
-        baseScenario.space.community.roleSetId
-      );
-    const countAppAfterCreateDelete =
-      applicationsAfterCreateDelete?.data?.lookup?.roleSet?.applications.length;
+    expect((await deleteApplication(request.id, { session: user.session })).error).toBeUndefined();
 
-    // Assert
-    expect(countAppAfterCreateDelete).toEqual(expect.any(Number));
-    expect(countAppAfterCreateDelete).toEqual(countAppBeforeCreateDelete);
-    expect(getApp).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: applicationId,
-        }),
-      ])
-    );
-    expect(getApp).toHaveLength(0);
-    // Unset the application Id so that afterEach does not try to delete it again
-    applicationId = '';
+    expect((await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New)).toHaveLength(openBefore);
+    expect(await pendingApplications(user)).toHaveLength(0);
   });
 
-  // Bug - user subspace application can be approved, when he/she is not member of the parent community
-  // https://app.zenspace.com/workspaces/alkemio-5ecb98b262ebd9f4aec4194c/issues/alkem-io/client-web/1148
-  test.skip('should throw error for APPROVING subspace application, when user is not space member', async () => {
-    // Arrange
-    // Create subspace application
-    applicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId
-    );
-    const createAppData = applicationData?.data?.applyForEntryRoleOnRoleSet;
-    subspaceApplicationId = createAppData?.id;
-
-    // Act
-    // Approve subspace application
-    const event = await eventOnRoleSetApplication(
-      subspaceApplicationId,
-      'APPROVE'
-    );
-
-    // Assert
-    expect(event.status).toBe(200);
-    expect(event.error?.errors[0].message).toContain('Error');
-  });
+  // Kept skipped from legacy (client-web#1148); in Phoenix the non-member case is the combined flow (RS-69), covered by
+  // hierarchy-parity/application-hierarchy-parity.it-spec.ts.
+  test.skip('should throw error for APPROVING subspace application, when user is not space member', () => {});
 
   test('User should not be able to approve own application', async () => {
-    // Act
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-    const createAppData = applicationData?.data?.applyForEntryRoleOnRoleSet;
-    const applicationSpaceId = createAppData?.id;
+    const user = await newApplicant();
+    const request = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
+    expect(request.availableEvents).not.toContain('approve');
 
-    await eventOnRoleSetApplication(
-      applicationSpaceId,
-      'APPROVE',
-      TestUser.QA_USER
-    );
-    const userAppsData = await meQuery(TestUser.QA_USER);
+    const res = await eventOnRoleSetApplication(request.id, 'APPROVE', { session: user.session });
 
-    const applicationState =
-      userAppsData?.data?.me?.communityApplications[0].application.state;
-
-    // Assert
-    expect(applicationState).toEqual('new');
-
-    await deleteApplication(applicationSpaceId);
+    expect(res.error?.errors[0].code).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect((await pendingApplications(user)).find(a => a.id === request.id)?.state).toEqual(RequestState.New);
   });
 
-  // Skip until implemented a solution to stabalize test suites triggered after user deletion
-  test('should return applications after user is removed', async () => {
-    // Arrange
-    const applicationsBeforeCreateDelete =
-      await getRoleSetInvitationsApplications(
-        baseScenario.space.community.roleSetId
-      );
-    const countAppBeforeCreateDelete =
-      applicationsBeforeCreateDelete?.data?.lookup?.roleSet?.applications
-        .length;
-    expect(countAppBeforeCreateDelete).toEqual(expect.any(Number));
-
-    applicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.QA_USER
-    );
-
-    applicationId = applicationData?.data?.applyForEntryRoleOnRoleSet?.id;
-
-    // Act
-    await deleteUser(TestUserManager.users.qaUser.id);
-
-    const applicationsAfterCreateDelete =
-      await getRoleSetInvitationsApplications(
-        baseScenario.space.community.roleSetId
-      );
-    const countAppAfterCreateDelete =
-      applicationsAfterCreateDelete?.data?.lookup?.roleSet?.applications.length;
-
-    // Assert
-    expect(countAppAfterCreateDelete).toEqual(expect.any(Number));
-    expect(countAppAfterCreateDelete).toEqual(countAppBeforeCreateDelete);
-
-    // Fully re-register the user so subsequent tests work
-    await reregisterUser('qa.user@alkem.io', 'qa', 'user');
-  });
+  // PHOENIX GAP: users cannot be deleted (no deleteUser mutation).
+  test.skip('should return applications after user is removed', () => {});
 });
 
 describe('Application-flows', () => {
-  // For the tests of this suite is used non-space member user. The reason is that, in the previous suite, the qa.user is deleted and recreated, which causes the user to not be possible to be assigned as initiallization is done in the beginning of the file.
+  let user: TestUserAccount;
+  let spaceApplicationId = '';
+
   beforeAll(async () => {
-    await assignRoleToUser(
-      TestUserManager.users.nonSpaceMember.id,
-      baseScenario.space.community.roleSetId,
-      RoleName.Member
-    );
+    user = await newApplicant();
+    expect((await updateSpaceSettings(baseScenario.subspace.id, { membership_policy: 'applications' }, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
   });
 
-  afterEach(async () => {
-    await removeRoleFromUser(
-      TestUserManager.users.qaUser.id,
-      baseScenario.subspace.community.roleSetId,
-      RoleName.Member
-    );
-    if (subspaceApplicationId.length === 36) {
-      await deleteApplication(subspaceApplicationId);
-    }
-    if (applicationId.length === 36) {
-      await deleteApplication(applicationId);
-    }
-  });
-
+  // A parent member's subspace application (single target). The non-member cases (RS-68 / RS-69 combined flow) are
+  // in hierarchy-parity/application-hierarchy-parity.it-spec.ts.
   test('should create application on subspace', async () => {
-    // Act
-    await updateSpaceSettings(baseScenario.subspace.id, {
-      membership: {
-        policy: CommunityMembershipPolicy.Applications,
-      },
-    });
+    const spaceApplication = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
+    spaceApplicationId = spaceApplication.id;
+    expect((await eventOnRoleSetApplication(spaceApplicationId, 'APPROVE')).error).toBeUndefined();
 
-    applicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
-    );
-    const createAppData = applicationData.data?.applyForEntryRoleOnRoleSet;
-    subspaceApplicationId = createAppData?.id;
-
-    // Assert
-    expect(applicationData.status).toBe(200);
-    expect(createAppData.state).toEqual('new');
+    const res = await createApplication(baseScenario.subspace.id, { session: user.session });
+    expect(res.error).toBeUndefined();
+    expect(res.data!.apply.request!.state).toEqual(RequestState.New);
+    await deleteApplication(res.data!.apply.request!.id, { session: user.session });
   });
 
   test('should return correct membershipUser applications', async () => {
-    // Act
-    // Create subspace application
-    applicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
+    const request = (await createApplication(baseScenario.subspace.id, { session: user.session })).data!.apply.request!;
+
+    const pending = await pendingApplications(user);
+
+    expect(pending).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: request.id, state: RequestState.New, space: { id: baseScenario.subspace.id } }),
+      ])
     );
-    const createAppData = applicationData?.data?.applyForEntryRoleOnRoleSet;
-    subspaceApplicationId = createAppData?.id;
-
-    const userAppsData = await meQuery(TestUser.NON_SPACE_MEMBER);
-
-    const roleData = userAppsData?.data?.me?.communityApplications;
-    const subspaceAppOb = [
-      expect.objectContaining({
-        application: expect.objectContaining({
-          id: subspaceApplicationId,
-          state: 'new',
-          isFinalized: false,
-          nextEvents: ['APPROVE', 'REJECT'],
-        }),
-        spacePendingMembershipInfo: expect.objectContaining({
-          id: baseScenario.subspace.id,
-        }),
-      }),
-    ];
-
-    const filteredroleData =
-      roleData?.filter(app => app.application.state == 'new') ?? [];
-
-    // Assert
-    expect(filteredroleData).toEqual(expect.arrayContaining(subspaceAppOb));
+    // The decider sees the decision events; the applicant only the withdrawal.
+    expect((await spaceApplications(baseScenario.subspace.id)).find(a => a.id === request.id)?.nextEvents.sort()).toEqual(['approve', 'reject']);
+    expect(pending.find(a => a.id === request.id)?.availableEvents).toEqual(['reject']);
+    await deleteApplication(request.id, { session: user.session });
   });
 
   test('should return updated membershipUser applications', async () => {
-    // Act
-    // Create subspace application
-    applicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
-    );
-    const createAppData = applicationData?.data?.applyForEntryRoleOnRoleSet;
-    subspaceApplicationId = createAppData?.id;
+    const request = (await createApplication(baseScenario.subspace.id, { session: user.session })).data!.apply.request!;
 
-    // Remove subspace application
-    await deleteApplication(subspaceApplicationId);
+    await deleteApplication(request.id, { session: user.session });
 
-    // Update space application state
-    await eventOnRoleSetApplication(applicationId, 'REJECT');
-
-    const userAppsDataAfter = await meQuery(TestUser.NON_SPACE_MEMBER);
-    const roleDataAfter = userAppsDataAfter?.data?.me?.communityApplications;
-
-    const subspaceAppOb = [
-      {
-        application: {
-          id: subspaceApplicationId,
-          state: 'new',
-        },
-        spacePendingMembershipInfo: { id: baseScenario.subspace.id },
-      },
-    ];
-
-    // Assert
-    expect(roleDataAfter).not.toContain(subspaceAppOb);
-
-    // Unset the subspaceApplicationId so that afterEach does not try to delete it again
-    subspaceApplicationId = '';
+    expect((await pendingApplications(user)).map(a => a.id)).not.toContain(request.id);
   });
 
   test('should approve subspace application, when space application is APPROVED and applications are allowed', async () => {
-    // Arrange
-    // Create + approve space application
-    const spaceApplicationData = await createApplication(
-      baseScenario.space.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
-    );
+    const request = (await createApplication(baseScenario.subspace.id, { session: user.session })).data!.apply.request!;
 
-    if (spaceApplicationData?.data?.applyForEntryRoleOnRoleSet) {
-      applicationId =
-        spaceApplicationData?.data?.applyForEntryRoleOnRoleSet?.id;
-      await eventOnRoleSetApplication(applicationId, 'APPROVE');
-    }
+    const res = await eventOnRoleSetApplication(request.id, 'APPROVE');
 
-    await updateSpaceSettings(baseScenario.subspace.id, {
-      privacy: {
-        mode: SpacePrivacyMode.Public,
-      },
-      membership: {
-        policy: CommunityMembershipPolicy.Applications,
-      },
-    });
-
-    // Create subspace application
-    const subspaceApplicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
-    );
-
-    subspaceApplicationId = 'NotRetrieved';
-    if (subspaceApplicationData?.data?.applyForEntryRoleOnRoleSet) {
-      subspaceApplicationId =
-        subspaceApplicationData?.data?.applyForEntryRoleOnRoleSet?.id;
-    }
-    expect(subspaceApplicationId.length).toEqual(36);
-    if (subspaceApplicationId.length !== 36) {
-      throw new Error('Subspace application failed to create');
-    }
-
-    // Act
-    // Approve subspace application
-    const subspaceApplicationEventResponse = await eventOnRoleSetApplication(
-      subspaceApplicationId,
-      'APPROVE'
-    );
-
-    const subspaceApplication =
-      subspaceApplicationEventResponse?.data?.eventOnApplication;
-
-    // Assert
-    expect(subspaceApplicationEventResponse.status).toBe(200);
-    expect(subspaceApplication?.state).toContain('approved');
-    expect(isMember).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: TestUserManager.users.nonSpaceMember.id,
-        }),
-      ])
-    );
+    expect(res.error).toBeUndefined();
+    expect(res.data!.respondToRequest.request!.state).toEqual(RequestState.Approved);
+    expect(await rolesOf(baseScenario.subspace.id, user.id)).toContain('member');
   });
 
+  // Phoenix: there is no delete; the subspace application is withdrawn and the subspace has no open application left.
   test('should be able to remove subspace application, when space application is removed', async () => {
-    // Create subspace application
-    applicationData = await createApplication(
-      baseScenario.subspace.community.roleSetId,
-      TestUser.NON_SPACE_MEMBER
-    );
-    const createAppData = applicationData?.data?.applyForEntryRoleOnRoleSet;
-    subspaceApplicationId = createAppData?.id;
+    const other = await newApplicant();
+    const space = (await createApplication(baseScenario.space.id, { session: other.session })).data!.apply.request!;
+    await eventOnRoleSetApplication(space.id, 'APPROVE');
+    const subspace = (await createApplication(baseScenario.subspace.id, { session: other.session })).data!.apply.request!;
 
-    // Remove Space application
-    if (applicationId && applicationId.length === 36) {
-      await deleteApplication(applicationId);
-    }
-    // Act
-    // Remove subspace application
-    await deleteApplication(subspaceApplicationId);
-    roleSetPendingMemberships = await getRoleSetInvitationsApplications(
-      baseScenario.subspace.community.roleSetId
-    );
-    const applications =
-      roleSetPendingMemberships?.data?.lookup.roleSet.applications;
+    expect((await deleteApplication(subspace.id, { session: other.session })).error).toBeUndefined();
 
-    // Assert
-    expect(applications).toHaveLength(0);
-    expect(isMember).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: TestUserManager.users.nonSpaceMember.id,
-        }),
-      ])
-    );
-
-    // Unset the subspaceApplicationId so that afterEach does not try to delete it again
-    applicationId = '';
-    subspaceApplicationId = '';
+    const open = (await spaceApplications(baseScenario.subspace.id)).filter(a => a.state === RequestState.New);
+    expect(open).toHaveLength(0);
   });
 });

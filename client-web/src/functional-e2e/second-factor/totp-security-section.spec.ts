@@ -1,3 +1,7 @@
+// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
+// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
+// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
+// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // The authenticator app, end to end in the browser: enrolled from Security,
@@ -12,19 +16,7 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import {
-  clearAddressCounters,
-  createThrowawayUser,
-  credentialTypes,
-  deleteThrowawayUser,
-  findBffSessionIdBySub,
-  mutateBffSession,
-  readBffSession,
-  readSecondFactorRequirement,
-  totpCode,
-  wrongTotpCode,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { clearAddressCounters, createThrowawayUser, credentialTypes, deleteThrowawayUser, findBffSessionIdBySub, mutateBffSession, readBffSession, readSecondFactorRequirement, totpCode, wrongTotpCode, type ThrowawayUser } from '@alkemio/tests-lib';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import {
   goToHomeButton,
@@ -67,6 +59,7 @@ const requirementOf = async (pageOrContext: Page | BrowserContext) => {
 };
 
 test.describe('US1 — the authenticator app in Security', () => {
+  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.beforeAll(async () => {
     usersAdminToken = (await roleTokens()).usersAdmin;
     user = await createThrowawayUser('totpui');

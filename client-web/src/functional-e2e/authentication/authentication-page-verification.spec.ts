@@ -18,7 +18,7 @@ import {
 } from './common-authentication-page-elements';
 import { UniqueIDGenerator } from '@alkemio/tests-lib';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 test.describe('Authentication - Page Element Verification', () => {
   test.beforeEach(async ({ context }) => {

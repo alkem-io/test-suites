@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, inject } from 'vitest';
-import {
-  clearAddressCounters,
-  createThrowawayUser,
-  deleteThrowawayUsers,
-  readServedUser,
-  type ThrowawayUser,
-} from '@alkemio/tests-lib';
+import { clearAddressCounters, createThrowawayUser, deleteThrowawayUsers, readServedUser, type ThrowawayUser } from './phoenix-gap';
 
 /** The run's role tokens (seeded once by the project's global setup). */
 export const roleTokens = () => inject('secondFactor').tokens;

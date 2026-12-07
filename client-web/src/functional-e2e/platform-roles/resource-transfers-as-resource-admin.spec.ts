@@ -7,19 +7,33 @@
 // Innovation Pack, and a second organization as the target), so nothing real
 // moves on the day the defects below are fixed and the transfers go through.
 import { expect } from '@playwright/test';
-import {
-  createInnovationPack,
-  createOrganization,
-  deleteInnovationPack,
-  deleteOrganization,
-  platformRoleEmail,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// PHOENIX GAP: the fixtures cannot be built — Phoenix has no organization creation (createOrganization is
+// deferred, see internal/adapter/graphql/schema/actors.graphql header) and no innovation-pack creation, and no
+// account-to-account transfer mutation (no transfer* in the schema).
+// CLIENT GAP: Administration → Conversions & Transfers is on legacy GraphQL in the phoenix client
+// (domain/platformAdmin/management/transfer/* → '@/core/apollo/generated/apollo-hooks').
+const GAP = 'PHOENIX GAP: no organization / innovation pack creation, no transfers; CLIENT GAP: legacy transfer page';
+const createOrganization = async (
+  _displayName: string,
+  _nameID: string
+): Promise<{ data?: { createOrganization: { id: string; nameID: string } } }> => {
+  throw new Error(GAP);
+};
+const createInnovationPack = async (
+  _accountId: string,
+  _displayName: string,
+  _nameID: string
+): Promise<{ data?: { createInnovationPack: { id: string; nameID: string } } }> => {
+  throw new Error(GAP);
+};
+const deleteInnovationPack = async (_id: string): Promise<void> => undefined;
+const deleteOrganization = async (_id: string): Promise<void> => undefined;
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const asResourceAdmin = createPersonaTest(platformRoleEmail('PLATFORM_RESOURCE_ADMIN'));
 
 let scenario: OrganizationWithSpaceModel;
@@ -27,6 +41,7 @@ let target: { id: string; nameID: string; displayName: string };
 let pack: { id: string; nameID: string };
 
 asResourceAdmin.describe('PLATFORM_RESOURCE_ADMIN — transfers from the Administration section', () => {
+  asResourceAdmin.skip(true, GAP);
   asResourceAdmin.describe.configure({ mode: 'serial' });
 
   asResourceAdmin.beforeAll(async () => {

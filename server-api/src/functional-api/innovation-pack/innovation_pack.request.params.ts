@@ -1,44 +1,21 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+ 
+import { TestUser, type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
+
+/**
+ * PHOENIX GAP: innovation packs cannot be created or deleted through Phoenix's API. Phoenix serves only the minimal
+ * pack face a template's scope answers (`type InnovationPack implements Node { id, entityType, about }`,
+ * phoenix/internal/adapter/graphql/schema/boot.graphql:96-97) and lists packs through `library(filter: { itemType:
+ * INNOVATION_PACK })`; there is no createInnovationPack / deleteInnovationPack mutation. Kept under the legacy names.
+ */
+const gap = (what: string): GraphqlResult<any> =>
+  ({ data: undefined, error: { status: 0, errors: [{ message: `PHOENIX GAP: ${what} is not served`, code: 'UNAVAILABLE', path: [what] }] } }) as any;
 
 export const createInnovationPack = async (
-  displayName: string,
-  nameID: string,
-  providerID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.createInnovationPack(
-      {
-        data: {
-          accountID: providerID,
-          profileData: { displayName },
-          nameID,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+  _displayName: string,
+  _nameID: string,
+  _providerID: string,
+  _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => gap('createInnovationPack');
 
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const deleteInnovationPack = async (
-  innovationPackId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.deleteInnovationPack(
-      {
-        innovationPackId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const deleteInnovationPack = async (_innovationPackId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  gap('deleteInnovationPack');

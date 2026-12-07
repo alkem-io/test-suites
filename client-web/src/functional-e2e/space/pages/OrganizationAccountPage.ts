@@ -4,7 +4,7 @@ export class OrganizationAccountPage {
   constructor(
     private page: Page,
     private baseUrl: string = process.env.ALKEMIO_BASE_URL ||
-      'http://localhost:3000'
+      'http://localhost:3400'
   ) {}
 
   async goto(organizationNameId: string) {

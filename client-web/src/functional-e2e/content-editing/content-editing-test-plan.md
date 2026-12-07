@@ -142,7 +142,7 @@ The original rulings follow, unchanged.
 - **Evidence.**
   - The server answers `collaboraEditorUrl` with `AxiosError: Request failed with status code 401` (GraphQL `UNSPECIFIED`). The editor dialog shows "The document editor is temporarily unavailable. Request failed with status code 401".
   - wopi-service's own log shows `POST /wopi/token` and `GET /wopi/files/<id>/lock-status` answered `401` in microseconds, from the Docker gateway address.
-  - The host-run server process has no `WOPI_SERVICE_URL` set, so `storage.collabora.wopi_service_url` falls back to its default `http://localhost:3000`, the Traefik gateway, which strips the trusted `X-Alkemio-Actor-Id` header the token endpoint requires.
+  - The host-run server process has no `WOPI_SERVICE_URL` set, so `storage.collabora.wopi_service_url` falls back to its default `http://localhost:3400`, the Traefik gateway, which strips the trusted `X-Alkemio-Actor-Id` header the token endpoint requires.
   - Calling wopi-service directly on its mapped port with that header returns a token and editor URL.
 - **Attribution.** Environment: the local server's configuration. Not a product defect (the config default is for the in-cluster layout).
 - **Needed to run E9 on this stack.** Set `WOPI_SERVICE_URL=http://localhost:<host port of alkemio_dev_wopi_service>` on the host-run server and restart it (`docker port alkemio_dev_wopi_service`; 32783 on the day of the build, an ephemeral port). Then run `pnpm -C server-api run test:collabora` (it must go green first) and `--project='Content editing'`.

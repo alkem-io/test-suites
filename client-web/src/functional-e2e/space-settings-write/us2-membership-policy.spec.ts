@@ -3,8 +3,7 @@
 // open → applications → invitations → open.
 
 import { test, expect } from '@playwright/test';
-import { CommunityMembershipPolicy, TestUserManager } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager } from '@alkemio/tests-lib';
 import {
   baseUrl,
   calloutHeading,
@@ -21,6 +20,7 @@ import {
   seedSettingsScenario,
   serverSettings,
 } from './space-settings-write.helpers';
+import { CommunityMembershipPolicy, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * The admin changes the membership policy of a PUBLIC Space; the oracle is

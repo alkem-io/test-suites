@@ -18,16 +18,11 @@
 // spec source: specs/029-detect-signup-language/repos.yaml -> tracks (US5)
 
 import { test, expect, Page } from '@playwright/test';
-import {
-  deletePlatformInvitation,
-  readRoleSetPlatformInvitations,
-  TestScenarioConfig,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { respondToRequest, RequestEvent, readRequests } from '@alkemio/tests-lib';
 import { BASE_URL, languageConfig } from './helpers';
 import { ADMIN_STATE } from './authState';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 // Endonyms for the eligible language codes, as the Select renders them
 // (crd-common `languages.<code>`).
@@ -81,17 +76,16 @@ async function resolveSpace(_page: Page): Promise<{ nameId: string; roleSetId: s
  * suggestedLanguage, or null when none was recorded.
  */
 async function readSuggestedLanguage(page: Page, email: string): Promise<string | null> {
-  const { roleSetId } = await resolveSpace(page);
-  const data = must(
-    await readRoleSetPlatformInvitations(roleSetId, await sessionActor(page)),
-    'read the role set platform invitations'
-  );
-  const invitations: Array<{ id: string; email: string; suggestedLanguage?: string | null }> =
-    data?.lookup?.roleSet?.platformInvitations ?? [];
-  const invite = invitations.find(i => i.email.toLowerCase() === email.toLowerCase());
-  expect(invite, `no PlatformInvitation was persisted for ${email}`).toBeTruthy();
+  // Phoenix: an email invitation is a MembershipRequest on the space carrying
+  // `email` and `language` (both in the lib's MembershipRequestFields).
+  const { roleSetId: spaceId } = await resolveSpace(page);
+  const data = must(await readRequests({ resource: spaceId }, await sessionActor(page)), 'read the space invitations');
+  const invite = data.requests.edges
+    .map(edge => edge.node)
+    .find(node => node.email?.toLowerCase() === email.toLowerCase());
+  expect(invite, `no invitation was persisted for ${email}`).toBeTruthy();
   createdInvitationIds.push(invite!.id);
-  return invite!.suggestedLanguage ?? null;
+  return invite!.language ?? null;
 }
 
 async function openInviteDialog(page: Page): Promise<void> {
@@ -150,15 +144,15 @@ test.describe('US5 — inviter suggests Dutch (compose-time)', () => {
         try {
           const actor = await sessionActor(ctx);
           for (const id of createdInvitationIds) {
-            must(await deletePlatformInvitation(id, actor), `delete platform invitation ${id}`);
+            // Phoenix: no invitation delete — the inviter cancels it.
+            must(await respondToRequest(id, RequestEvent.CANCEL, actor), `cancel invitation ${id}`);
           }
         } finally {
           await ctx.close();
         }
       }
     } finally {
-      // The space and its organization go even if an invitation delete failed;
-      // that failure still surfaces from the try above.
+      // PHOENIX GAP: spaces cannot be deleted (cleanUpBaseScenario is a no-op).
       if (baseScenario) await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     }
   });

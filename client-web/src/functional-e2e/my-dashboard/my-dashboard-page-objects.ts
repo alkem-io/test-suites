@@ -4,7 +4,7 @@ import {
   userMenuAvatar,
 } from '../authentication/common-authentication-page-elements';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
  * The session is signed in — wherever the app landed. After sign-in the

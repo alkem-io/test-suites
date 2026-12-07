@@ -1,15 +1,20 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  createWhiteboardFramedCallout,
-  entitleSpaceForWhiteboardMultiUser,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-  type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { phoenixGap, type LegacyAny } from './phoenix-gap';
+
+/** PHOENIX GAP: Phoenix whiteboards are COLLAB documents; openDocument answers UNAVAILABLE on this stack (collab sessions are not configured) and the Yjs peer helper (connectWhiteboardPeer) was removed from the lib. */
+export const WHITEBOARD_COLLAB_GAP =
+  'PHOENIX GAP: Phoenix whiteboards are COLLAB documents; openDocument answers UNAVAILABLE on this stack (collab sessions are not configured) and the Yjs peer helper (connectWhiteboardPeer) was removed from the lib';
+export type WhiteboardPeer = LegacyAny;
+export type RawElement = LegacyAny;
+export const connectWhiteboardPeer: (args: LegacyAny) => Promise<WhiteboardPeer> =
+  phoenixGap('connectWhiteboardPeer', 'the collaboration-service Yjs peer was removed from the lib');
+const createWhiteboardFramedCallout: (...args: unknown[]) => Promise<{ calloutId: string; whiteboardId: string }> =
+  phoenixGap('createWhiteboardFramedCallout', 'a whiteboard is a COLLAB document whose session is UNAVAILABLE on this stack');
+const entitleSpaceForWhiteboardMultiUser = phoenixGap('entitleSpaceForWhiteboardMultiUser', 'no multi-user whiteboard plan on Phoenix');
 import { baseUrl } from '../helpers/space-access.helper';
 import { getWhiteboardEditorDialog } from '../templates-CRD/template-types/forms/whiteboards/whiteboard-dialog';
+import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Shared by the whiteboard-collaboration walks (excalidraw-yjs#13): the Space

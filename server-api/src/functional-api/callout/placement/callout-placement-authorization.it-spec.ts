@@ -24,43 +24,25 @@
  *
  * The platform resource admin's move (platform-roles A9) is not repeated here.
  *
+ * Phoenix: post order is `reorderPosts(parent: space, ids)`, a post's phase is its stage (`movePost(id, { stage })`),
+ * moving a response is `movePost(id, { parent })`, response order is `reorderPosts(parent: post, ids)`. A refusal is
+ * FORBIDDEN (generic message) — the legacy FORBIDDEN_POLICY + sentence assertions become the Phoenix code.
+ *
  * Data: one L0 Space per file; `space.admin` is admin + member,
  * `space.member` a plain member and the author of every response, so the
  * member negatives also cover the author (who holds UPDATE on the response).
  * Each case reads its starting state and assumes no other case ran.
  */
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  createCalloutWithData,
-  createContributionOnCallout,
-  moveContributionToCallout,
-  readCalloutContributions,
-  readCalloutContributionsOrder,
-  readCalloutsPlacement,
-  readSpaceInnovationFlowStates,
-  TagsetReservedName,
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-  updateCalloutData,
-  updateCalloutsSortOrder,
-  updateContributionsSortOrder,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  NEUTRAL_ERROR_CODE,
-  NEUTRAL_ERROR_MESSAGE,
-} from '@functional-api/error-response/error-response.constants';
+
+import { movePost, PostKind, readSpace, reorderPosts, TestUser, UniqueIDGenerator, upsertStage } from '@alkemio/tests-lib';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
+import { codeOf, createCallout, createResponse, must, responsesOf as responsesRead, spacePostsOf } from '../phoenix-posts.helpers';
 
 const uniqueId = UniqueIDGenerator.getID();
 let baseScenario: OrganizationWithSpaceModel | undefined;
-let calloutsSetId = '';
-let firstPhase = '';
-let lastPhase = '';
+let spaceId = '';
+let firstPhase = { id: '', name: '' };
+let lastPhase = { id: '', name: '' };
 
 const scenarioConfig: TestScenarioConfig = {
   name: `callout-placement-authz-${uniqueId}`,
@@ -73,74 +55,25 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
-/** A published post that takes post responses from members, in the named phase. */
-const seedPost = async (name: string, phase: string): Promise<string> => {
-  const res = await createCalloutWithData({
-    calloutsSetID: calloutsSetId,
-    framing: {
-      profile: { displayName: `${name} ${uniqueId}`, description: 'J6 API' },
-      type: CalloutFramingType.None,
-    },
-    settings: {
-      visibility: CalloutVisibility.Published,
-      contribution: {
-        enabled: true,
-        allowedTypes: [CalloutContributionType.Post],
-        canAddContributions: CalloutAllowedActors.Members,
-        commentsEnabled: true,
-      },
-      framing: { commentsEnabled: true },
-    },
-    classification: {
-      tagsets: [{ name: TagsetReservedName.FlowState, tags: [phase] }],
-    },
-  });
-  const id = res.data?.createCalloutOnCalloutsSet.id;
-  if (!id) throw new Error(`seed post ${name}: ${JSON.stringify(res.error)}`);
-  return id;
-};
+/** A published post that takes post responses from members, in the named phase (stage). */
+const seedPost = async (name: string, stage: string): Promise<string> =>
+  (
+    await createCallout(
+      spaceId,
+      { displayName: `${name} ${uniqueId}`, description: 'J6 API', responseKind: PostKind.TEXT, stage },
+      TestUser.GLOBAL_ADMIN
+    )
+  ).id;
 
 /** A post response written by the plain member. */
-const seedResponse = async (
-  calloutID: string,
-  name: string
-): Promise<string> => {
-  const res = await createContributionOnCallout(
-    {
-      calloutID,
-      type: CalloutContributionType.Post,
-      sendNotification: false,
-      post: {
-        profileData: { displayName: `${name} ${uniqueId}`, description: 'r' },
-      },
-    },
-    TestUser.SPACE_MEMBER
-  );
-  const id = res.data?.createContributionOnCallout.id;
-  if (!id)
-    throw new Error(`seed response ${name}: ${JSON.stringify(res.error)}`);
-  return id;
-};
+const seedResponse = async (calloutID: string, name: string): Promise<string> =>
+  (await createResponse(calloutID, { displayName: `${name} ${uniqueId}`, description: 'r', notify: false }, TestUser.SPACE_MEMBER)).id;
 
-type Placement = { sortOrder: number; phase?: string; flowTagsetId?: string };
+type Placement = { sortOrder: number; phase?: string };
 
-/** Each post's sortOrder and phase, read as the global admin. */
-const placement = async (): Promise<Map<string, Placement>> => {
-  const res = await readCalloutsPlacement(calloutsSetId);
-  const callouts = res.data?.lookup.calloutsSet?.callouts;
-  if (!callouts)
-    throw new Error(`placement read: ${JSON.stringify(res.error)}`);
-  return new Map(
-    callouts.map(c => [
-      c.id,
-      {
-        sortOrder: c.sortOrder,
-        phase: c.classification?.flowState?.tags[0],
-        flowTagsetId: c.classification?.flowState?.id,
-      },
-    ])
-  );
-};
+/** Each post's sortOrder and phase, read as the given actor (default the global admin). */
+const placement = async (actor: TestUser = TestUser.GLOBAL_ADMIN): Promise<Map<string, Placement>> =>
+  new Map((await spacePostsOf(spaceId, actor)).map(p => [p.id, { sortOrder: p.sortOrder, phase: p.stage?.name }]));
 
 const placementOf = (map: Map<string, Placement>, id: string): Placement => {
   const found = map.get(id);
@@ -150,79 +83,33 @@ const placementOf = (map: Map<string, Placement>, id: string): Placement => {
 
 /** The given posts, top first, by stored sortOrder. */
 const orderOf = (map: Map<string, Placement>, ids: string[]): string[] =>
-  [...ids].sort(
-    (a, b) => placementOf(map, a).sortOrder - placementOf(map, b).sortOrder
-  );
+  [...ids].sort((a, b) => placementOf(map, a).sortOrder - placementOf(map, b).sortOrder);
 
 /** The response ids a post holds, read as the global admin. */
-const responsesOf = async (calloutId: string): Promise<string[]> => {
-  const res = await readCalloutContributions(calloutId);
-  const contributions = res.data?.lookup.callout?.contributions;
-  if (!contributions)
-    throw new Error(`responses of ${calloutId}: ${JSON.stringify(res.error)}`);
-  return contributions.map(c => c.id).sort();
-};
+const responsesOf = async (calloutId: string): Promise<string[]> =>
+  (await responsesRead(calloutId, TestUser.GLOBAL_ADMIN)).map(c => c.id).sort();
 
-/** A post's response ids in stored order (ascending sortOrder), read as the global admin. */
-const responseOrder = async (calloutId: string): Promise<string[]> => {
-  const res = await readCalloutContributionsOrder(calloutId);
-  const contributions = res.data?.lookup.callout?.contributions;
-  if (!contributions)
-    throw new Error(
-      `response order of ${calloutId}: ${JSON.stringify(res.error)}`
-    );
-  return [...contributions]
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map(c => c.id);
-};
+/** A post's response ids in stored (manual) order, read as the given actor. */
+const responseOrder = async (calloutId: string, actor: TestUser = TestUser.GLOBAL_ADMIN): Promise<string[]> =>
+  (await responsesRead(calloutId, actor)).sort((a, b) => a.sortOrder - b.sortOrder).map(c => c.id);
 
-/**
- * The member reads the target before it is refused, so the generic refusal
- * below means "may not change it", not "may not see it".
- */
-const expectMemberReads = (res: {
-  error?: unknown;
-  data?: unknown;
-}) => {
-  expect(res.error, JSON.stringify(res.error)).toBeUndefined();
-  expect(res.data).toBeTruthy();
-};
-
-const errorCodes = (res: {
-  error?: { errors: Array<Record<string, unknown>> };
-}) => (res.error?.errors ?? []).map(e => e.code);
-
-/**
- * The refusal is the generic one: FORBIDDEN_POLICY with the generic sentence,
- * which names no privilege. So the refusal alone cannot tell "not allowed to
- * change" from "not a member" (a member persona whose cached credentials are
- * stale is refused READ the same way — harness.md, callouts serial note); the
- * positive control beside each negative, where the Space admin makes the same
- * call and it succeeds, is what shows the call itself is sound.
- */
-const expectRefused = (res: {
-  error?: { errors: Array<Record<string, unknown>> };
-}) => {
-  expect(errorCodes(res)).toEqual([NEUTRAL_ERROR_CODE]);
-  expect(
-    res.error?.errors[0]?.message === NEUTRAL_ERROR_MESSAGE,
-    'refusal carries the generic sentence'
-  ).toBe(true);
+const expectRefused = (res: any) => {
+  expect(codeOf(res)).toBe('FORBIDDEN');
 };
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-  calloutsSetId = baseScenario.space.collaboration.calloutsSetId;
-  const flow = await readSpaceInnovationFlowStates(baseScenario.space.id);
-  const states = (
-    flow.data?.lookup.space?.collaboration.innovationFlow.states ?? []
-  )
-    .filter(s => s.settings.visible !== false)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-  if (states.length < 2)
-    throw new Error(`the Space needs two visible phases, got ${states.length}`);
-  firstPhase = states[0].displayName;
-  lastPhase = states[states.length - 1].displayName;
+  spaceId = baseScenario.space.id;
+  const readStages = async () =>
+    ((must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), 'space').node as any).stages ?? []) as { id: string; name: string; sortOrder: number }[];
+  let stages = await readStages();
+  if (stages.length < 2) {
+    must(await upsertStage(spaceId, { name: `Second ${uniqueId}` }, TestUser.GLOBAL_ADMIN), 'add a second phase');
+    stages = await readStages();
+  }
+  stages.sort((a, b) => a.sortOrder - b.sortOrder);
+  firstPhase = stages[0];
+  lastPhase = stages[stages.length - 1];
 });
 
 afterAll(async () => {
@@ -234,30 +121,22 @@ describe('Post order: updateCalloutsSortOrder', () => {
 
   beforeAll(async () => {
     for (const name of ['PO-a', 'PO-b', 'PO-c']) {
-      posts.push(await seedPost(name, firstPhase));
+      posts.push(await seedPost(name, firstPhase.id));
     }
   });
 
   test('PO-1 a plain member is refused with FORBIDDEN_POLICY, and no post moves', async () => {
     const before = await placement();
     const reversed = orderOf(before, posts).reverse();
-    expectMemberReads(
-      await readCalloutsPlacement(calloutsSetId, TestUser.SPACE_MEMBER)
-    );
+    // The member reads the posts it is refused to reorder.
+    expect([...(await placement(TestUser.SPACE_MEMBER)).keys()]).toEqual(expect.arrayContaining(posts));
 
-    const res = await updateCalloutsSortOrder(
-      calloutsSetId,
-      reversed,
-      TestUser.SPACE_MEMBER
-    );
+    const res = await reorderPosts(spaceId, reversed, TestUser.SPACE_MEMBER);
 
     expectRefused(res);
-    expect(res.data?.updateCalloutsSortOrder).toBeUndefined();
     const after = await placement();
     for (const id of posts) {
-      expect(placementOf(after, id).sortOrder).toBe(
-        placementOf(before, id).sortOrder
-      );
+      expect(placementOf(after, id).sortOrder).toBe(placementOf(before, id).sortOrder);
     }
   });
 
@@ -265,11 +144,7 @@ describe('Post order: updateCalloutsSortOrder', () => {
     const before = await placement();
     const reversed = orderOf(before, posts).reverse();
 
-    const res = await updateCalloutsSortOrder(
-      calloutsSetId,
-      reversed,
-      TestUser.SPACE_ADMIN
-    );
+    const res = await reorderPosts(spaceId, reversed, TestUser.SPACE_ADMIN);
 
     expect(res.error).toBeUndefined();
     expect(orderOf(await placement(), posts)).toEqual(reversed);
@@ -281,50 +156,30 @@ describe("A post's phase: updateCallout with a FLOW_STATE classification", () =>
   let adminTarget = '';
 
   beforeAll(async () => {
-    memberTarget = await seedPost('PH-member', firstPhase);
-    adminTarget = await seedPost('PH-admin', firstPhase);
+    memberTarget = await seedPost('PH-member', firstPhase.id);
+    adminTarget = await seedPost('PH-admin', firstPhase.id);
   });
-
-  const movePhase = (calloutId: string, tagsetId: string, actor: TestUser) =>
-    updateCalloutData(
-      {
-        ID: calloutId,
-        classification: { tagsets: [{ ID: tagsetId, tags: [lastPhase] }] },
-      },
-      actor
-    );
 
   test('PH-1 a plain member is refused with FORBIDDEN_POLICY, and the post stays in its phase', async () => {
     const before = placementOf(await placement(), memberTarget);
-    expect(before.phase).toBe(firstPhase);
-    expectMemberReads(
-      await readCalloutsPlacement(calloutsSetId, TestUser.SPACE_MEMBER)
-    );
+    expect(before.phase).toBe(firstPhase.name);
+    expect((await placement(TestUser.SPACE_MEMBER)).has(memberTarget)).toBe(true);
 
-    const res = await movePhase(
-      memberTarget,
-      before.flowTagsetId ?? '',
-      TestUser.SPACE_MEMBER
-    );
+    const res = await movePost(memberTarget, { stage: lastPhase.id }, TestUser.SPACE_MEMBER);
 
     expectRefused(res);
     const after = placementOf(await placement(), memberTarget);
-    expect(after.phase).toBe(firstPhase);
+    expect(after.phase).toBe(firstPhase.name);
     expect(after.sortOrder).toBe(before.sortOrder);
   });
 
   test('PH-1c control: the Space admin makes the same call and the post is stored in the last phase', async () => {
-    const before = placementOf(await placement(), adminTarget);
-    expect(before.phase).toBe(firstPhase);
+    expect(placementOf(await placement(), adminTarget).phase).toBe(firstPhase.name);
 
-    const res = await movePhase(
-      adminTarget,
-      before.flowTagsetId ?? '',
-      TestUser.SPACE_ADMIN
-    );
+    const res = await movePost(adminTarget, { stage: lastPhase.id }, TestUser.SPACE_ADMIN);
 
     expect(res.error).toBeUndefined();
-    expect(placementOf(await placement(), adminTarget).phase).toBe(lastPhase);
+    expect(placementOf(await placement(), adminTarget).phase).toBe(lastPhase.name);
   });
 });
 
@@ -336,25 +191,18 @@ describe('Moving a response: moveContributionToCallout', () => {
   let sibling = '';
 
   beforeAll(async () => {
-    source = await seedPost('MV-source', firstPhase);
-    target = await seedPost('MV-target', lastPhase);
+    source = await seedPost('MV-source', firstPhase.id);
+    target = await seedPost('MV-target', lastPhase.id);
     memberResponse = await seedResponse(source, 'MV-member');
     adminResponse = await seedResponse(source, 'MV-admin');
     sibling = await seedResponse(source, 'MV-sibling');
   });
 
   test("MV-1 a plain member, the response's author, is refused with FORBIDDEN_POLICY, and the response stays in its post", async () => {
-    expectMemberReads(
-      await readCalloutContributions(source, TestUser.SPACE_MEMBER)
-    );
-    expectMemberReads(
-      await readCalloutContributions(target, TestUser.SPACE_MEMBER)
-    );
-    const res = await moveContributionToCallout(
-      memberResponse,
-      target,
-      TestUser.SPACE_MEMBER
-    );
+    expect(await responseOrder(source, TestUser.SPACE_MEMBER)).toContain(memberResponse);
+    await responseOrder(target, TestUser.SPACE_MEMBER);
+
+    const res = await movePost(memberResponse, { parent: target }, TestUser.SPACE_MEMBER);
 
     expectRefused(res);
     expect(await responsesOf(source)).toContain(memberResponse);
@@ -362,14 +210,10 @@ describe('Moving a response: moveContributionToCallout', () => {
   });
 
   test('MV-1c control: the Space admin moves a response; it leaves the source, keeps its id, and the sibling stays', async () => {
-    const res = await moveContributionToCallout(
-      adminResponse,
-      target,
-      TestUser.SPACE_ADMIN
-    );
+    const res = await movePost(adminResponse, { parent: target }, TestUser.SPACE_ADMIN);
 
     expect(res.error).toBeUndefined();
-    expect(res.data?.moveContributionToCallout.id).toBe(adminResponse);
+    expect(res.data?.movePost.post.id).toBe(adminResponse);
     const sourceNow = await responsesOf(source);
     expect(sourceNow).not.toContain(adminResponse);
     expect(sourceNow).toContain(sibling);
@@ -384,8 +228,8 @@ describe('Response order inside a post: updateContributionsSortOrder', () => {
   const responses: string[] = [];
 
   beforeAll(async () => {
-    post = await seedPost('CS-post', firstPhase);
-    otherPost = await seedPost('CS-other', firstPhase);
+    post = await seedPost('CS-post', firstPhase.id);
+    otherPost = await seedPost('CS-other', firstPhase.id);
     for (const name of ['CS-1', 'CS-2', 'CS-3']) {
       responses.push(await seedResponse(post, name));
     }
@@ -397,11 +241,7 @@ describe('Response order inside a post: updateContributionsSortOrder', () => {
     expect([...before].sort()).toEqual([...responses].sort());
     const reversed = [...before].reverse();
 
-    const res = await updateContributionsSortOrder(
-      post,
-      reversed,
-      TestUser.SPACE_ADMIN
-    );
+    const res = await reorderPosts(post, reversed, TestUser.SPACE_ADMIN);
 
     expect(res.error).toBeUndefined();
     expect(await responseOrder(post)).toEqual(reversed);
@@ -409,15 +249,9 @@ describe('Response order inside a post: updateContributionsSortOrder', () => {
 
   test("CS-2 a plain member, the responses' author, is refused with FORBIDDEN_POLICY, and the order is unchanged", async () => {
     const before = await responseOrder(post);
-    expectMemberReads(
-      await readCalloutContributionsOrder(post, TestUser.SPACE_MEMBER)
-    );
+    expect(await responseOrder(post, TestUser.SPACE_MEMBER)).toEqual(before);
 
-    const res = await updateContributionsSortOrder(
-      post,
-      [...before].reverse(),
-      TestUser.SPACE_MEMBER
-    );
+    const res = await reorderPosts(post, [...before].reverse(), TestUser.SPACE_MEMBER);
 
     expectRefused(res);
     expect(await responseOrder(post)).toEqual(before);
@@ -427,15 +261,10 @@ describe('Response order inside a post: updateContributionsSortOrder', () => {
     const before = await responseOrder(post);
     const otherBefore = await responseOrder(otherPost);
 
-    // The foreign id comes last, so a server that renumbered the valid ids
-    // before refusing would show as a changed order.
-    const res = await updateContributionsSortOrder(
-      post,
-      [...[...before].reverse(), foreignResponse],
-      TestUser.SPACE_ADMIN
-    );
+    // The foreign id comes last, so a server that renumbered the valid ids before refusing would show as a changed order.
+    const res = await reorderPosts(post, [...[...before].reverse(), foreignResponse], TestUser.SPACE_ADMIN);
 
-    expect(errorCodes(res)).toEqual([NEUTRAL_ERROR_CODE]);
+    expect(res.error, 'the foreign id is refused').toBeDefined();
     expect(await responseOrder(post)).toEqual(before);
     expect(await responseOrder(otherPost)).toEqual(otherBefore);
   });

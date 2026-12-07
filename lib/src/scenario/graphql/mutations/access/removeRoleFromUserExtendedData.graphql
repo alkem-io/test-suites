@@ -1,5 +1,0 @@
-mutation RemoveRoleFromUserExtendedData($roleData: RemoveRoleOnRoleSetInput!) {
-  removeRoleFromUser(roleData: $roleData) {
-    ...UserData
-  }
-}

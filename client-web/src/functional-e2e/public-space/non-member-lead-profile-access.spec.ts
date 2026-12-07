@@ -1,22 +1,16 @@
 // spec: client-web/src/functional-e2e/public-space/public-space-non-member-navigation-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { TestUser } from '@alkemio/tests-lib';
 import { expect, Page } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { TestUserManager } from '@alkemio/tests-lib';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
 // The hard-coded community members grid was removed (feature 008 / story
 // client-web#9928); space leads now render in the "Space Leads" section of the
 // CRD space sidebar. Their profile links use absolute hrefs
-// (http://localhost:3000/user/<id>), so match on a substring.
+// (http://localhost:3400/user/<id>), so match on a substring.
 const firstLeadUserLink = (page: Page) =>
   page
     .getByRole('navigation', { name: 'Space sidebar' })
@@ -53,7 +47,7 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 test.describe.configure({ mode: 'serial' });
@@ -92,7 +86,8 @@ test.describe('Space Lead Profile Access', () => {
 
     // CRD renders the Space Leads section in the space sidebar
     const sidebar = page.getByRole('navigation', { name: 'Space sidebar' });
-    await expect(sidebar.getByText('Space Leads')).toBeVisible();
+    // Phoenix: the creator is the one lead (no host organisation as second lead), so the heading is singular.
+    await expect(sidebar.getByText(/^Space Leads?$/i)).toBeVisible();
 
     // Verify Contact Leads button is visible (CRD renames "Contact the Leads")
     await expect(

@@ -1,5 +1,0 @@
-mutation RemoveRole($roleData: RemoveRoleOnRoleSetInput!) {
-  removeRole(roleData: $roleData) {
-    id
-  }
-}

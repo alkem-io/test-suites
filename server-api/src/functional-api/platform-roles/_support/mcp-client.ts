@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { test } from 'vitest';
-import { testConfiguration } from '@alkemio/tests-lib';
+import { testConfiguration } from './legacy';
 import type { GqlError } from './outcome';
 import type { Headers } from './types';
 

@@ -32,7 +32,8 @@ const MY_NAME_ID = 'query { me { user { id nameID } } }';
 const nameId = (tag: string) =>
   `${tag}-${ctx.runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 25);
 
-describe('A17.entity-admin-rename', () => {
+// PHOENIX GAP: no entity nameID rename on Phoenix.
+describe.skip('A17.entity-admin-rename', () => {
   let user: DisposableUser;
   let host: DisposableUser;
   let spaceId: string;

@@ -30,7 +30,7 @@ export default defineConfig({
   workers: 3,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report-platform-roles' }]],
   use: {
-    baseURL: process.env.ALKEMIO_BASE_URL || 'http://localhost:3000',
+    baseURL: process.env.ALKEMIO_BASE_URL || 'http://localhost:3400',
     // Off on purpose: this repo is public and reports get published; a trace
     // embeds request bodies and bearer tokens.
     trace: 'off',

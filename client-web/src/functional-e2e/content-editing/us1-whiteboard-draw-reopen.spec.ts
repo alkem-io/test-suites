@@ -23,17 +23,8 @@
 // reopens load from storage too.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import {
-  connectWhiteboardPeer,
-  readCollaborationRoomsActive,
-  readWhiteboardState,
-  TestUser,
-  TestUserManager,
-  WhiteboardPreviewMode,
-  type RawElement,
-  type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { connectWhiteboardPeer, readCollaborationRoomsActive, readWhiteboardState, WhiteboardPreviewMode, type RawElement, type WhiteboardPeer } from './phoenix-gaps';
 import { must } from '../helpers/lib-actor.helper';
 import {
   openPersonaPage,
@@ -56,6 +47,7 @@ import {
   teardownContent,
   type SeededContent,
 } from './content-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const MARKER = `WB ${uid}`;
@@ -75,6 +67,9 @@ let beforeCardUri: string | undefined;
 let beforePreviewUri: string | undefined;
 
 test.describe.configure({ mode: 'serial' });
+
+// The whole walk needs the editor session; its seed (a document post) is ported and works.
+test.skip(true, 'PHOENIX GAP: the whiteboard editor cannot open on the local stack (core: "COLLAB_PUBLIC_BASE_URL is not set: collaborative documents cannot be opened"; openDocument → UNAVAILABLE), and the lib has no whiteboard Yjs peer / collaboration metrics read to replace connectWhiteboardPeer, readWhiteboardState, readCollaborationRoomsActive');
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('whiteboard', uid, s => {
@@ -170,12 +165,12 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
     const live = await peer.waitFor(() => {
       const elements = peer.liveElements();
       const textSynced = elements.some(
-        el => el.type === 'text' && String(el.text) === MARKER
+        (el: RawElement) => el.type === 'text' && String(el.text) === MARKER
       );
       return elements.length === 2 && textSynced && elements;
     }, 'the rectangle and the whole marker text to reach the raw document');
-    const rects = live.filter(el => el.type === 'rectangle');
-    const texts = live.filter(el => el.type === 'text');
+    const rects = live.filter((el: RawElement) => el.type === 'rectangle');
+    const texts = live.filter((el: RawElement) => el.type === 'text');
     expect(rects, 'exactly one rectangle').toHaveLength(1);
     expect(texts, 'exactly one text').toHaveLength(1);
     expect(

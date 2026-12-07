@@ -1,25 +1,13 @@
-import { getGraphqlClient, setAuthHeader, TestUser } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+import { readPlatformConfig, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 
-export const fullConfiguration = async () => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.fullConfiguration({}, setAuthHeader(authToken));
+/** The platform configuration (Phoenix `config`), as an anonymous visitor by default. */
+export const fullConfiguration = (actor: GraphqlActor = 'anonymous') => readPlatformConfig(actor);
 
-  return graphqlErrorWrapper(callback);
-};
-
-// Thin wrapper around the BANNER-scoped `defaultVisualTypeConstraints` query
-// (test-suites#10178 — the cross-repo contract the client's crop dialog
-// clamps against). Deliberately NOT added as a test inside
-// `configuration.it-spec.ts`: that file carries a `test.only`, so a sibling
-// test there would never run. See `visual/banner-visual-constraints.it-spec.ts`.
-export const bannerVisualConstraints = async (
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.bannerVisualConstraints({}, setAuthHeader(authToken));
-
-  return graphqlErrorWrapper(callback, userRole);
+/** The banner slot's visual constraints (Phoenix `config.visualConstraints`, name `banner`). */
+export const bannerVisualConstraints = async (actor: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readPlatformConfig(actor);
+  return {
+    error: res.error,
+    constraints: res.data?.config.visualConstraints.find(c => c.name === 'banner'),
+  };
 };

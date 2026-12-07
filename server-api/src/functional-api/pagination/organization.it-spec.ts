@@ -1,10 +1,21 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { createOrganization, deleteOrganization, getOrganizationData } from '@functional-api/contributor-management/organization/organization.request.params';
-import { paginatedOrganization } from './pagination.request.params';
+ 
+import { PhoenixErrorCode } from '@alkemio/tests-lib';
+import { paginatedOrganization as pageOrganizations } from './pagination.request.params';
+// PHOENIX GAP: Phoenix cannot create (or delete) organizations yet (lib/README.md "Scenario"; no createOrganization
+// in phoenix/internal/adapter/graphql/schema/*.graphql), so the five fixture organizations this file pages over
+// cannot exist and the whole file is skipped with its case titles kept. The organization list itself is served
+// (`actors(filter: { types: ["organization"] })`, readable anonymously — PAG-11) — see `paginatedOrganization`.
+const phoenixGap = async (..._args: any[]): Promise<any> => {
+  throw new Error('PHOENIX GAP: Phoenix cannot create organizations');
+};
+const createOrganization = phoenixGap;
+const deleteOrganization = phoenixGap;
+const getOrganizationData = phoenixGap;
+const paginatedOrganization = phoenixGap;
 
 let organizationDataConf: any[] = [];
 
-beforeAll(async () => {
+const legacySetup = async () => {
   organizationDataConf = [
     {
       orgName: 'org1-dn',
@@ -58,16 +69,20 @@ beforeAll(async () => {
       config.contactEmail
     );
   }
-});
-afterAll(async () => {
+};
+const legacyTeardown = async () => {
   for (const config of organizationDataConf) {
     await deleteOrganization(config.orgNameId);
   }
-});
+};
 
 // In order the tests to work, the state of the DB must be clean
 
-describe('Pagination - organization', () => {
+// PHOENIX GAP: no organization creation (see the note at the top).
+describe.skip('Pagination - organization', () => {
+  beforeAll(legacySetup);
+  afterAll(legacyTeardown);
+
   test('query filtered organization and verify data', async () => {
     // Act
 
@@ -298,5 +313,17 @@ describe('Pagination - organization', () => {
         expect(request.error?.errors[0].message).toContain(error);
       }
     );
+  });
+});
+
+// PAG-11 (W3): anyone, signed in or not, can page the organisation list — provable without fixture organizations.
+describe('Pagination - organization (Phoenix)', () => {
+  test('a visitor pages the organisation list', async () => {
+    const page = await pageOrganizations({ first: 2 }, 'anonymous');
+    expect(page.error).toBeUndefined();
+    expect(page.data?.actors.pageInfo).toEqual(expect.objectContaining({ hasPreviousPage: false }));
+    // Forward-only, like every Phoenix connection: `last` is refused by validation.
+    const backward = await pageOrganizations({ last: 2 }, 'anonymous');
+    expect(backward.error?.errors[0].code).toBe(PhoenixErrorCode.VALIDATION);
   });
 });

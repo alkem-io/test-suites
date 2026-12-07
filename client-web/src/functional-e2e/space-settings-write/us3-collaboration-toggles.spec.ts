@@ -4,7 +4,6 @@
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import {
   baseUrl,
   calloutHeading,
@@ -20,6 +19,7 @@ import {
   serverSettings,
   settingSwitch,
 } from './space-settings-write.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * Three "Allowed Actions" switches whose effect a plain MEMBER can see:

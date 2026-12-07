@@ -3,7 +3,7 @@ import { test } from '@playwright/test';
 import { fillSecret } from './helpers/login.helper';
 import { acceptCookiesIfVisible } from './helpers/cookies.helper';
 const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 test.skip('seed', async ({ page }) => {
   await page.goto(baseUrl);

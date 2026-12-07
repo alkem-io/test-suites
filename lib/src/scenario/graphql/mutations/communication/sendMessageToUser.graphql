@@ -1,5 +1,0 @@
-mutation sendMessageToUsers(
-  $messageData: CommunicationSendMessageToUsersInput!
-) {
-  sendMessageToUsers(messageData: $messageData)
-}

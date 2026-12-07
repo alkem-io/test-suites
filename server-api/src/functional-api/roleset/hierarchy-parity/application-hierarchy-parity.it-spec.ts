@@ -14,13 +14,7 @@
  * they are expected to fail end-to-end (this file is authored so it
  * typechecks/collects cleanly now — see plan.md "Rollout ordering").
  */
-import { CommunityMembershipPolicy } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import type { GraphqlActor } from '@alkemio/tests-lib';
 import {
   createApplication,
   getRoleSetInvitationsApplications,
@@ -37,10 +31,16 @@ import {
   isUserMemberOfRoleSet,
   PRIVACY_COMBOS,
   PrivacyCombo,
+  freshPersona,
 } from './hierarchy-parity.fixture';
+import { CommunityMembershipPolicy, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
-const APPLICANT = TestUser.NON_SPACE_MEMBER;
-const applicantId = () => TestUserManager.users.nonSpaceMember.id;
+let APPLICANT: GraphqlActor;
+let applicantUserId = '';
+const applicantId = () => applicantUserId;
+beforeEach(async () => {
+  ({ id: applicantUserId, actor: APPLICANT } = await freshPersona('applicant'));
+});
 
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, applicantId());
@@ -93,7 +93,7 @@ describe('Application hierarchy parity — combined flow (FR-019/SC-009)', () =>
               // US1 AS-4/5/6: whole chain public + setting enabled -> apply succeeds.
               expect(applicationResult?.error).toBeUndefined();
               const applicationId =
-                applicationResult?.data?.applyForEntryRoleOnRoleSet?.id;
+                applicationResult?.data?.apply?.request?.id;
               expect(applicationId?.length).toEqual(36);
 
               await eventOnRoleSetApplication(
@@ -135,7 +135,7 @@ describe('Application hierarchy parity — combined flow (FR-019/SC-009)', () =>
                 'the application is rejected by the combined flow'
               ).toBe(true);
               expect(
-                applicationResult?.data?.applyForEntryRoleOnRoleSet?.id
+                applicationResult?.data?.apply?.request?.id
               ).toBeFalsy();
 
               expect(
@@ -173,7 +173,7 @@ describe('Application hierarchy parity — combined flow (FR-019/SC-009)', () =>
             'the application is rejected by the combined flow'
           ).toBe(true);
           expect(
-            applicationResult?.data?.applyForEntryRoleOnRoleSet?.id
+            applicationResult?.data?.apply?.request?.id
           ).toBeFalsy();
 
           expect(
@@ -206,7 +206,7 @@ describe('Application hierarchy parity — combined flow (FR-019/SC-009)', () =>
         try {
           expect(applicationResult?.error).toBeUndefined();
           const applicationId =
-            applicationResult?.data?.applyForEntryRoleOnRoleSet?.id;
+            applicationResult?.data?.apply?.request?.id;
           expect(applicationId?.length).toEqual(36);
 
           await eventOnRoleSetApplication(applicationId as string, 'REJECT');

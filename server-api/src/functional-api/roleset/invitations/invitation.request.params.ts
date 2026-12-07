@@ -1,104 +1,45 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+import { invite, resendInvitation, respondToRequest, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
+import { getCommunityApplicationsInvitations } from '../roleset.request.params';
 
-export const inviteForEntryRoleOnRoleSet = async (
+/**
+ * Invitations over Phoenix: `invite(resource, { actors, emails, roles, message, language })` returns one outcome per
+ * invitee. A space's role set is the space (`roleSetId` = space id). Phoenix has no invitation deletion: a pending
+ * invitation is withdrawn with the `cancel` event (the request ends CANCELLED).
+ */
+export const inviteForEntryRoleOnRoleSet = (
   roleSetId: string,
   invitedActorIds: string[],
   invitedUserEmails: string[],
   welcomeMessage: string,
-  extraRoles: RoleName[],
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
+  extraRoles: string[],
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN,
   suggestedLanguage?: string
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.InviteForEntryRoleOnRoleSet(
-      {
-        roleSetId,
-        invitedActorIds,
-        invitedUserEmails,
-        welcomeMessage,
-        extraRoles,
-        suggestedLanguage,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+) =>
+  invite(
+    roleSetId,
+    {
+      actors: invitedActorIds.length ? invitedActorIds : undefined,
+      emails: invitedUserEmails.length ? invitedUserEmails : undefined,
+      roles: extraRoles,
+      message: welcomeMessage || undefined,
+      language: suggestedLanguage,
+    },
+    userRole
+  );
 
-export const deleteInvitation = async (
-  invitationId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.deleteInvitation(
-      {
-        deleteData: {
-          ID: invitationId,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** Withdraws a pending invitation (Phoenix: `cancel`; there is no delete). */
+export const deleteInvitation = (invitationId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  respondToRequest(invitationId, 'cancel', userRole);
 
-export const deleteExternalInvitation = async (
-  invitationId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.DeletePlatformInvitation(
-      {
-        invitationId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** Withdraws a pending email invitation (Phoenix: `cancel`; there is no delete). */
+export const deleteExternalInvitation = deleteInvitation;
 
-// Sends the invitation email of an open platform invitation again. Gated on the
-// role set's invite privilege; throttled per role set and address (error code
-// ROLESET_INVITATION_RESEND_THROTTLED) and drawn from the hourly email budget
-// (ROLESET_INVITATION_EMAIL_BUDGET_EXCEEDED).
-export const resendPlatformInvitation = async (
-  invitationId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.ResendPlatformInvitation(
-      {
-        invitationId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** Sends a pending email invitation's mail again (FC-N4). */
+export const resendPlatformInvitation = (invitationId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  resendInvitation(invitationId, userRole);
 
-export const getSpaceInvitation = async (
-  spaceId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.getSpaceInvitations(
-      {
-        spaceId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
+/** The space's user invitations. */
+export const getSpaceInvitation = async (spaceId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await getCommunityApplicationsInvitations(spaceId, userRole);
+  return res.error ? res : { data: { invitations: res.data.lookup.roleSet.invitations } };
 };

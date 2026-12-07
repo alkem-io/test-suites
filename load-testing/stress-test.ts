@@ -1,15 +1,17 @@
 import { clearInterval } from 'node:timers';
 import { io } from 'socket.io-client';
 import { setTimeout } from 'node:timers/promises';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory.js';
-import { SpacePrivacyMode } from '@alkemio/tests-lib/core/generated/alkemio-schema.js';
+import {
+  OrganizationWithSpaceModel,
+  SpacePrivacyMode,
+  TestScenarioFactory,
+} from '@alkemio/tests-lib/legacy/scenario.js';
 import { COLLABORATOR_MODE, ERROR, INIT_ROOM } from './types/event.names.js';
 import { ServiceSocket } from './service.socket.js';
 import { SocketIoSocket } from './types/socket.io.socket.js';
 import { generateSillyName } from './silly-name-generator.js';
 import { emitIdleState, emitMouseLocation, getRandomAction } from './actions.js';
 import { createWhiteboardCallout } from '@server-api//functional-api/callout/whiteboard/whiteboard-callout.params.request.js';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel.js';
 import { calculateTimeStats, getRandomInt } from './util.js';
 
 type StressScenario = {

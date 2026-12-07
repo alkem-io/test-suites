@@ -1,67 +1,46 @@
-import { getGraphqlClient, TestUser } from '@alkemio/tests-lib';
-import { TemplateType } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-import { getSpaceData } from '@functional-api/journey/space/space.request.params';
+ 
+import { createTemplate, readTemplates, TemplateKind, TestUser, updateTemplate, type GraphqlActor } from '@alkemio/tests-lib';
+
+/**
+ * Legacy post-template operations on Phoenix. A legacy POST template (a contribution's default description) is a
+ * Phoenix RESPONSE_DEFAULT template (phoenix specs/000-domain-model/templates.md:29 "CALLOUT→POST,
+ * POST→RESPONSE_DEFAULT"): a text section on the template, in the space's library (scope = the legacy
+ * templatesSetId = the space id). The section text is not readable through the API (Template has no section field).
+ */
 
 export const createPostTemplate = async (
   templatesSetID: string,
   defaultDescription = 'Default post template description',
   displayName = 'Default post template title',
   description = 'Default post template info description',
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
 ) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.CreateTemplate(
-      {
-        type: TemplateType.Post,
-        profileData: {
-          displayName,
-          description,
-        },
-        templatesSetId: templatesSetID,
-        postDefaultDescription: defaultDescription,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
+  const res = await createTemplate(
+    {
+      scope: templatesSetID,
+      kind: TemplateKind.ResponseDefault,
+      about: { displayName, description },
+      init: { section: { value: JSON.stringify(defaultDescription) } },
+    },
+    userRole
+  );
+  if (res.error) return { data: undefined, error: res.error };
+  const node = res.data!.createTemplate.node as any;
+  return { data: { createTemplate: { ...node, type: node.kind, nameID: node.handle } } as any, error: undefined };
 };
 
 export const updatePostTemplate = async (
   ID: string,
-
   displayName: string,
   description: string,
   postDefaultDescription: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdatePostTemplate(
-      {
-        profile: {
-          displayName,
-          description,
-        },
-        templateId: ID,
-        postDefaultDescription,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) =>
+  updateTemplate(
+    ID,
+    { about: { displayName, description }, init: { section: { value: JSON.stringify(postDefaultDescription) } } },
+    userRole
+  );
 
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getPostTemplatesCountForSpace = async (spaceId: string) => {
-  const template = await getSpaceData(spaceId);
-  const spacePostTemplates =
-    template?.data?.lookup?.space?.templatesManager?.templatesSet
-      ?.postTemplates ?? [];
-
-  return spacePostTemplates.length;
-};
+export const getPostTemplatesCountForSpace = async (spaceId: string) =>
+  ((await readTemplates(spaceId, TestUser.GLOBAL_ADMIN, TemplateKind.ResponseDefault)).data?.templates ?? []).length;

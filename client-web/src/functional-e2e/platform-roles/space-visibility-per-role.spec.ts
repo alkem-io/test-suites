@@ -6,18 +6,21 @@
 // The space is disposable; the License Manager test leaves it on DEMO, which
 // the scenario clean-up deletes anyway.
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  platformRoleEmail,
-  readSpaceLevelAndVisibility,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// CLIENT GAP: Administration → Spaces and → Licensing are still on legacy GraphQL in the phoenix client
+// (admin/spaces/CrdAdminSpacesPage.tsx, admin/licensing/LicensingSpacesList.tsx import
+// '@/core/apollo/generated/apollo-hooks'), so neither list renders against Phoenix.
+// PHOENIX GAP: a space has no platform visibility (ACTIVE / DEMO / ARCHIVED) in Phoenix's schema
+// (no `visibility` on Space in internal/adapter/graphql/schema), so the read-back has nothing to read.
+const GAP =
+  'CLIENT GAP: admin Spaces/Licensing pages on legacy GraphQL; PHOENIX GAP: no space platform visibility';
+base.skip(true, GAP);
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let scenario: OrganizationWithSpaceModel;
 
 // ONE worker for the whole file: the License Manager block changes the very
@@ -27,7 +30,7 @@ base.describe.configure({ mode: 'serial' });
 
 base.beforeAll(async () => {
   base.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
   scenario = await TestScenarioFactory.createBaseScenario({ name: 'pr-visibility', space: {} });
 });
@@ -36,9 +39,9 @@ base.afterAll(async () => {
 });
 
 /** The space's visibility as the server reports it to the signed-in user. */
-const visibilityOf = async (page: Page) =>
-  must(await readSpaceLevelAndVisibility(scenario.space.id, await sessionActor(page)), 'read space visibility')
-    .lookup.space!.visibility as string;
+const visibilityOf = async (_page: Page): Promise<string> => {
+  throw new Error(GAP);
+};
 
 const asContentFullAccess = createPersonaTest(platformRoleEmail('PLATFORM_CONTENT_FULL_ACCESS'));
 asContentFullAccess('PLATFORM_CONTENT_FULL_ACCESS: is offered no visibility editor, and the visibility stays', async ({ page }) => {

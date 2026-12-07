@@ -1,30 +1,17 @@
-import { createSubspace, getSubspaceData } from './subspace.request.params';
-import {
-  createOrganization,
-  deleteOrganization,
-} from '@functional-api/contributor-management/organization/organization.request.params';
-import { deleteSpace, updateSpaceContext } from '../space/space.request.params';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-
-const uniqueId = UniqueIDGenerator.getID();
+import { createSubspace, subspacesOf } from './subspace.request.params';
+import { readSpaceNode, updateSpaceContext } from '../space/space.request.params';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 let subsubspaceName = '';
 let subsubspaceNameId = '';
-let subsubspaceId = '';
 let subspaceName = '';
 let subspaceId = '';
-const additionalSubspaceId = '';
 let uniqueTextId = '';
-let organizationNameTest = '';
-let organizationIdTest = '';
 
 let baseScenario: OrganizationWithSpaceModel;
 
+// PHOENIX GAP: organizations cannot be created (legacy created one here, unused by the cases) and spaces cannot be
+// deleted (legacy afterEach), so each case works on fresh run-unique handles.
 const scenarioConfig: TestScenarioConfig = {
   name: 'subspace-data-access',
   space: {
@@ -36,115 +23,65 @@ const scenarioConfig: TestScenarioConfig = {
 
 beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-
-  organizationNameTest = `QA organizationNameTest ${uniqueId}`;
-
-  // Create Organization
-  const responseCreateOrganization = await createOrganization(
-    organizationNameTest,
-    'org' + uniqueId
-  );
-  organizationIdTest =
-    responseCreateOrganization.data?.createOrganization.id ?? '';
-});
-
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
-  await deleteOrganization(organizationIdTest);
-});
-
-afterEach(async () => {
-  await deleteSpace(subsubspaceId);
-  await deleteSpace(additionalSubspaceId);
-  await deleteSpace(subspaceId);
 });
 
 beforeEach(async () => {
-  uniqueTextId = Math.random().toString(36).slice(-6);
+  uniqueTextId = Math.random().toString(36).slice(-6).replace(/[^a-z0-9]/g, 'x');
   subspaceName = `testSubspace ${uniqueTextId}`;
   subsubspaceName = `subsubspaceName ${uniqueTextId}`;
   subsubspaceNameId = `opp${uniqueTextId}`;
-  organizationNameTest = `organizationNameTest ${uniqueTextId}`;
-  // Create Subspace
-  const responseCreateSubspace = await createSubspace(
-    subspaceName,
-    uniqueTextId,
-    baseScenario.space.id
-  );
-  subspaceId = responseCreateSubspace.data?.createSubspace.id ?? '';
+  const response = await createSubspace(subspaceName, `sub${uniqueTextId}`, baseScenario.space.id);
+  expect(response.error).toBeUndefined();
+  subspaceId = response.data?.createSpace.node.id ?? '';
 });
+
+const purposeOf = (space: Awaited<ReturnType<typeof readSpaceNode>>) =>
+  (space as { aboutFacets?: { facets: { namespace: string; name: string; value: unknown }[] } } | undefined)?.aboutFacets?.facets.find(
+    f => f.namespace === 'core' && f.name === 'purpose'
+  )?.value;
 
 describe('Query Subspace data', () => {
   test('should query community through subspace', async () => {
     // Act
-    const responseQueryData = await getSubspaceData(subspaceId);
+    const space = await readSpaceNode(subspaceId);
 
     // Assert
-    expect(
-      responseQueryData.data?.lookup?.space?.about.profile.displayName
-    ).toEqual(subspaceName);
+    expect(space?.about.displayName).toEqual(subspaceName);
   });
 
   test('should query subsubspace through subspace', async () => {
     // Act
-    // Create Subsubspace
-    const responseCreateSubsubspaceOnSubspace = await createSubspace(
-      subsubspaceName,
-      subsubspaceNameId,
-      subspaceId
-    );
+    const created = await createSubspace(subsubspaceName, subsubspaceNameId, subspaceId);
+    expect(created.error).toBeUndefined();
+    const subsubspaceId = created.data!.createSpace.node.id;
 
-    subsubspaceId =
-      responseCreateSubsubspaceOnSubspace.data?.createSubspace.id ?? '';
-
-    // Query Subsubspace data through Subspace query
-    const responseQueryData = await getSubspaceData(subspaceId);
+    // Query the sub-subspace through its parent (Phoenix: spaces(filter: { parent }), see subspacesOf)
+    const children = await subspacesOf(subspaceId);
 
     // Assert
-    expect(responseQueryData.data?.lookup?.space?.subspaces).toHaveLength(1);
-    expect(
-      responseQueryData.data?.lookup?.space?.subspaces[0].about.profile
-        .displayName
-    ).toEqual(subsubspaceName);
-    expect(responseQueryData.data?.lookup?.space?.subspaces[0].nameID).toEqual(
-      subsubspaceNameId
-    );
-    expect(responseQueryData.data?.lookup?.space?.subspaces[0].id).toEqual(
-      subsubspaceId
-    );
+    expect(children).toHaveLength(1);
+    expect(children[0].about.displayName).toEqual(subsubspaceName);
+    expect(children[0].handle).toEqual(subsubspaceNameId);
+    expect(children[0].id).toEqual(subsubspaceId);
+    expect(children[0].depth).toBe(2);
   });
 
   test('should create subsubspace and query the data', async () => {
     // Act
-    // Create Subsubspace
-    const responseCreateSubsubspaceOnSubspace = await createSubspace(
-      subsubspaceName,
-      subsubspaceNameId,
-      subspaceId
-    );
-
-    const createSubsubspaceData =
-      responseCreateSubsubspaceOnSubspace.data?.createSubspace;
-
-    subsubspaceId =
-      responseCreateSubsubspaceOnSubspace.data?.createSubspace.id ?? '';
+    const created = await createSubspace(subsubspaceName, subsubspaceNameId, subspaceId);
+    expect(created.error).toBeUndefined();
+    const createdNode = created.data!.createSpace.node as NonNullable<Awaited<ReturnType<typeof readSpaceNode>>>;
 
     // Query Subsubspace data
-    const requestQuerySubsubspace = await getSubspaceData(subsubspaceId);
-    const requestSubsubspaceData = requestQuerySubsubspace.data?.lookup?.space;
+    const read = await readSpaceNode(createdNode.id);
 
-    // Assert
-    expect(createSubsubspaceData?.about).toEqual(requestSubsubspaceData?.about);
-    expect(createSubsubspaceData?.collaboration).toEqual(
-      requestSubsubspaceData?.collaboration
-    );
-    expect(createSubsubspaceData?.community).toEqual(
-      requestSubsubspaceData?.community
-    );
-    expect(createSubsubspaceData?.id).toEqual(requestSubsubspaceData?.id);
-    expect(createSubsubspaceData?.subspaces).toEqual(
-      requestSubsubspaceData?.subspaces
-    );
+    // Assert (JRN-10): the create answer is what the platform stores.
+    expect(createdNode.about).toEqual(read?.about);
+    expect(createdNode.id).toEqual(read?.id);
+    expect(createdNode.handle).toEqual(read?.handle);
+    expect(createdNode.parent?.id).toEqual(subspaceId);
+    expect(read?.parent?.id).toEqual(subspaceId);
+    expect(await subspacesOf(createdNode.id)).toEqual([]);
   });
 
   test('should update a subspace', async () => {
@@ -153,23 +90,15 @@ describe('Query Subspace data', () => {
       why: 'test vision update',
       who: 'test who update',
     };
-    const response = await updateSpaceContext(
-      subspaceId,
-      subspaceName + 'change',
-      about
-    );
-    const updatedSubspace = response.data?.updateSpace;
+    const response = await updateSpaceContext(subspaceId, subspaceName + 'change', about);
 
     // Act
-    const getSubspaceDatas = await getSubspaceData(subspaceId);
+    const read = await readSpaceNode(subspaceId);
 
-    // Assert
-    expect(updatedSubspace?.about.profile.displayName).toEqual(
-      subspaceName + 'change'
-    );
-    expect(
-      getSubspaceDatas.data?.lookup?.space?.about.profile.displayName
-    ).toEqual(subspaceName + 'change');
-    expect(getSubspaceDatas.data?.lookup?.space?.about.why).toEqual(about.why);
+    // Assert (JRN-26): the About change reads back; why/who are the `core.purpose` facet in Phoenix.
+    expect(response.error).toBeUndefined();
+    expect(response.data?.updateSpace.about.displayName).toEqual(subspaceName + 'change');
+    expect(read?.about.displayName).toEqual(subspaceName + 'change');
+    expect(purposeOf(read)).toEqual(about);
   });
 });

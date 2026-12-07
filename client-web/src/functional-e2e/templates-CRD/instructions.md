@@ -94,7 +94,7 @@ Shared helpers used (don't break them — whiteboard/post/CG depend on them):
 
 When user says "test N is failing":
 
-1. **Ask the user** for a working templates URL where they're logged in (e.g. `http://localhost:3000/<space-nameid>/settings/templates`). Their test scenarios get torn down between runs, so don't reuse an old URL — confirm it's currently accessible.
+1. **Ask the user** for a working templates URL where they're logged in (e.g. `http://localhost:3400/<space-nameid>/settings/templates`). Their test scenarios get torn down between runs, so don't reuse an old URL — confirm it's currently accessible.
 2. **Read** the failing test in `template-types/callout-tests.spec.ts` and the template data it builds (the framing/response/comments combo). The test body just calls `createAndVerifyCalloutTemplate(page, templateData)`.
 3. **Drive the MCP browser** through that helper's steps, one by one:
    - Navigate, set the CRD flag, reload, verify the search textbox is visible.
