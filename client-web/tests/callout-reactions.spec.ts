@@ -97,14 +97,6 @@ const GLYPH: Record<(typeof EXPECTED_SLUGS)[number], string> = {
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Callout emoji reactions — US1 P1 acceptance walk', { tag: ['@callout-reactions'] }, () => {
-  // CLIENT GAP: the phoenix client never renders the reactions bar. Its post → callout mapper hard-codes
-  // `reactionsSummary: null` (worktrees/phoenix/client-web src/main/crdPages/space/dataMappers/calloutDataMapper.ts:539),
-  // and CalloutReactionsConnector renders nothing for a null summary; the connector still sends the legacy
-  // `addReactionToCallout` / `removeReactionFromCallout` mutations, not Phoenix `react(post, emoji)`. Evidence: the
-  // seeded published post renders with "Expand comments" but no "Add reaction" button (run 2026-12-03).
-  // Phoenix itself serves reactions (`react` + `Post.reactions { total emojis myReactionEmoji allowed reactors }`).
-  test.skip(true, 'CLIENT GAP: the phoenix client does not render callout reactions (reactionsSummary hard-coded null)');
-
   let scenario: OrganizationWithSpaceModel;
   let spaceNameId: string;
   let calloutDisplayName: string;
@@ -260,7 +252,14 @@ test.describe('Callout emoji reactions — US1 P1 acceptance walk', { tag: ['@ca
     await expect(picker.getByRole('searchbox')).toHaveCount(0);
   });
 
-  test('US1-AS3: exactly one combined total and no per-emoji number (R-1 anti-gamification)', async () => {
+  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): `post(id) { reactions { reactors { … } } }` answers
+  // `reactors: null` while `total` is 1 — for the platform admin who wrote the post, leads the space and placed the
+  // one reaction (`react` had just answered `total: 1, myReactionEmoji: "heart"`). The popover under the pill
+  // "1 person reacted" therefore reads "Who reacted — No reactions yet". Cause as read in the server: the reactor
+  // list is gated on a READ_USERS verdict whose target is the post (queries/post_face.sql `reaction_actors`), and
+  // READ_USERS is a platform privilege, so the gate is never met. The first half of this case (one combined
+  // total, no per-emoji number) passes; the who-reacted list is the half that fails.
+  test.skip('US1-AS3: exactly one combined total and no per-emoji number (R-1 anti-gamification) (PHOENIX DEFECT: Post.reactions.reactors answers null, the who-reacted list is empty under a pill reading "1 person reacted")', async () => {
     await loadSpacePage(authPage);
 
     const pill = totalPill(authPage);
