@@ -77,8 +77,10 @@ test.describe(
   'Delete my account, no blocking resources',
   { tag: '@forge-acceptance' },
   () => {
-    // PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser).
-    test.skip(true, "PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser); the phoenix client's Danger Zone still sends the legacy AccountDeletionPreflight/deleteUser (CLIENT GAP)");
+    // Phoenix (2026-12-07): the card and the typed-name gate run on the native
+    // `deletePreflight` (AS1, AS2). The final confirm is a CLIENT GAP: the
+    // client still sends the legacy `deleteUser` mutation, which Phoenix
+    // rejects, although Phoenix deletes a user through `parkActor(SCRUB)`.
     test.describe.configure({ mode: 'serial' });
 
     let cleanPage: Page;
@@ -127,6 +129,16 @@ test.describe(
     });
 
     test('US1-AS3: the exact typed name enables confirm; the account is deleted and the user signed out on every device', async () => {
+      // Evidence (2026-12-07, client 60a2f211f): typing the name enables the
+      // confirm; clicking it sends operation `deleteUser`, answered
+      // `{"errors":[{"message":"invalid","extensions":{"code":"VALIDATION"}}]}`;
+      // the dialog shows "Couldn't delete your account - try again." and the
+      // user is still there. `parkActor(id, mode: SCRUB)` sent as the same user
+      // over the API does delete it and ends every session.
+      test.skip(
+        true,
+        'CLIENT GAP: the own-account confirm sends the legacy `deleteUser` mutation, which Phoenix rejects with VALIDATION; Phoenix deletes a user through parkActor(SCRUB), which this flow does not call (client useDeleteAccount.ts)'
+      );
       // Positive controls for the read-backs below.
       expect(await userExists(cleanSubject!.userId)).toBe(true);
       expectResolvesTo(
@@ -163,6 +175,10 @@ test.describe(
     test('US1-AS4: the deleted account can never sign in again', async ({
       browser,
     }) => {
+      test.skip(
+        true,
+        'CLIENT GAP: needs the account deleted in the browser by US1-AS3, whose confirm still sends the legacy `deleteUser` mutation (rejected by Phoenix with VALIDATION)'
+      );
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -223,8 +239,9 @@ test.describe(
   // from the audit row: loopback Postgres only.
   { tag: ['@forge-acceptance', '@local-stack'] },
   () => {
-    // PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser).
-    test.skip(true, "PHOENIX GAP: no user deletion mutation (Phoenix schema has deletePreflight but no deleteUser); the phoenix client's Danger Zone still sends the legacy AccountDeletionPreflight/deleteUser (CLIENT GAP)");
+    // CLIENT GAP: the confirm still sends the legacy `deleteUser` mutation (see US1-AS3). The walk is also seeded by
+    // SQL on the legacy schema (`account."externalSubscriptionID"`), which Phoenix does not have.
+    test.skip(true, 'CLIENT GAP: the own-account confirm sends the legacy `deleteUser` mutation, which Phoenix rejects (see US1-AS3)');
     test.beforeAll(async () => {
       test.setTimeout(180_000);
       subSubject = await provisionSubject('us1sub');

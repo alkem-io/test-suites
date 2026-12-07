@@ -197,3 +197,19 @@ export const createAgent = (account: string, blueprint: Blueprint, actor: Graphq
     { account, blueprint, handle },
     actor,
   );
+
+export const ParkMode = { SCRUB: 'SCRUB', KEPT: 'KEPT' } as const;
+export type ParkMode = (typeof ParkMode)[keyof typeof ParkMode];
+
+const PARK_ACTOR = `mutation ParkActor($id: UUID!, $mode: ParkMode!) {
+  parkActor(id: $id, mode: $mode) { id mode }
+}`;
+
+/**
+ * Deletes a user or an organization the way Phoenix does it: the actor is parked (SCRUB removes its profile, its
+ * sign-in identity and every session; the id stays and reads as "Deleted user" / "Deleted organization"). Allowed for
+ * the user itself, an organization owner, or a platform admin. An actor that still hosts resources (a Space, …) is
+ * refused with CONFLICT; `readDeletePreflight` (domain/spaces.ts) lists the blockers.
+ */
+export const parkActor = (id: string, actor: GraphqlActor, mode: ParkMode = ParkMode.SCRUB) =>
+  execute<{ parkActor: { id: string; mode: ParkMode } }, { id: string; mode: ParkMode }>(PARK_ACTOR, { id, mode }, actor);
