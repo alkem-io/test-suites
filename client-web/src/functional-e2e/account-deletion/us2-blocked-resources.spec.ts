@@ -25,20 +25,17 @@
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
-  assignPlan,
   createSpace,
   errorCode,
-  HARNESS_ACCOUNT_PLAN,
   PhoenixErrorCode,
-  PlanScope,
   PlatformRole,
   readDeletePreflight,
-  readPlans,
   setPlatformRoles,
   TestUser,
   UniqueIDGenerator,
 } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { grantHarnessPlanTo } from '../helpers/organization.helper';
 import {
   confirmDeleteButton,
   deleteAccountTriggerButton,
@@ -68,18 +65,6 @@ const grantSpaceEntitlement = async (actorID: string): Promise<void> => {
     await setPlatformRoles(actorID, [PlatformRole.FEATURE_BETA_TESTER], TestUser.GLOBAL_ADMIN),
     `grant feature-beta-tester to ${actorID}`
   );
-};
-
-/**
- * Room for AS3's 26 Spaces: the beta-tester plan stops at three, so the cap subject's account gets the harness
- * account plan (seeded by the global set-up), assigned through the API as the platform admin (license manager).
- */
-const grantHarnessPlan = async (accountID: string): Promise<void> => {
-  const plan = must(await readPlans(TestUser.GLOBAL_ADMIN, PlanScope.Account), 'read account plans').plans.find(
-    candidate => candidate.name === HARNESS_ACCOUNT_PLAN
-  );
-  if (!plan) throw new Error(`grantHarnessPlan: no ${HARNESS_ACCOUNT_PLAN} plan on this stack`);
-  must(await assignPlan({ plan: plan.id, target: accountID }, TestUser.GLOBAL_ADMIN), `assign the harness plan to ${accountID}`);
 };
 
 const createSpaceOn = async (
@@ -248,7 +233,8 @@ test.describe(
       // 26 sequential admin creates on one account.
       test.setTimeout(300_000);
       capSubject = await provisionSubject('us2cap');
-      await grantHarnessPlan(capSubject.accountId);
+      // Room for 26 Spaces: the beta-tester plan stops at three.
+      await grantHarnessPlanTo(capSubject.accountId);
       for (let i = 0; i < SPACE_COUNT; i++) {
         await createSpaceOn(
           capSubject.accountId,
