@@ -7,18 +7,12 @@
 
 import { aboutThisSpaceButton } from '../helpers/space-navigation.helper';
 import { expect } from '@playwright/test';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { expectOnDashboard } from '../my-dashboard/my-dashboard-page-objects';
 import { userMenuAvatar } from '../authentication/common-authentication-page-elements';
+import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -26,7 +20,7 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 const scenarioConfig: TestScenarioConfig = {

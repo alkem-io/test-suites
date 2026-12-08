@@ -1,443 +1,171 @@
+ 
 import {
-  getGraphqlClient,
-  registerInAlkemioOrFail,
-  registerInKratosOrFail,
+  execute,
+  registerTestUser,
+  resolveUrl,
+  setSetting,
   TestUser,
-  TestUserManager,
   UniqueIDGenerator,
-  verifyInKratosOrFail,
+  updateActor,
+  type GraphqlActor,
+  type GraphqlResult,
 } from '@alkemio/tests-lib';
-import { UpdateUserSettingsEntityInput } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
-
-const uniqueId = UniqueIDGenerator.getID();
-
-export const registerVerifiedUser = async (
-  email: string,
-  firstName: string,
-  lastName: string
-) => {
-  const { verificationFlowId } = await registerInKratosOrFail(firstName, lastName, email);
-  await verifyInKratosOrFail(email, verificationFlowId);
-  const userId = await registerInAlkemioOrFail(firstName, lastName, email);
-  return userId;
-};
+import { phoenixGap, rememberActor } from '@functional-api/roleset/roles-request.params';
 
 /**
- * Re-registers an already-deleted test user (Kratos + verify + Alkemio),
- * then refreshes the cached TestUserManager model so subsequent tests work.
+ * Users over Phoenix. A user exists once its Kratos identity registers and verifies (core captures it); there is no
+ * admin `createUser` and no deletion (PHOENIX GAP). Reads go through `node(id)` on the User face.
  */
-export const reregisterUser = async (
-  email: string,
-  firstName: string,
-  lastName: string
-) => {
-  await registerVerifiedUser(email, firstName, lastName);
-  await TestUserManager.refreshUserModel(email);
+
+export type PhoenixUser = {
+  id: string;
+  handle: string;
+  /** Legacy name of `handle`. */
+  nameID: string;
+  url: string | null;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  settings: Record<string, any> | null;
+  profile: { displayName: string; description: string | null; tagline: string | null; location: unknown };
+  accountId: string | null;
 };
 
-/**
- * Deletes a test user and fully re-registers them (Kratos + verify + Alkemio),
- * then refreshes the cached TestUserManager model so subsequent tests work.
- */
-export const deleteAndReregisterUser = async (
+const USER = `query PhoenixUser($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on User {
+      handle url firstName lastName email settings
+      about { displayName description tagline location }
+      account { id }
+    }
+  }
+}`;
+
+type UserNode = {
+  id: string;
+  handle?: string;
+  url?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  settings?: Record<string, any> | null;
+  about?: { displayName: string; description: string | null; tagline: string | null; location: unknown } | null;
+  account?: { id: string } | null;
+};
+
+const toUser = (n: UserNode): PhoenixUser => ({
+  id: n.id,
+  handle: n.handle ?? '',
+  nameID: n.handle ?? '',
+  url: n.url ?? null,
+  email: n.email ?? null,
+  firstName: n.firstName ?? null,
+  lastName: n.lastName ?? null,
+  settings: n.settings ?? null,
+  profile: {
+    displayName: n.about?.displayName ?? '',
+    description: n.about?.description ?? null,
+    tagline: n.about?.tagline ?? null,
+    location: n.about?.location ?? null,
+  },
+  accountId: n.account?.id ?? null,
+});
+
+/** The user `userId` as `userRole` sees it (`user` null when it cannot be read). */
+export const getUserData = async (
   userId: string,
-  email: string,
-  firstName: string,
-  lastName: string
-) => {
-  await deleteUser(userId);
-  await reregisterUser(email, firstName, lastName);
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<GraphqlResult<{ user: PhoenixUser | null }>> => {
+  const res = await execute<{ node: UserNode | null }, { id: string }>(USER, { id: userId }, userRole);
+  if (res.error) return { error: res.error };
+  return { data: { user: res.data.node ? toUser(res.data.node) : null } };
 };
+
+/** The user at `/user/<nameId>` (legacy nameID = Phoenix handle). */
+export const getUserByNameId = async (nameId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const resolved = await resolveUrl(`/user/${nameId}`, userRole);
+  if (resolved.error) return resolved;
+  const id = resolved.data.resolve.node?.id;
+  if (!id || resolved.data.resolve.node?.entityType !== 'user') return { data: { user: null } } as GraphqlResult<{ user: PhoenixUser | null }>;
+  return getUserData(id, userRole);
+};
+
+/**
+ * Registers and verifies a user through Kratos (core captures it) and returns its id. The user's session is
+ * remembered for the role helpers (accepting invitations).
+ */
+export const registerVerifiedUser = async (email: string, firstName: string, lastName: string): Promise<string> => {
+  const user = await registerTestUser({ email, name: { first: firstName, last: lastName } });
+  rememberActor(user.id, { session: user.session });
+  return user.id;
+};
+
+/** Users are never deleted in Phoenix, so a "re-registration" has nothing to do. */
+export const reregisterUser = async (_email: string, _firstName: string, _lastName: string) => undefined;
 
 export const getDefaultUserData = () => {
+  const uniqueId = UniqueIDGenerator.getID();
   return {
     firstName: `fn${uniqueId}`,
     lastName: `ln${uniqueId}`,
-    nameID: `user-nameid-${uniqueId}`,
     email: `user-email-${uniqueId}@alkem.io`,
-    profileData: {
-      displayName: `FNLN${uniqueId}`,
-      description: 'User description',
-    },
   };
 };
 
-export const createUser = async (
-  options?: {
-    firstName?: string;
-    lastName?: string;
-    nameID?: string;
-    email?: string;
-    phone?: string;
-    profileData?: {
-      displayName: string;
-      description?: string;
-    };
-  },
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.CreateUser(
-      {
-        userData: {
-          ...getDefaultUserData(),
-          ...options,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
+export type CreatedUserData = PhoenixUser;
 
 /**
- * User creation resilient to the ENV_FAILURE retry-after-commit race, mirroring
- * `createSpaceBasicDataOrFail` (test-suites#563).
- *
- * `graphqlErrorWrapper` retries a create after a ~5 s connection cut, but the
- * first attempt may already have committed (reserving the nameID), so the retry
- * comes back as `The provided nameID is already taken`. The user DOES exist:
- * recover it by nameID instead of failing a test whose create succeeded.
- *
- * A preflight lookup establishes provenance: a nameID that already exists
- * BEFORE we create is a genuine duplicate and is rejected up front, so the
- * recovery only ever returns a user this call committed. `lookupByName.user`
- * resolves through `getUserByNameIdOrFail`, so ENTITY_NOT_FOUND is the normal
- * "free" answer; any OTHER preflight error fails closed.
- *
- * The recovery then POLLS `getUserData` until the user reads fully built —
- * the cut first request is still running server-side when the retry reports
- * the nameID taken, and a user whose authorization policy has not been
- * applied yet fails `deleteUser` with AUTHORIZATION_INVALID_POLICY.
+ * Phoenix has no admin `createUser`: a user is created by Kratos self-registration + verification. This registers a
+ * throwaway user with the given names/address and returns it as `createUser`.
  */
-const isOnlyNotFound = (errors: unknown): boolean =>
-  Array.isArray(errors) &&
-  errors.length > 0 &&
-  errors.every(
-    e =>
-      (e as { extensions?: { code?: string } })?.extensions?.code ===
-      'ENTITY_NOT_FOUND'
-  );
-const USER_RECOVERY_LOOKUP_ATTEMPTS = 5;
-const USER_RECOVERY_LOOKUP_DELAY_MS = 2000;
-const USER_READY_ATTEMPTS = 10;
-const USER_READY_DELAY_MS = 1000;
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-export type CreatedUserData = NonNullable<
-  NonNullable<Awaited<ReturnType<typeof createUser>>['data']>['createUser']
->;
+export const createUser = async (
+  options: { firstName?: string; lastName?: string; email?: string } = {},
+  _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<GraphqlResult<{ createUser: PhoenixUser }>> => {
+  const input = { ...getDefaultUserData(), ...options };
+  const id = await registerVerifiedUser(input.email, input.firstName, input.lastName);
+  const read = await getUserData(id);
+  if (read.error) return { error: read.error };
+  return { data: { createUser: read.data.user as PhoenixUser } };
+};
 
 export const createUserDataOrFail = async (
-  options: {
-    firstName?: string;
-    lastName?: string;
-    nameID?: string;
-    email?: string;
-    phone?: string;
-    profileData?: {
-      displayName: string;
-      description?: string;
-    };
-  } = {},
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-): Promise<CreatedUserData> => {
-  // A caller-supplied nameID is the recovery key; otherwise mint one per call
-  // (getDefaultUserData reuses one module-level id for every call).
-  const callId = UniqueIDGenerator.getID();
-  const nameID = options.nameID ?? `user-nameid-${callId}`;
-  const email = options.email ?? `user-email-${callId}@alkem.io`;
-  const createOptions = { ...options, nameID, email };
-
-  const preflight = await getUserByNameId(nameID, userRole);
-  if (preflight.error && !isOnlyNotFound(preflight.error.errors)) {
-    throw new Error(
-      `Cannot verify whether user '${nameID}' already exists: ${JSON.stringify(
-        preflight.error.errors
-      )}`
-    );
-  }
-  if (preflight.data?.lookupByName?.user) {
-    throw new Error(
-      `Refusing to create user '${nameID}': nameID already exists before creation — genuine duplicate, not a retry-after-commit`
-    );
-  }
-
-  const response = await createUser(createOptions, userRole);
-  if (response.data?.createUser?.id) {
-    const created = response.data.createUser;
-    // The create payload already carries the authorization policy; only if it
-    // came back empty do we wait for it, same as the recovery path below.
-    if ((created.authorization?.credentialRules?.length ?? 0) > 0) {
-      return created;
-    }
-    return waitForUserReady(created.id, nameID, createDetailOf(response), userRole);
-  }
-
-  const alreadyTaken = response.error?.errors?.some(e =>
-    String((e as { message?: unknown }).message ?? '').includes('already taken')
-  );
-  const createDetail = createDetailOf(response);
-  if (!alreadyTaken) {
-    throw new Error(`createUser '${nameID}' failed: ${createDetail}`);
-  }
-
-  let recoveredId: string | undefined;
-  let lastLookupDetail = '';
-  for (let attempt = 1; attempt <= USER_RECOVERY_LOOKUP_ATTEMPTS; attempt++) {
-    const existing = await getUserByNameId(nameID, userRole);
-    recoveredId = existing.data?.lookupByName?.user;
-    if (recoveredId) {
-      break;
-    }
-    lastLookupDetail = existing.error
-      ? `lookup failed: ${JSON.stringify(existing.error.errors)}`
-      : 'lookup returned no user';
-    if (attempt < USER_RECOVERY_LOOKUP_ATTEMPTS) {
-      await sleep(USER_RECOVERY_LOOKUP_DELAY_MS);
-    }
-  }
-  if (!recoveredId) {
-    throw new Error(
-      `createUser '${nameID}' reported 'already taken' (retry-after-commit) but the user could not be recovered by nameID after ${USER_RECOVERY_LOOKUP_ATTEMPTS} attempts (${lastLookupDetail}); create error: ${createDetail}`
-    );
-  }
-
-  // Wait for the (still running) first create to finish building the user.
-  return waitForUserReady(recoveredId, nameID, createDetail, userRole);
+  options: { firstName?: string; lastName?: string; email?: string } = {},
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<PhoenixUser> => {
+  const res = await createUser(options, userRole);
+  if (res.error) throw new Error(`createUser failed: ${JSON.stringify(res.error)}`);
+  return res.data.createUser;
 };
 
-const createDetailOf = (
-  response: Awaited<ReturnType<typeof createUser>>
-): string =>
-  response.error
-    ? JSON.stringify(response.error.errors)
-    : 'server returned no createUser.id and no error';
-
-/** Polls until the user's authorization policy is applied — a user read
- * before that fails `deleteUser` with AUTHORIZATION_INVALID_POLICY. */
-const waitForUserReady = async (
-  userId: string,
-  nameID: string,
-  createDetail: string,
-  userRole: TestUser
-): Promise<CreatedUserData> => {
-  let lastReadyDetail = '';
-  for (let attempt = 1; attempt <= USER_READY_ATTEMPTS; attempt++) {
-    const existing = await getUserData(userId, userRole);
-    const user = existing.data?.user;
-    if (user && (user.authorization?.credentialRules?.length ?? 0) > 0) {
-      return user as CreatedUserData;
-    }
-    lastReadyDetail = existing.error
-      ? `read failed: ${JSON.stringify(existing.error.errors)}`
-      : 'authorization policy not applied yet';
-    if (attempt < USER_READY_ATTEMPTS) {
-      await sleep(USER_READY_DELAY_MS);
-    }
-  }
-  throw new Error(
-    `createUser '${nameID}' exists as ${userId} but never read fully built after ${USER_READY_ATTEMPTS} attempts (${lastReadyDetail}); create response: ${createDetail}`
-  );
-};
-
-/** Id-only convenience over `createUserDataOrFail`. */
-export const createUserOrFail = async (
-  options: Parameters<typeof createUserDataOrFail>[0] & { nameID: string },
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-): Promise<string> => (await createUserDataOrFail(options, userRole)).id;
-
-export const updateUser = async (
+/** Updates the user's About (`updateActor`). Phoenix has no phone field on the user (legacy `phone` is ignored). */
+export const updateUser = (
   updateUserId: string,
-  phoneUser: string,
-  profileData?: {
-    location?: { country?: string; city?: string };
-    description?: string;
-  },
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.updateUser(
-      {
-        userData: {
-          ID: updateUserId,
-          phone: phoneUser,
-          profileData,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+  _phoneUser: string,
+  profileData?: { location?: { country?: string; city?: string }; description?: string; displayName?: string; tagline?: string },
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => updateActor(updateUserId, { about: profileData }, userRole);
 
-  return graphqlErrorWrapper(callback, userRole);
-};
+/** PHOENIX GAP: users cannot be deleted. */
+export const deleteUser = async (_userId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  phoenixGap('users cannot be deleted (no deleteUser mutation)');
 
-export const deleteUser = async (
-  userId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.deleteUser(
-      {
-        deleteData: {
-          ID: userId,
-          deleteIdentity: true,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getUsersData = async (
-  userID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.getUsersData(
-      {},
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getUserData = async (
-  userId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.getUserData(
-      {
-        userId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getUserSettings = async (
-  userId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetUserSettings(
-      {
-        userId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getUserByNameId = async (
-  nameId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.GetUserByNameId(
-      {
-        nameId,
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-export const getUserPendingMemberships = async (
-  fetchDetails: boolean,
-  spaceId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.PendingMembershipsSpace(
-      { fetchDetails, spaceId },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-  return graphqlErrorWrapper(callback, userRole);
-};
-
-// export const changePreferenceUser = async (
-//   userID: string,
-//   type: PreferenceType = PreferenceType.NotificationUserSignUp,
-//   value: string,
-//   userRole: TestUser = TestUser.GLOBAL_ADMIN
-// ) => {
-//   const graphqlClient = getGraphqlClient();
-//   const callback = (authToken: string | undefined) =>
-//     graphqlClient.UpdatePreferenceOnUser(
-//       {
-//         preferenceData: {
-//           userID,
-//           type,
-//           value,
-//         },
-//       },
-//       {
-//         authorization: `Bearer ${authToken}`,
-//       }
-//     );
-
-//   return graphqlErrorWrapper(callback, userRole);
-// };
-
+/**
+ * Sets user settings (`setSettings(id, namespace, name, value)`). `settings` maps `<namespace>.<name>` (or
+ * `{ <namespace>: { <name>: value } }`) to values; the namespace is Phoenix's (e.g. `core`).
+ */
 export const updateUserSettings = async (
   userID: string,
-  settings: UpdateUserSettingsEntityInput,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
+  settings: Record<string, any>,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
 ) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.UpdateUserSettings(
-      {
-        settingsData: {
-          userID,
-          settings,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
+  let last: GraphqlResult<unknown> = { data: null };
+  for (const [namespace, values] of Object.entries(settings)) {
+    for (const [name, value] of Object.entries(values as Record<string, unknown>)) {
+      last = await setSetting(userID, namespace, name, value, userRole);
+      if (last.error) return last;
+    }
+  }
+  return last;
 };
-
-// export const updateUserSettingCommunicationMessage = async (
-//   userID: string,
-//   value: boolean,
-//   userRole: TestUser = TestUser.GLOBAL_ADMIN
-// ) => {
-//   return updateUserSettings(
-//     userID,
-//     {
-//       communication: {
-//         allowOtherUsersToSendMessages: value,
-//       },
-//     },
-//     userRole
-//   );
-// };

@@ -7,16 +7,10 @@
 
 import { aboutThisSpaceButton } from '../helpers/space-navigation.helper';
 import { test, expect } from '@playwright/test';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 const scenarioConfig: TestScenarioConfig = {
@@ -336,7 +330,14 @@ test.describe('Explore Alkemio Platform - Anonymous User Flow', () => {
       .getByText('All', { exact: true });
     await expect(allFilter).toBeVisible();
     await allFilter.click();
-    await expect(allFilter).toBeVisible();
+
+    // The filter opens a checkbox menu of template types in a portal; it
+    // offers the Collaboration-tool option this scenario targets.
+    const filterMenu = page.getByRole('menu', { name: 'All' });
+    await expect(filterMenu).toBeVisible();
+    await expect(
+      filterMenu.getByRole('menuitemcheckbox', { name: 'Collaboration tools' })
+    ).toBeVisible();
   });
 
   test('15. Navigate to Sign Up page', async ({ page }) => {

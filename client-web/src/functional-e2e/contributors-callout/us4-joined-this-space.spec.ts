@@ -14,19 +14,25 @@
 // "31 October 2023 23:30 UTC" example) cannot be built from this repo, so the
 // month-boundary and earliest-of-duplicates rules are recorded as not covered
 // in the area test plan.
+//
+// The viewer is the harness persona `non.space` — signed in, not a member,
+// never modified: Phoenix serves an anonymous visitor no contributors at all
+// (us2-nothing-else-changes.spec.ts US2-AS2).
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
-  TestScenarioConfig,
-  TestScenarioFactory,
+  addToSubspace,
+  SpaceRole,
+  TestUser,
   TestUserManager,
   UniqueIDGenerator,
-  readSpaceAbout,
 } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { assignRoleToUser } from '@alkemio/tests-lib/scenario/baseFunctions';
-import { must } from '../helpers/lib-actor.helper';
+import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
+import {
+  OrganizationWithSpaceModel,
+  TestScenarioConfig,
+  TestScenarioFactory,
+} from '../helpers/scenario.helper';
 import {
   CardsFixture,
   apiCards,
@@ -37,7 +43,7 @@ import {
 } from './cards-fixture';
 import { ContributorsCalloutPage } from './pages';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const uid = UniqueIDGenerator.getID();
 const TITLE = `US4 Cards ${uid}`;
 const TITLE_L1 = `US4 Cards L1 ${uid}`;
@@ -68,11 +74,10 @@ const scenarioConfig: TestScenarioConfig = {
       addPostCollectionCallout: false,
       addWhiteboardCallout: false,
     },
-    subspace: { collaboration: { addPostCollectionCallout: false } },
-  },
-  virtualContributors: {
-    useBaseOrganization: true,
-    virtualContributors: [{ profileDisplayName: VC }],
+    subspace: {
+      collaboration: { addPostCollectionCallout: false },
+      community: { admins: [], members: [] },
+    },
   },
 };
 
@@ -98,52 +103,51 @@ async function openCollection(page: Page, title = TITLE) {
 
 const joined = (iso: string) => `Joined this space ${monthYearLabel(iso)}`;
 
+/** A fresh context of the signed-in non-member, on a device in `timezoneId`. */
+const viewerContext = async (browser: Browser, timezoneId = 'UTC') =>
+  browser.newContext({
+    storageState: await ensurePersonaState(
+      browser,
+      TestUserManager.users.nonSpaceMember.email
+    ),
+    timezoneId,
+    locale: 'en-US',
+  });
+
 test.describe.serial('US4 — See when a person joined this space', () => {
   test.beforeAll(async () => {
     test.setTimeout(300_000);
-    await TestUserManager.populateUserModelMap();
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
     await setSpacePrivacy(baseScenario.space.id, { mode: 'PUBLIC' });
     await setSpacePrivacy(baseScenario.subspace.id, { mode: 'PUBLIC' });
     parentCalloutId = await createContributorsCalloutViaApi(
-      baseScenario.space.collaboration.calloutsSetId,
+      baseScenario.space.id,
       TITLE
     );
     subCalloutId = await createContributorsCalloutViaApi(
-      baseScenario.subspace.collaboration.calloutsSetId,
+      baseScenario.subspace.id,
       TITLE_L1
     );
 
     const from = new Date();
-    const adaId = await fixture.user(
-      ADA,
-      baseScenario.space.community.roleSetId
-    );
+    const adaId = await fixture.user(ADA, baseScenario.space.id);
     const to = new Date();
     parentWindowMonths = [monthStartUtcIso(from), monthStartUtcIso(to)];
 
     const subFrom = new Date();
-    const res = await assignRoleToUser(
+    await addToSubspace(
+      baseScenario.subspace.id,
       adaId,
-      baseScenario.subspace.community.roleSetId,
-      RoleName.Member
+      [SpaceRole.MEMBER],
+      TestUser.GLOBAL_ADMIN
     );
-    if (res.error)
-      throw new Error(`Ada in subspace: ${JSON.stringify(res.error)}`);
     const subTo = new Date();
     subWindowMonths = [monthStartUtcIso(subFrom), monthStartUtcIso(subTo)];
 
-    await fixture.organization(
-      ORG,
-      `us4org${uid}`,
-      baseScenario.space.community.roleSetId,
-      { associates: 0 },
-      TestUserManager.users.globalAdmin.id
-    );
-    await fixture.virtualContributorMember(
-      baseScenario.virtualContributors![0].id,
-      baseScenario.space.community.roleSetId
-    );
+    await fixture.organization(ORG, `us4org${uid}`, baseScenario.space.id, {
+      associates: 0,
+    });
+    await fixture.virtualContributor(VC, baseScenario.space.id);
 
     parentApiMonth = (await apiCards(parentCalloutId, 'USER')).find(
       c => c.displayName === ADA
@@ -151,10 +155,7 @@ test.describe.serial('US4 — See when a person joined this space', () => {
     subApiMonth = (await apiCards(subCalloutId, 'USER')).find(
       c => c.displayName === ADA
     )!.joinedDate!;
-    subspaceDisplayName = must(
-      await readSpaceAbout(baseScenario.subspace.id),
-      'subspace about'
-    ).lookup.space!.about.profile.displayName;
+    subspaceDisplayName = baseScenario.subspace.about.profile.displayName;
   });
 
   test.afterAll(async () => {
@@ -170,11 +171,9 @@ test.describe.serial('US4 — See when a person joined this space', () => {
   test('US4-AS1 / FR-029 — the API month equals the UTC month the membership was created in, and the card reads "Joined this space <Mon yyyy>" with no icon', async ({
     browser,
   }) => {
-    expect(parentWindowMonths).toContain(parentApiMonth);
-    const context = await browser.newContext({
-      timezoneId: 'UTC',
-      locale: 'en-US',
-    });
+    // The same instant: Phoenix writes it without milliseconds ("…T00:00:00Z").
+    expect(parentWindowMonths).toContain(new Date(parentApiMonth).toISOString());
+    const context = await viewerContext(browser);
     const page = await context.newPage();
     const col = await openCollection(page);
     const line = col.bottomLineOf(ADA);
@@ -193,7 +192,7 @@ test.describe.serial('US4 — See when a person joined this space', () => {
       'UTC',
       'Pacific/Kiritimati',
     ]) {
-      const context = await browser.newContext({ timezoneId, locale: 'en-US' });
+      const context = await viewerContext(browser, timezoneId);
       const page = await context.newPage();
       const col = await openCollection(page);
       await expect(col.bottomLineOf(ADA), timezoneId).toHaveText(
@@ -206,11 +205,9 @@ test.describe.serial('US4 — See when a person joined this space', () => {
   test("US4-AS3 / FR-010 — the month belongs to the post's own space: the subspace post shows the subspace membership month, and the parent's month is unchanged on return without a reload", async ({
     browser,
   }) => {
-    expect(subWindowMonths).toContain(subApiMonth);
-    const context = await browser.newContext({
-      timezoneId: 'UTC',
-      locale: 'en-US',
-    });
+    // The same instant: Phoenix writes it without milliseconds ("…T00:00:00Z").
+    expect(subWindowMonths).toContain(new Date(subApiMonth).toISOString());
+    const context = await viewerContext(browser);
     const page = await context.newPage();
     const col = await openCollection(page);
     await page.evaluate(() => {
@@ -245,10 +242,7 @@ test.describe.serial('US4 — See when a person joined this space', () => {
   test('US4-AS4 / FR-012 — in Dutch the line reads "Lid van deze Space sinds <maand> <jaar>" for the same month, and switching back to English without a reload re-labels every card', async ({
     browser,
   }) => {
-    const context = await browser.newContext({
-      timezoneId: 'UTC',
-      locale: 'en-US',
-    });
+    const context = await viewerContext(browser);
     const page = await context.newPage();
     const col = await openCollection(page);
     await page.evaluate(() => {
@@ -291,10 +285,7 @@ test.describe.serial('US4 — See when a person joined this space', () => {
         type
       ).toEqual([]);
     }
-    const context = await browser.newContext({
-      timezoneId: 'UTC',
-      locale: 'en-US',
-    });
+    const context = await viewerContext(browser);
     const page = await context.newPage();
     const col = await openCollection(page);
     await col.switchType('Organizations');

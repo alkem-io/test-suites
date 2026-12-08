@@ -4,12 +4,35 @@
 // (`platform.configuration.language`); the other four locales are covered by
 // a client-web unit test instead (D-F).
 import { expect } from '@playwright/test';
-import { readMyUser, TestUserManager, updateUserSettings } from '@alkemio/tests-lib';
+import { readViewer, TestUserManager, type GraphqlActor, readPlatformConfig, readUserSettings, setSetting } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
-import { languageConfig } from '../language-offer/helpers';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+/** The platform's eligible languages (Phoenix `config.languages`). */
+const eligibleLanguages = async (actor: GraphqlActor): Promise<string[]> =>
+  must(
+    await readPlatformConfig(actor),
+    'config.languages'
+  ).config.languages;
+
+/**
+ * Sets the user's language the way the phoenix client does: `setSettings(core/user_settings)`
+ * replaces the whole setting, so the current value is read and merged first.
+ */
+const setLanguage = async (userId: string, language: string, actor: GraphqlActor): Promise<void> => {
+  const current =
+    must(
+      await readUserSettings(userId, actor),
+      'read user settings'
+    ).user?.settings ?? {};
+  const userSettings = ((current as Record<string, unknown>).user_settings ?? current) as Record<string, unknown>;
+  must(
+    await setSetting(userId, 'core', 'user_settings', { ...userSettings, language }, actor),
+    `set language to ${language}`
+  );
+};
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 type LocaleExpectation = {
   help: string;
@@ -38,40 +61,33 @@ const LOCALE_LABELS: Record<string, LocaleExpectation> = {
 const test = createPersonaTest('forum.locale@alkem.io');
 
 test.beforeAll(async () => {
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
 });
 
 test.afterEach(async ({ page }) => {
   // Restore to English so a failed run does not leave the persona stranded
   // in a non-default locale for the next run.
   const actor = await sessionActor(page);
-  const me = must(await readMyUser(actor), 'read own user');
-  must(
-    await updateUserSettings(me.me.user!.id, { language: 'en' }, actor),
-    'restore language to en'
-  );
+  const me = must(await readViewer(actor), 'read own user');
+  await setLanguage(me.viewer.id, 'en', actor);
 });
 
 test('TC-E3 — forum category labels render correctly in every eligible locale (US4-AS1)', async ({
   page,
 }) => {
-  const { eligible } = await languageConfig(page);
+  const eligible = await eligibleLanguages(await sessionActor(page));
   const codes = Array.from(new Set(['en', ...eligible])).filter(
     code => code in LOCALE_LABELS
   );
   expect(codes.length).toBeGreaterThan(0);
 
   const actor = await sessionActor(page);
-  const me = must(await readMyUser(actor), 'read own user');
-  const userId = me.me.user!.id;
+  const userId = must(await readViewer(actor), 'read own user').viewer.id;
 
   for (const code of codes) {
     const expected = LOCALE_LABELS[code];
 
-    must(
-      await updateUserSettings(userId, { language: code }, actor),
-      `set language to ${code}`
-    );
+    await setLanguage(userId, code, actor);
 
     await page.goto(`${baseUrl}/forum`);
     // The nav landmark's own accessible name is itself the localised

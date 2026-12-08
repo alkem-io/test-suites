@@ -1,9 +1,4 @@
-import {
-  readUserSettings,
-  TestUser,
-  TestUserManager,
-  updateUserSettings,
-} from '@alkemio/tests-lib';
+import { readUserSettings, setSetting, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 
 /**
@@ -15,11 +10,17 @@ import { must } from '../helpers/lib-actor.helper';
  * `beforeAll` and never switch them back. The nightly runs server-api before
  * Playwright on the same database, so a UI spec that relies on the server
  * defaults (all channels on) finds "No notifications" instead. A UI spec must
- * therefore set the channels it depends on itself, and put them back the way
- * it found them so it does not fight other suites.
+ * therefore set the channels it depends on itself.
+ *
+ * Two contracts live here. The callout-reaction and form-response helpers
+ * return a restore function: their suites run in the serial lane and put the
+ * channels back the way they found them. `ensureApplicationNotifications`
+ * does not restore: it sets the server default (on) and leaves it, because
+ * the Applications files run beside each other on the same personas
+ * (e2e-conventions §8 › Suite parallelism, rule 2).
  *
  * Reads and writes another user's settings through the lib as the global
- * admin persona (`readUserSettings` / `updateUserSettings`).
+ * admin persona (`node.notificationPrefs` / `setSettings(…, 'core', 'notification_prefs', …)`).
  */
 
 export type NotificationChannels = {
@@ -28,120 +29,108 @@ export type NotificationChannels = {
   push: boolean;
 };
 
-type ApplicationNotificationChannels = {
-  communityApplicationReceived: NotificationChannels;
-  spaceCommunityJoined: NotificationChannels;
-};
-
 const ALL_CHANNELS_ON: NotificationChannels = {
   email: true,
   inApp: true,
   push: true,
 };
 
-/** The three channel flags of one setting, without the read-back's `__typename`. */
-const channels = (setting: NotificationChannels): NotificationChannels => ({
-  email: setting.email,
-  inApp: setting.inApp,
-  push: setting.push,
-});
+/**
+ * Phoenix keeps notification choices per *purpose* (`notificationPrefs`, e.g. `membership_requested`), each a map of
+ * the purpose's unlocked channels (`email`, `inapp`, `push`). `setSettings(id, 'core', 'notification_prefs', value)`
+ * REPLACES the whole set of choices (server app/notification_preferences.go), so a write of one purpose must carry
+ * every other purpose's current value too: read, merge, write.
+ */
+type PurposeChannels = Partial<Record<'email' | 'inapp' | 'push', boolean>>;
+type NotificationPrefs = Record<string, PurposeChannels>;
 
-/** The user's notification matrix, read as the global admin. */
-const readNotificationSettings = async (userId: string) =>
-  must(
+/** Legacy setting → Phoenix purpose. */
+export const NotificationPurpose = {
+  communityApplicationReceived: 'membership_requested',
+  spaceCommunityJoined: 'user_membership_space_community_joined',
+  collaborationCalloutReaction: 'space_collaboration_callout_reaction',
+  collaborationCalloutFormResponseReceived: 'space_admin_collaboration_callout_form_response_received',
+} as const;
+
+/** The user's effective notification preferences, read as the global admin. */
+export const readNotificationPrefs = async (userId: string): Promise<NotificationPrefs> => {
+  const data = must(
     await readUserSettings(userId, TestUser.GLOBAL_ADMIN),
     `read notification settings of ${userId}`
-  ).user.settings.notification;
-
-const readApplicationChannels = async (
-  userId: string
-): Promise<ApplicationNotificationChannels> => {
-  const notification = await readNotificationSettings(userId);
-  return {
-    communityApplicationReceived: channels(
-      notification.space.admin.communityApplicationReceived
-    ),
-    spaceCommunityJoined: channels(
-      notification.user.membership.spaceCommunityJoined
-    ),
-  };
+  );
+  const prefs = data.user?.notificationPrefs as NotificationPrefs | null | undefined;
+  if (!prefs) throw new Error(`read notification settings of ${userId}: no notificationPrefs`);
+  return prefs;
 };
 
-const writeApplicationChannels = async (
+/** Merges `changes` into the user's current preferences and writes the whole set, as the global admin. */
+export const writeNotificationPrefs = async (userId: string, changes: NotificationPrefs): Promise<void> => {
+  const current = await readNotificationPrefs(userId);
+  const value: NotificationPrefs = { ...current };
+  for (const [purpose, channels] of Object.entries(changes)) {
+    const known = current[purpose] ?? {};
+    // Only the purpose's own (unlocked) channels may be sent.
+    value[purpose] = Object.fromEntries(
+      Object.keys(known).map(channel => [channel, channels[channel as keyof PurposeChannels] ?? known[channel as keyof PurposeChannels]])
+    );
+  }
+  must(await setSetting(userId, 'core', 'notification_prefs', value, TestUser.GLOBAL_ADMIN), `write notification settings of ${userId}`);
+};
+
+const toPurpose = (channels: NotificationChannels): PurposeChannels => ({
+  email: channels.email,
+  inapp: channels.inApp,
+  push: channels.push,
+});
+
+const fromPurpose = (channels: PurposeChannels | undefined): NotificationChannels => ({
+  email: channels?.email ?? false,
+  inApp: channels?.inapp ?? false,
+  push: channels?.push ?? false,
+});
+
+/** Pins one purpose to `pinned` and returns a function that puts the previous channels back. */
+const pinPurpose = async (
   userId: string,
-  channels: ApplicationNotificationChannels
-): Promise<void> => {
-  must(
-    await updateUserSettings(
-      userId,
-      {
-        notification: {
-          space: {
-            admin: {
-              communityApplicationReceived:
-                channels.communityApplicationReceived,
-            },
-          },
-          user: { membership: { spaceCommunityJoined: channels.spaceCommunityJoined } },
-        },
-      },
-      TestUser.GLOBAL_ADMIN
-    ),
-    `write application notification channels of ${userId}`
-  );
+  purpose: string,
+  pinned: NotificationChannels
+): Promise<() => Promise<void>> => {
+  const previous = fromPurpose((await readNotificationPrefs(userId))[purpose]);
+  const write = (row: NotificationChannels) => writeNotificationPrefs(userId, { [purpose]: toPurpose(row) });
+  const restore = () => write(previous);
+  try {
+    await write(pinned);
+  } catch (error) {
+    // The server may have committed the write although the response failed.
+    await restore().catch(() => undefined);
+    throw error;
+  }
+  return restore;
 };
 
 /**
- * Turn on every channel of the two settings the application walks assert on
- * — `space.admin.communityApplicationReceived` (admin sees "applied to join")
- * and `user.membership.spaceCommunityJoined` (applicant sees "Welcome to the
- * community" / "declined") — for the given personas.
+ * Make sure every channel of the two settings the application walks assert on
+ * is on for the given personas: `space.admin.communityApplicationReceived`
+ * (admin sees "applied to join") and `user.membership.spaceCommunityJoined`
+ * (applicant sees "Welcome to the community" / "declined").
  *
- * Reads every persona's current values first, then writes; if any write
- * fails, the values already written are rolled back before the error is
- * rethrown, so a failed `beforeAll` cannot leave the shared personas
- * half-modified.
- *
- * Returns a restore function that writes the previous values back; call it
- * from `afterAll`.
+ * "On" is the server default, so this puts the personas back where a fresh
+ * account starts. It is NOT restored afterwards, and that is what lets the
+ * Applications files run beside each other: they share these personas, and a
+ * file that put "off" back on its way out would silence the notifications of
+ * a file still running. Writing "on" twice is harmless.
  */
-export const enableApplicationNotifications = async (
+export const ensureApplicationNotifications = async (
   roles: TestUser[]
-): Promise<() => Promise<void>> => {
-  await TestUserManager.populateUserModelMap();
-
-  const previous = await Promise.all(
-    roles.map(async role => {
-      const userId = TestUserManager.getUserModelByType(role).id;
-      return { userId, channels: await readApplicationChannels(userId) };
-    })
-  );
-
-  const restore = async () => {
-    await Promise.all(
-      previous.map(({ userId, channels }) =>
-        writeApplicationChannels(userId, channels)
-      )
-    );
-  };
-
-  const writes = await Promise.allSettled(
-    previous.map(({ userId }) =>
-      writeApplicationChannels(userId, {
-        communityApplicationReceived: ALL_CHANNELS_ON,
-        spaceCommunityJoined: ALL_CHANNELS_ON,
+): Promise<void> => {
+  await Promise.all(
+    roles.map(async role =>
+      writeNotificationPrefs(await TestUserManager.id(role), {
+        [NotificationPurpose.communityApplicationReceived]: toPurpose(ALL_CHANNELS_ON),
+        [NotificationPurpose.spaceCommunityJoined]: toPurpose(ALL_CHANNELS_ON),
       })
     )
   );
-  const failed = writes.find(
-    (w): w is PromiseRejectedResult => w.status === 'rejected'
-  );
-  if (failed) {
-    await restore();
-    throw failed.reason;
-  }
-
-  return restore;
 };
 
 // ─── Callout reactions ───────────────────────────────────────────────────────
@@ -149,38 +138,13 @@ export const enableApplicationNotifications = async (
 /**
  * Turn on every channel of `space.collaborationCalloutReaction`
  * ("someone reacted to a callout you published") for one user — the setting
- * the callout-reaction walks assert on in the bell dialog. Same contract as
- * `enableApplicationNotifications`: reads first, returns a restore function
- * for `afterAll`.
+ * the callout-reaction walks assert on in the bell dialog. Reads first and
+ * returns a restore function for `afterAll`.
  */
-export const enableCalloutReactionNotifications = async (
+export const enableCalloutReactionNotifications = (
   userId: string
-): Promise<() => Promise<void>> => {
-  await TestUserManager.populateUserModelMap();
-  const previous = channels(
-    (await readNotificationSettings(userId)).space.collaborationCalloutReaction
-  );
-  const write = async (reaction: NotificationChannels) => {
-    must(
-      await updateUserSettings(
-        userId,
-        { notification: { space: { collaborationCalloutReaction: reaction } } },
-        TestUser.GLOBAL_ADMIN
-      ),
-      `write callout-reaction notification channels of ${userId}`
-    );
-  };
-  const restore = () => write(previous);
-  try {
-    await write(ALL_CHANNELS_ON);
-  } catch (error) {
-    // The server may have committed the write although the response failed:
-    // put the previous channels back before surfacing the error.
-    await restore().catch(() => undefined);
-    throw error;
-  }
-  return restore;
-};
+): Promise<() => Promise<void>> =>
+  pinPurpose(userId, NotificationPurpose.collaborationCalloutReaction, ALL_CHANNELS_ON);
 
 // ─── Form responses (workspace#080) ─────────────────────────────────────────
 
@@ -195,35 +159,8 @@ export const enableCalloutReactionNotifications = async (
  * it is a legitimate recipient of every Form-response admin notification, and
  * its row on a shared stack is whatever the last suite left there.
  */
-export const pinFormResponseNotifications = async (
+export const pinFormResponseNotifications = (
   userId: string,
   pinned: NotificationChannels
-): Promise<() => Promise<void>> => {
-  const previous = channels(
-    (await readNotificationSettings(userId)).space.admin
-      .collaborationCalloutFormResponseReceived
-  );
-  const write = async (row: NotificationChannels) => {
-    must(
-      await updateUserSettings(
-        userId,
-        {
-          notification: {
-            space: { admin: { collaborationCalloutFormResponseReceived: row } },
-          },
-        },
-        TestUser.GLOBAL_ADMIN
-      ),
-      `write form-response notification channels of ${userId}`
-    );
-  };
-  const restore = () => write(previous);
-  try {
-    await write(pinned);
-  } catch (error) {
-    // The server may have committed the write although the response failed.
-    await restore().catch(() => undefined);
-    throw error;
-  }
-  return restore;
-};
+): Promise<() => Promise<void>> =>
+  pinPurpose(userId, NotificationPurpose.collaborationCalloutFormResponseReceived, pinned);

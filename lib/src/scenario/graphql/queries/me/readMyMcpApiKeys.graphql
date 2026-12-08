@@ -1,1 +1,0 @@
-query ReadMyMcpApiKeys { me { mcpApiKeys { id name status } } }

@@ -1,13 +1,7 @@
 // spec: client-web/src/functional-e2e/plans/memberships-test-plan.md (3.1)
 
 import { expect } from '@playwright/test';
-import {
-  createSpaceOnAccount,
-  SpacePrivacyMode,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
+import { Audience, createSpace, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
 import { baseUrl } from '../helpers/space-access.helper';
@@ -32,23 +26,19 @@ let hostedSpaceId = '';
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(60_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   const host = TestUserManager.users.spaceAdmin;
   expect(host.accountId, 'space.admin account id resolved').not.toBe('');
+  // space.admin creates it on its own account (it holds the harness plan); Phoenix spaces start RESTRICTED.
   const created = must(
-    await createSpaceOnAccount(
-      {
-        accountID: host.accountId,
-        nameID: `own-acct-${UniqueIDGenerator.getID()}`,
-        about: { profileData: { displayName: hostedSpaceName } },
-        collaborationData: { calloutsSetData: {} },
-        settings: { privacy: { mode: SpacePrivacyMode.Private } },
-      },
-      TestUser.GLOBAL_ADMIN
+    await createSpace(
+      { account: host.accountId, handle: `own-acct-${UniqueIDGenerator.getID()}`, displayName: hostedSpaceName },
+      TestUser.SPACE_ADMIN
     ),
-    'createSpaceOnAccount(space.admin)'
+    'createSpace(space.admin account)'
   );
-  hostedSpaceId = created.createSpace.id;
+  void Audience;
+  hostedSpaceId = created.createSpace.node.id;
   await setupAuthentication(browser, host.email);
 });
 

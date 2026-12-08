@@ -6,26 +6,46 @@ import {
   type Page,
 } from '@playwright/test';
 import {
-  deleteOrganization,
-  deleteSpace,
-  getGraphqlClient,
-  readSpaceGuidelinesId,
-  TestScenarioFactory,
+  createPost,
+  execute,
+  matrixClient,
+  matrixRoomId,
+  PostKind,
+  readSpace,
+  TestUser,
   UniqueIDGenerator,
-  updateCommunityGuidelines,
+  updateSpace,
 } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CalendarEventType,
-  SidebarWidget,
-} from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
 import { must as ok } from '../helpers/lib-actor.helper';
-import { deleteFixtureTree } from '../subspaces-callout/subspaces-callout.helpers';
+import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
-export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+/**
+ * The sidebar widget vocabulary as Phoenix stores it: a stage's `settings.sidebar` (L0 tabs) and a subspace's
+ * `settings.subspace_sidebar` hold these camelCase ids (legacy: the `SidebarWidget` GraphQL enum, whose member
+ * names are kept here so the walks read as before).
+ */
+export const SidebarWidget = {
+  Intent: 'intent',
+  About: 'about',
+  Activity: 'activity',
+  Community: 'community',
+  CreatePost: 'createPost',
+  ApplicationButton: 'applicationButton',
+  CreateSubspace: 'createSubspace',
+  SubspaceLinks: 'subspaceLinks',
+  Events: 'events',
+  Updates: 'updates',
+  ContactLeads: 'contactLeads',
+  AddUser: 'addUser',
+  VirtualContributors: 'virtualContributors',
+  Guidelines: 'guidelines',
+  Index: 'index',
+  Search: 'search',
+} as const;
+export type SidebarWidget = (typeof SidebarWidget)[keyof typeof SidebarWidget];
+
+export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /** Admin-facing widget names (Space Settings > Layout), en locale. */
 export const WIDGET_LABEL: Record<SidebarWidget, string> = {
@@ -91,9 +111,6 @@ export const L0_DEFAULT_SIDEBARS: SidebarWidget[][] = [
 export const GENERIC_DEFAULT_SIDEBAR = L0_DEFAULT_SIDEBARS[3];
 export const TAB_NAMES = ['Home', 'Community', 'Subspaces', 'Knowledge'];
 
-const bearer = (authToken: string | undefined) =>
-  authToken ? { authorization: `Bearer ${authToken}` } : undefined;
-
 export type SidebarFixture = {
   scenario: OrganizationWithSpaceModel;
   spaceUrl: string;
@@ -133,82 +150,60 @@ export async function seedSidebarSpace(name: string): Promise<SidebarFixture> {
     updateText: `First milestone shipped ${runId}`,
     guidelinesTitle: `Guidelines ${runId}`,
   };
-  const gql = getGraphqlClient();
-
-  const calendar = ok(
-    await graphqlErrorWrapper(
-      (t: string | undefined) =>
-        gql.GetSpaceCalendarId({ spaceId: scenario.space.id }, bearer(t)),
-      TestUser.GLOBAL_ADMIN
-    ),
-    'GetSpaceCalendarId'
-  );
-  const calendarID = calendar.lookup.space?.collaboration.timeline.calendar.id;
-  if (!calendarID) {
-    throw new Error(
-      `GetSpaceCalendarId returned no calendar for space ${scenario.space.id}`
-    );
-  }
+  const spaceId = scenario.space.id;
+  // Upcoming Events: an event post (legacy calendar event) 20 days ahead.
+  const startsAt = Date.now() + 20 * 24 * 60 * 60 * 1000;
   ok(
-    await graphqlErrorWrapper(
-      (t: string | undefined) =>
-        gql.CreateCalendarEventOnCalendar(
-          {
-            eventData: {
-              calendarID,
-              profileData: { displayName: fixture.eventTitle },
-              startDate: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000),
-              durationMinutes: 60,
-              multipleDays: false,
-              wholeDay: false,
-              type: CalendarEventType.Meeting,
-              visibleOnParentCalendar: true,
-            },
-          },
-          bearer(t)
-        ),
-      TestUser.GLOBAL_ADMIN
-    ),
-    'CreateCalendarEventOnCalendar'
-  );
-  ok(
-    await graphqlErrorWrapper(
-      (t: string | undefined) =>
-        gql.SendMessageToRoom(
-          {
-            messageData: {
-              roomID: scenario.space.communication.updatesId,
-              message: fixture.updateText,
-            },
-          },
-          bearer(t)
-        ),
-      TestUser.GLOBAL_ADMIN
-    ),
-    'SendMessageToRoom (community update)'
-  );
-  const about = ok(
-    await readSpaceGuidelinesId(scenario.space.id, TestUser.GLOBAL_ADMIN),
-    'guidelines lookup'
-  );
-  const guidelinesId = about.lookup.space?.about.guidelines?.id;
-  if (!guidelinesId) {
-    throw new Error(
-      `guidelines lookup returned no guidelines for space ${scenario.space.id}`
-    );
-  }
-  ok(
-    await updateCommunityGuidelines(
+    await createPost(
       {
-        communityGuidelinesID: guidelinesId,
-        profile: {
+        parent: spaceId,
+        stage: scenario.space.stages[0]?.id,
+        kind: PostKind.EVENT,
+        displayName: fixture.eventTitle,
+        publish: true,
+        data: {
+          starts_at: new Date(startsAt).toISOString(),
+          ends_at: new Date(startsAt + 60 * 60 * 1000).toISOString(),
+          timezone: 'Europe/Amsterdam',
+        },
+      },
+      TestUser.GLOBAL_ADMIN
+    ),
+    'createPost (event)'
+  );
+  // Latest Update: a message in the space's UPDATES room (native Matrix).
+  const rooms = ok(
+    await execute(
+      // eslint-disable-next-line no-restricted-syntax -- the lib has no read of a space's UPDATES room yet (lib addition requested); the port allows an inline document through execute()
+      `query SidebarUpdatesRoom($root: UUID!) {
+        subtree(root: $root, maxDepth: 1, types: ["room"], kinds: ["updates"], kindTypes: ["room"]) {
+          edges { node { id } }
+        }
+      }`,
+      { root: spaceId },
+      TestUser.GLOBAL_ADMIN
+    ),
+    'updates room lookup'
+  ) as { subtree: { edges: { node: { id: string } }[] } | null };
+  const updatesRoom = rooms.subtree?.edges[0]?.node.id;
+  if (!updatesRoom) throw new Error(`space ${spaceId} has no UPDATES room`);
+  await matrixClient(TestUser.GLOBAL_ADMIN).sendMessage(
+    await matrixRoomId(updatesRoom),
+    fixture.updateText
+  );
+  // Community guidelines are one JSON document on the space.
+  ok(
+    await updateSpace(
+      spaceId,
+      {
+        guidelines: {
           displayName: fixture.guidelinesTitle,
           description: 'Be respectful and collaborative.',
         },
       },
       TestUser.GLOBAL_ADMIN
     ),
-    'updateCommunityGuidelines'
+    'updateSpace (guidelines)'
   );
   return fixture;
 }
@@ -219,27 +214,10 @@ export async function seedSidebarSpace(name: string): Promise<SidebarFixture> {
  * failure here leaks a Space per run until the hosting account hits its capacity.
  */
 export async function teardownSidebarSpace(
-  scenario: OrganizationWithSpaceModel | undefined
+  _scenario: OrganizationWithSpaceModel | undefined
 ): Promise<void> {
-  if (!scenario) return;
-  const throwing = async (id: string) => {
-    const res = await deleteSpace(id);
-    if (res.error) throw new Error(JSON.stringify(res.error));
-  };
-  const failures: string[] = [];
-  try {
-    await deleteFixtureTree(
-      { spaceId: scenario.space.id, subspaceIds: [scenario.subspace.id] },
-      throwing
-    );
-  } catch (error) {
-    failures.push(String(error));
-  }
-  const org = await deleteOrganization(scenario.organization.id);
-  if (org.error) failures.push(`organization: ${JSON.stringify(org.error)}`);
-  if (failures.length > 0) {
-    throw new Error(`sidebar fixture teardown failed:\n${failures.join('\n')}`);
-  }
+  // PHOENIX GAP: spaces cannot be deleted (no deleteSpace mutation); every handle is run-unique.
+  return;
 }
 
 /** One isolated, already-authenticated browser context per persona. */
@@ -254,16 +232,27 @@ export async function openPersona(
   return { context, page: await context.newPage() };
 }
 
-/** Reads a Space's flow states in tab order as the given persona. */
-export async function readStates(spaceId: string) {
-  const res = await graphqlErrorWrapper(
-    (t: string | undefined) =>
-      getGraphqlClient().GetInnovationFlowStatesWithIds({ spaceId }, bearer(t)),
-    TestUser.GLOBAL_ADMIN
-  );
-  const flow = ok(res, 'GetInnovationFlowStatesWithIds').lookup.space
-    ?.collaboration.innovationFlow;
-  return [...(flow?.states ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+export type TabState = {
+  id: string;
+  displayName: string;
+  sortOrder: number;
+  settings: { sidebar: SidebarWidget[] };
+};
+
+/** Reads a Space's stages (legacy flow states) in tab order, as the global admin. */
+export async function readStates(spaceId: string): Promise<TabState[]> {
+  const node = ok(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), 'readSpace')
+    .node as { stages?: { id: string; name: string; sortOrder: number; settings: unknown }[] } | null;
+  return [...(node?.stages ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map(stage => ({
+      id: stage.id,
+      displayName: stage.name,
+      sortOrder: stage.sortOrder,
+      settings: {
+        sidebar: ((stage.settings as { sidebar?: SidebarWidget[] } | null)?.sidebar ?? []) as SidebarWidget[],
+      },
+    }));
 }
 
 /** The visible Space sidebar (the mobile drawer copy is display:none at desktop width). */

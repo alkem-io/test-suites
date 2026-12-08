@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { SpaceVisibility } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { SpaceVisibility } from '../legacy';
 import { CAPABILITIES } from '../../capabilities.data';
 import {
   createHostedSpace,

@@ -7,24 +7,25 @@
 // Innovation Pack, and a second organization as the target), so nothing real
 // moves on the day the defects below are fixed and the transfers go through.
 import { expect } from '@playwright/test';
-import {
-  createInnovationPack,
-  createOrganization,
-  deleteInnovationPack,
-  deleteOrganization,
-  platformRoleEmail,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readViewer, TestUser } from '@alkemio/tests-lib';
+import { createInnovationPack, readOrganization } from '@alkemio/tests-lib/domain/organizations';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
+import { must } from '../helpers/lib-actor.helper';
+import { createTestOrganization, grantHarnessPlanTo } from '../helpers/organization.helper';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// Phoenix (2026-12-07): organizations (`createOrganization`), innovation packs (`createCatalogue`) and
+// account-to-account transfers (`transfer(id, account)`, client operation `NativeTransferResource`) are all served,
+// and Administration → Conversions & Transfers is on the native API. The scenario's space is hosted on the platform
+// admin's account (the legacy scenario's organization is a placeholder), so the pack is created on that account too.
+
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const asResourceAdmin = createPersonaTest(platformRoleEmail('PLATFORM_RESOURCE_ADMIN'));
 
 let scenario: OrganizationWithSpaceModel;
 let target: { id: string; nameID: string; displayName: string };
-let pack: { id: string; nameID: string };
+let pack: { id: string; url: string };
 
 asResourceAdmin.describe('PLATFORM_RESOURCE_ADMIN — transfers from the Administration section', () => {
   asResourceAdmin.describe.configure({ mode: 'serial' });
@@ -38,22 +39,27 @@ asResourceAdmin.describe('PLATFORM_RESOURCE_ADMIN — transfers from the Adminis
     });
     const uid = Math.random().toString(36).slice(2, 8);
     const displayName = `pr-transfer-target-${uid}`;
-    const org = await createOrganization(displayName, `pr-xfer-tgt-${uid}`);
-    target = { ...org.data!.createOrganization, displayName };
-    const created = await createInnovationPack(
-      scenario.organization.accountId,
-      `pr-transfer-pack-${uid}`,
-      `pr-xfer-pack-${uid}`
-    );
-    pack = created.data!.createInnovationPack;
+    const org = await createTestOrganization({ displayName });
+    target = { id: org.id, nameID: org.nameID, displayName };
+    // A new organization's account has no Space entitlement: without a plan the transfer is refused ENTITLEMENT.
+    const targetAccount = must(await readOrganization(org.id, TestUser.GLOBAL_ADMIN), 'read the target organization').node
+      ?.account;
+    if (!targetAccount) throw new Error('the target organization has no account');
+    await grantHarnessPlanTo(targetAccount.id);
+    const adminAccount = must(await readViewer(TestUser.GLOBAL_ADMIN), 'read the admin account').viewer.account;
+    if (!adminAccount) throw new Error('the platform admin has no account');
+    const created = must(
+      await createInnovationPack(adminAccount.id, `pr-transfer-pack-${uid}`, TestUser.GLOBAL_ADMIN),
+      'create the innovation pack'
+    ).createCatalogue;
+    if (!created.url) throw new Error('the innovation pack has no url');
+    pack = { id: created.id, url: created.url };
   });
 
+  // Nothing to delete: spaces cannot be deleted on Phoenix and the fixtures are run-unique. A space that DID move
+  // now lives on the target organization's account.
   asResourceAdmin.afterAll(async () => {
-    if (pack) await deleteInnovationPack(pack.id).catch(() => undefined);
-    // A space that DID move now lives on the target's account: the scenario
-    // clean-up deletes it by id, so the order below works either way.
     if (scenario) await TestScenarioFactory.cleanUpBaseScenario(scenario).catch(() => undefined);
-    if (target) await deleteOrganization(target.id).catch(() => undefined);
   });
 
   asResourceAdmin('Transfer Space: a confirmed transfer is sent to the server', async ({ page }) => {
@@ -82,29 +88,29 @@ asResourceAdmin.describe('PLATFORM_RESOURCE_ADMIN — transfers from the Adminis
     const sent = page.waitForRequest(
       request =>
         request.url().includes('/graphql') &&
-        request.postDataJSON()?.operationName === 'TransferSpaceToAccount',
+        request.postDataJSON()?.operationName === 'NativeTransferResource',
       { timeout: 10_000 }
     );
     await main.getByRole('button', { name: 'Transfer', exact: true }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Confirm space transfer' });
     await confirm.getByRole('button', { name: 'Transfer', exact: true }).click();
     const response = await (await sent).response();
-    expect((await response!.json()).errors, 'transferSpaceToAccount errors').toBeUndefined();
+    expect((await response!.json()).errors, 'transfer errors').toBeUndefined();
   });
 
-  // KNOWN DEFECT (027), client — recorded on test-suites#724 (T0-5): the hub /
-  // pack / VC cards pick the target through `platformAdmin.users` /
-  // `platformAdmin.organizations`. The server refuses both to this role —
-  // correctly: Resource Admin may not list users or organizations — so the
-  // picker always reads "No matching accounts." and these three transfers
-  // cannot be started from the UI at all. Un-skip when the picker stops
-  // depending on those lists.
+  // KNOWN DEFECT (027), client — recorded on test-suites#724 (T0-5), still true on Phoenix (re-run 2026-12-07,
+  // client 60a2f211f): the hub / pack / VC cards pick the target account through a search the role may not run.
+  // With the pack resolved ("Current account: admin alkemio"), typing the organization's name into "Target
+  // account" shows "You don't have permission to search accounts." and offers no result — correctly refused by
+  // the server (a Resource Admin may not list users or organizations), so the search can never find the target
+  // for this role. The card now also has a "Target owner URL (user or organisation)" field, which this case does
+  // not cover. Un-skip when the search stops depending on a listing the role cannot read.
   asResourceAdmin.skip('Transfer Innovation Pack: the target account can be found (test-suites#724)', async ({ page }) => {
     await page.goto(`${baseUrl}/admin/transfer`);
     const main = page.getByRole('main');
     // "Source URL" boxes, in page order: convert space, convert VC, hub, PACK, VC.
     const source = main.getByRole('textbox', { name: 'Source URL', exact: true }).nth(3);
-    await source.fill(`${baseUrl}/innovation-packs/${pack.nameID}`);
+    await source.fill(`${baseUrl}${pack.url}`);
     await source.press('Enter');
     const search = main.getByRole('searchbox', { name: 'Search users or organisations…' });
     await expect(search).toBeVisible({ timeout: 20_000 });

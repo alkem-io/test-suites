@@ -1,17 +1,22 @@
 // spec: client-web/src/functional-e2e/content-editing/content-editing-test-plan.md
 // W2 journey 5 (docs/qa/server-rebuild/plan.md § W2), whiteboard: E8-1 … E8-4.
 //
-// `Whiteboard` has no content field in GraphQL and canvas pixels are not in the
-// DOM, so the board's content is read three ways instead (plan ruling L-1):
-//   - the RAW Yjs document of the live room, through the lib's Node peer (`connectWhiteboardPeer`),
+// A whiteboard `Document` has no scene field in GraphQL and canvas pixels are not in the
+// DOM, so the board's content is read these ways instead (plan ruling L-1):
+//   - the RAW Yjs document of the live room, through the Node peer (`connectWhiteboardPeer`),
 //   - the collaboration service's own durability answer (`awaitDurable`: it said
 //     `persisted`, i.e. the room's state is in the stores) — never the footer
 //     "Saved", which only means "sent",
+//   - the STORED checkpoint itself: the document's content file, downloaded and decoded (`readStoredWhiteboard`),
 //   - the editor's own scene in a second browser (`editorElement`),
-//   - plus the server's `updatedDate`, which moves when the service's save reaches the server.
+//   - plus the document's `updatedAt` / `contentVersion`, which move when the service's save reaches core.
 //
-//   author `space.admin` (browser, the editor) · peer P (space.admin's bearer, the oracle, E8-1 only)
+//   author `space.admin` (browser, the editor) · peer P (space.admin's session, the oracle, E8-1 only)
 //   colleague `space.member` (a second browser context) · private Space, own seed
+//
+// Phoenix: the board is a Document (`readWhiteboardDocument`); its preview is rendered by the collaboration service
+// from the saved scene (`Document.preview`), not uploaded by the client on close, and there is ONE preview file (no
+// separate CARD visual). The preview mode has no GraphQL read; it is `auto` unless set, and the seed never sets it.
 //
 // The chain is serial: draw (E8-1) → reopen as the author and as the member
 // (E8-2) → the card preview (E8-3) → a cold load after the room is released
@@ -23,18 +28,8 @@
 // reopens load from storage too.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import {
-  connectWhiteboardPeer,
-  readCollaborationRoomsActive,
-  readWhiteboardState,
-  TestUser,
-  TestUserManager,
-  WhiteboardPreviewMode,
-  type RawElement,
-  type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must } from '../helpers/lib-actor.helper';
+import { downloadFile, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { readCollaborationRoomsActive } from '../whiteboard-collaboration/collaboration-metrics';
 import {
   openPersonaPage,
   type PersonaPage,
@@ -42,11 +37,17 @@ import {
 import {
   canvasOf,
   collectPageErrors,
+  connectWhiteboardPeer,
   dragOnCanvas,
   editorElement,
   expectEditorAlive,
   openWhiteboardInEditor,
   pickTool,
+  readStoredWhiteboard,
+  readWhiteboardDocument,
+  type RawElement,
+  type WhiteboardDocument,
+  type WhiteboardPeer,
 } from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
 import {
   asWhiteboardSpace,
@@ -56,6 +57,7 @@ import {
   teardownContent,
   type SeededContent,
 } from './content-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const MARKER = `WB ${uid}`;
@@ -70,11 +72,17 @@ let peer: WhiteboardPeer;
 let rectId = '';
 let textId = '';
 let rectRaw: RawElement | undefined;
-let beforeUpdatedDate = '';
-let beforeCardUri: string | undefined;
-let beforePreviewUri: string | undefined;
+let beforeUpdatedAt = '';
+let beforeContentVersion = 0;
 
 test.describe.configure({ mode: 'serial' });
+
+/** The board's document as the author reads it; a board the author cannot read fails the walk here. */
+const boardDocument = async (what: string): Promise<WhiteboardDocument> => {
+  const document = await readWhiteboardDocument(seeded.whiteboardId!, TestUser.SPACE_ADMIN);
+  if (!document) throw new Error(`readWhiteboardDocument (${what}): the author cannot read the board`);
+  return document;
+};
 
 test.beforeAll(async ({ browser }) => {
   seeded = await seedContentSpace('whiteboard', uid, s => {
@@ -128,26 +136,22 @@ const expectSceneMatchesRaw = async (
 };
 
 test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => {
-  test('E8-1 the author draws a rectangle and a text and closes; the board is stored (raw doc holds both, the service answers persisted, updatedDate moved)', async () => {
+  test('E8-1 the author draws a rectangle and a text and closes; the board is stored (raw doc holds both, the service answers persisted, the stored checkpoint holds both, updatedAt moved)', async () => {
     const page = author!.page;
     const pageErrors = collectPageErrors(page);
 
-    // Preconditions (positive controls): the peer reads THIS board and it starts empty; preview mode is AUTO.
+    // Preconditions (positive controls): the peer reads THIS board and it starts empty; nothing is stored yet, and
+    // there is no preview (E8-3 relies on it: the preview it finds was rendered after this edit).
     expect(
       peer.liveElements(),
       'the board starts empty at the peer'
     ).toHaveLength(0);
-    const before = must(
-      await readWhiteboardState(seeded.whiteboardId!),
-      'readWhiteboardState (before)'
-    ).lookup.whiteboard!;
-    expect(
-      before.previewSettings.mode,
-      'preview mode is AUTO (E8-3 relies on it)'
-    ).toBe(WhiteboardPreviewMode.Auto);
-    beforeUpdatedDate = String(before.updatedDate);
-    beforeCardUri = before.profile.visual?.uri;
-    beforePreviewUri = before.profile.preview?.uri;
+    const before = await boardDocument('before');
+    expect(before.contentVersion, 'the board was never saved').toBe(0);
+    expect(before.contentFile, 'no stored checkpoint yet').toBeNull();
+    expect(before.preview, 'no preview yet').toBeNull();
+    beforeUpdatedAt = before.updatedAt;
+    beforeContentVersion = before.contentVersion;
 
     const editor = await openWhiteboardInEditor(
       page,
@@ -170,12 +174,12 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
     const live = await peer.waitFor(() => {
       const elements = peer.liveElements();
       const textSynced = elements.some(
-        el => el.type === 'text' && String(el.text) === MARKER
+        (el: RawElement) => el.type === 'text' && String(el.text) === MARKER
       );
       return elements.length === 2 && textSynced && elements;
     }, 'the rectangle and the whole marker text to reach the raw document');
-    const rects = live.filter(el => el.type === 'rectangle');
-    const texts = live.filter(el => el.type === 'text');
+    const rects = live.filter((el: RawElement) => el.type === 'rectangle');
+    const texts = live.filter((el: RawElement) => el.type === 'text');
     expect(rects, 'exactly one rectangle').toHaveLength(1);
     expect(texts, 'exactly one text').toHaveLength(1);
     expect(
@@ -189,27 +193,32 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
 
     // Durable: the service itself says the room's state (both elements, which the peer saw) is stored.
     await peer.awaitDurable();
+    // And it is: the stored checkpoint, read from the file store, holds exactly those two elements as the room held
+    // them. A load from storage that needs no room release.
+    const stored = await readStoredWhiteboard(seeded.whiteboardId!, TestUser.SPACE_ADMIN);
+    const storedLive = Object.entries(stored?.elements ?? {}).filter(([, el]) => el.isDeleted !== true);
+    expect(storedLive.map(([id]) => id).sort(), 'the stored checkpoint holds exactly the two elements').toEqual(
+      [rectId, textId].sort()
+    );
+    expect(geometry(stored?.elements[rectId]), 'the stored rectangle').toEqual(geometry(rectRaw));
+    expect(String(stored?.elements[textId]?.text), 'the stored text').toBe(MARKER);
     // The oracle peer leaves now, so it does not keep the room live for E8-2 … E8-4.
     await peer.close();
     peers.splice(peers.indexOf(peer), 1);
-    // Secondary: the server's whiteboard row was updated after the edit, i.e. the service's save reached the server's
-    // metadata write. It says nothing about the content; the content's durability is the `persisted` answer above.
+    // Secondary: the document's row was updated after the edit, i.e. the service's save reached core's metadata
+    // write (`updatedAt` moved and the content version advanced). It says nothing about the content; the content's
+    // durability is the `persisted` answer and the stored checkpoint above.
     await expect
-      .poll(
-        async () =>
-          Date.parse(
-            String(
-              must(
-                await readWhiteboardState(seeded.whiteboardId!),
-                'readWhiteboardState'
-              ).lookup.whiteboard!.updatedDate
-            )
-          ),
-        { message: "the server's whiteboard row was updated after the edit" }
-      )
-      .toBeGreaterThan(Date.parse(beforeUpdatedDate));
+      .poll(async () => Date.parse((await boardDocument('after the edit')).updatedAt), {
+        message: "the document's updatedAt moved after the edit",
+      })
+      .toBeGreaterThan(Date.parse(beforeUpdatedAt));
+    expect(
+      (await boardDocument('after the edit')).contentVersion,
+      'the content version advanced with the save'
+    ).toBeGreaterThan(beforeContentVersion);
 
-    // Close the editor (the client uploads the AUTO preview on close).
+    // Close the editor.
     await editor.getByRole('button', { name: 'Close whiteboard' }).click();
     await expect(editor).toBeHidden();
     expect(pageErrors, 'no page error while drawing and closing').toEqual([]);
@@ -255,36 +264,22 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
     }
   });
 
-  test("E8-3 the board's visuals were re-uploaded after the edit, and the callout card on the Space page shows the server's current preview", async () => {
+  test("E8-3 the board's preview was rendered after the edit, and the callout card on the Space page shows the server's current preview", async () => {
     const page = author!.page;
-    const lastSegment = (uri: string | null | undefined): string =>
-      String(uri ?? '')
-        .split('/')
-        .pop() ?? '';
-    const visuals = async () => {
-      const profile = must(
-        await readWhiteboardState(seeded.whiteboardId!),
-        'readWhiteboardState'
-      ).lookup.whiteboard!.profile;
-      return {
-        card: profile.visual?.uri ?? '',
-        preview: profile.preview?.uri ?? '',
-      };
-    };
-
-    // Guards: the visual upload path silently dropping the previews. The client uploads TWO visuals on every close (CARD
-    // and WHITEBOARD_PREVIEW), so both uris moved from their pre-edit values once any close since E8-1 uploaded. These
-    // are the client's own export: whether the image depicts the drawing is NOT checked.
+    // Guards: the preview pipeline silently dropping the preview. E8-1 read NO preview before the edit, so the one
+    // found here was rendered from a scene saved after it (the collaboration service renders it from the saved
+    // scene, a few seconds after the save). Whether the image depicts the drawing is NOT checked: it is a PNG the
+    // author can download, and it is the file the card shows.
     await expect
-      .poll(async () => (await visuals()).card, {
-        message: 'the CARD visual uri changed after the edit',
+      .poll(async () => (await boardDocument('preview')).preview?.id ?? '', {
+        message: 'the board has a preview after the edit (it had none before)',
       })
-      .not.toBe(beforeCardUri ?? '');
-    await expect
-      .poll(async () => (await visuals()).preview, {
-        message: 'the WHITEBOARD_PREVIEW visual uri changed after the edit',
-      })
-      .not.toBe(beforePreviewUri ?? '');
+      .not.toBe('');
+    const preview = (await boardDocument('preview')).preview!;
+    expect(preview.mime, 'the preview is a PNG').toBe('image/png');
+    const file = await downloadFile(preview.id, TestUser.SPACE_ADMIN);
+    expect(file.status, 'the author can download the preview').toBe(200);
+    expect(file.body.subarray(0, 8).toString('hex'), 'the preview bytes are a PNG').toBe('89504e470d0a1a0a');
 
     await page.goto(spaceUrl(seeded));
     // The Space seeds one callout, so the feed holds one whiteboard card: its image is the "Whiteboard" img.
@@ -292,20 +287,27 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
       .getByRole('region', { name: 'Space content feed' })
       .getByRole('button', { name: 'Whiteboard Open Whiteboard' })
       .getByRole('img', { name: 'Whiteboard', exact: true });
-    // The client re-uploads the previews on every close (E8-2 closed twice more), so compare the card with the server's
-    // CURRENT preview on each poll, never with a value read earlier. The feed shows the WHITEBOARD_PREVIEW visual.
+    // Compare the card with the server's CURRENT preview on each poll, never with a value read earlier.
+    const fileIdOf = (url: string | null | undefined): string =>
+      /\/api\/files\/([0-9a-f-]{36})/i.exec(String(url ?? ''))?.[1] ?? '';
     await expect
       .poll(
         async () => {
-          const shown = lastSegment(await image.getAttribute('src'));
-          const { preview } = await visuals();
-          return shown === lastSegment(preview)
+          const shown = fileIdOf(await image.getAttribute('src'));
+          const current = (await boardDocument('preview')).preview?.id ?? '';
+          return shown !== '' && shown === current
             ? 'the card shows the stored preview'
-            : `card ${shown} is not the stored preview ${lastSegment(preview)}`;
+            : `card ${shown || '(no image)'} is not the stored preview ${current || '(none)'}`;
         },
-        { message: 'the card image is the stored WHITEBOARD_PREVIEW visual' }
+        { message: "the card image is the board's stored preview" }
       )
       .toBe('the card shows the stored preview');
+    // The image the card points at loads: the browser decoded it.
+    await expect
+      .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), {
+        message: 'the card image loaded',
+      })
+      .toBe(true);
   });
 
   test(
@@ -317,7 +319,7 @@ test.describe('W2 journey 5 — a whiteboard is drawn on, then reopened', () => 
       const metricsUrl = process.env.COLLAB_METRICS_URL;
       if (process.env.COLLAB_IDLE_RELEASE_SECONDS !== '0' || !metricsUrl) {
         throw new Error(
-          'stack not set up for E8-4: set IDLE_RELEASE_SECONDS=0 on the collaboration-service, and COLLAB_IDLE_RELEASE_SECONDS=0 plus COLLAB_METRICS_URL (its /metrics, e.g. http://localhost:4006/metrics) here'
+          'stack not set up for E8-4: set IDLE_RELEASE_SECONDS=0 on the collaboration service and publish its :4006, then set COLLAB_IDLE_RELEASE_SECONDS=0 plus COLLAB_METRICS_URL (its /metrics, e.g. http://localhost:4006/metrics) here. ENVIRONMENT LIMIT on the Phoenix local stack (phoenix/deploy/local/compose.yml): the service keeps the 30 s default and publishes only its private :4016'
         );
       }
       const roomsActive = () => readCollaborationRoomsActive(metricsUrl);

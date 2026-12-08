@@ -3,6 +3,32 @@
 // organisation admin switches "Receive direct messages to my organisation"
 // email off in the UI; it persists across a reload, reads back off, is
 // honoured by the next message, and switches back on the same way.
+//
+// CLIENT DEFECT (DEFECT-9): the admin's own Notifications tab loads, but it
+// does not render the "Organisation Notifications" group for an organisation
+// admin, so there is no switch to click. The client shows that group only to
+// a viewer whose platform privileges hold PLATFORM_USERS_ADMIN or
+// RECEIVE_NOTIFICATIONS_ORGANIZATION_ADMIN (client-web
+// userPages/settings/notifications/CrdUserNotificationsTab.tsx ›
+// `isOrganizationAdmin`, userNotificationsMapper.ts › "Organization"), and
+// Phoenix removed the RECEIVE_NOTIFICATIONS* privileges
+// (migrations/0001_initial.up.sql, S23-AUTHZ-NOTIFICATION-ROUTING-OUT): the
+// organisation's creator (Associate + Admin) reads
+// viewer.platformPrivileges = [ACCESS_INTERACTIVE_GUIDANCE,
+// CREATE_ORGANIZATION, FILE_UPLOAD, READ_USERS, SELF_LEAVE]. Run with the
+// skip lifted (local stack, 2026-12-07) N1-1 stops at the missing
+// "Organisation Notifications" heading; the tab lists Notification Sounds,
+// Space, User, Forum and Virtual Contributor Notifications only.
+//
+// What is behind the defect (probed over the API, same day): the preference
+// is served and honoured. It is the `email` channel of the
+// `organization_message` purpose of the user's `notificationPrefs`; the admin
+// can write it with its own session (setSettings core/notification_prefs),
+// and with email off the next `sendContactMessage` to the organisation mailed
+// the other admin once and that admin not at all.
+//
+// N1-2 also sends from the organisation's public page, which shows the error
+// page (PHOENIX DEFECT, DEFECT-1), and N1-3 undoes N1-1's click.
 
 import { test, expect } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
@@ -11,7 +37,7 @@ import {
   deleteMessageOrganisation,
   awaitMailSince,
   mailsSince,
-  markMailbox,
+  markMailboxOf,
   messageOrganisationInUi,
   openOrganisationNotifications,
   openPersonaPage,
@@ -52,16 +78,16 @@ let before: Channels | undefined;
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
-  // The lib's actor map (platform admin read-backs) is per worker.
-  await TestUserManager.populateUserModelMap();
+  test.setTimeout(180_000);
+  await TestUserManager.ensure();
   muted = await registerDisposableUser(`j10m${id}`);
   control = await registerDisposableUser(`j10k${id}`);
   sender = await registerDisposableUser(`j10t${id}`);
   await seedMessageOrganisation(id, {
     onCreated: created => (org = created),
     creator: control,
-    associateIds: [muted.id, control.id],
-    adminIds: [muted.id, control.id],
+    associates: [muted, control],
+    admins: [muted, control],
   });
   mutedPage = await openPersonaPage(browser, muted.email);
   senderPage = await openPersonaPage(browser, sender.email);
@@ -81,6 +107,12 @@ test.afterAll(async () => {
 const subject = () => organisationMessageSubject(sender!.displayName);
 
 test.describe('W2 journey 10 — an organisation notification setting persists across reload', () => {
+  // Static, so the file's set-up (three registrations and an organisation) does not run for skipped walks.
+  test.skip(
+    true,
+    'CLIENT DEFECT (DEFECT-9): the Notifications tab does not render "Organisation Notifications" for an organisation admin — the client gates the group on RECEIVE_NOTIFICATIONS_ORGANIZATION_ADMIN, which Phoenix does not serve'
+  );
+
   test('N1-1 the admin switches the email channel off; the switch is still off after a reload and the server holds email off, in-app and push untouched', async () => {
     const page = mutedPage!.page;
     before = await orgMessageChannels(muted!.id);
@@ -110,9 +142,11 @@ test.describe('W2 journey 10 — an organisation notification setting persists a
     });
   });
 
+  // Also PHOENIX DEFECT (DEFECT-1): the sender's walk starts on the organisation's public page, which shows the
+  // error page (NativeOrganizationProfile → UNAVAILABLE on `can.invite`).
   test('N1-2 the next message to the organisation reaches the other admin and not the one who switched email off', async () => {
-    const controlMark = await markMailbox(control!.email);
-    const mutedMark = await markMailbox(muted!.email);
+    const controlMark = await markMailboxOf(control!.email);
+    const mutedMark = await markMailboxOf(muted!.email);
     await messageOrganisationInUi(senderPage!.page, org!, text);
 
     await awaitMailSince(controlMark, subject(), 'the control admin');

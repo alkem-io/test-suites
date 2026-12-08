@@ -20,9 +20,19 @@
  * for the same pattern.
  */
 import axios from 'axios';
-import { TestUser, testConfiguration } from '@alkemio/tests-lib';
-import { TestUserManager } from '@alkemio/tests-lib/scenario/TestUserManager';
-import { graphqlRequestAuth } from '@alkemio/tests-lib/utils/graphql.request';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { NEUTRAL_ERROR_CODE } from '@functional-api/error-response/error-response.constants';
+
+ 
+// PHOENIX GAP: Phoenix has no MCP API keys. Its schema (phoenix/internal/adapter/graphql/schema/*.graphql) has no
+// `mintMcpApiKey`, `revokeMcpApiKey`, `me.mcpApiKeys`, `platformAdmin.mcpApiKeys` or `adminRevokeMcpApiKey`, and
+// every `/api/private/rest/mcp*` route answers 501 (curl -X POST|GET|DELETE :3400/api/private/rest/mcp/api-keys →
+// 501), so there is no key to leak and nothing to contain. The legacy bearer transport is a placeholder that throws.
+const phoenixGap = (): never => {
+  throw new Error('PHOENIX GAP: Phoenix has no MCP API keys');
+};
+const graphqlRequestAuth = async (..._args: any[]): Promise<any> => phoenixGap();
+const testConfiguration: any = { endPoints: { server: '', graphql: { private: '' } } };
 
 type McpApiKeyMintResponse = {
   body: {
@@ -75,13 +85,19 @@ const ADMIN_REVOKE_MUTATION = `
  * a live MCP credential was left behind in a shared environment.
  */
 const assertCleanupSucceeded = (
-  response: { body?: { errors?: { message?: string }[] } },
+  response: {
+    body?: {
+      errors?: { message?: string; extensions?: { code?: string } }[];
+    };
+  },
   keyId: string
 ) => {
   const errors = response?.body?.errors;
   if (!errors?.length) return;
   const message = String(errors[0]?.message ?? '');
-  if (/not found/i.test(message)) return; // already revoked — fine
+  // Already revoked — fine. A missing key and a refused revoke carry the same
+  // generic code, so a refusal of the owner's own revoke would also pass here.
+  if (errors[0]?.extensions?.code === NEUTRAL_ERROR_CODE) return;
   throw new Error(
     `Cleanup failed to revoke MCP key ${keyId}; a live credential may remain: ${message}`
   );
@@ -156,7 +172,8 @@ const mcpKeyAuthenticates = async (mcpKey: string): Promise<boolean> => {
   return response.status === 200 && !!response.headers['mcp-session-id'];
 };
 
-describe('MCP API key containment (US3, workspace#038-mcp-api-key-management)', () => {
+// PHOENIX GAP: no MCP API keys on Phoenix (see the note above the transport placeholders).
+describe.skip('MCP API key containment (US3, workspace#038-mcp-api-key-management)', () => {
   let leakedKey: string;
   let leakedKeyId: string;
   let ownerId: string;
@@ -369,7 +386,7 @@ describe('MCP API key containment (US3, workspace#038-mcp-api-key-management)', 
     );
     expect(revokeResponse.body.data?.adminRevokeMcpApiKey).toBeFalsy();
     expect(revokeResponse.body.errors?.[0]?.extensions?.code).toBe(
-      'ENTITY_NOT_FOUND'
+      NEUTRAL_ERROR_CODE
     );
   });
 
@@ -404,7 +421,7 @@ describe('MCP API key containment (US3, workspace#038-mcp-api-key-management)', 
       );
       expect(revokeResponse.body.data?.revokeMcpApiKey).toBeFalsy();
       expect(revokeResponse.body.errors?.[0]?.extensions?.code).toBe(
-        'ENTITY_NOT_FOUND'
+        NEUTRAL_ERROR_CODE
       );
 
       // The target key must remain untouched by the refused attempt.

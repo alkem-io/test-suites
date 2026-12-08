@@ -1,58 +1,18 @@
-import {
-  getGraphqlClient,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import {
-  InnovationHubType,
-  SpaceVisibility,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib/utils/graphql.wrapper';
+ 
+import { TestUser, type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
 
-export const createInnovationHub = async (
-  accountID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const uniqueId = UniqueIDGenerator.getID();
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.CreateInnovationHub(
-      {
-        input: {
-          accountID,
-          subdomain: `demo-${uniqueId}`,
-          type: InnovationHubType.Visibility,
-          nameID: `demo-${uniqueId}`,
-          profileData: {
-            displayName: `demo space ${uniqueId}`,
-          },
-          spaceVisibilityFilter: SpaceVisibility.Demo,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
+/**
+ * PHOENIX GAP: innovation hubs cannot be created or deleted through Phoenix's API — no createInnovationHub /
+ * deleteInnovationHub mutation (schema: a hub is a HOMEPAGE-kind space with a `subdomain`, served read-only via
+ * `library(itemType: INNOVATION_HUB)` and `HostedResources.homepages`). Both helpers answer an error result
+ * without calling the server, so callers can detect the gap (`error.errors[0].code === 'PHOENIX_GAP'`).
+ */
+const gap = (what: string): GraphqlResult<never> => ({
+  error: { status: 0, errors: [{ message: `PHOENIX GAP: ${what}`, code: 'PHOENIX_GAP' }] },
+});
 
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const createInnovationHub = async (_accountID: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  gap('innovation hubs cannot be created (no createInnovationHub mutation)');
 
-export const deleteInnovationHub = async (
-  ID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const graphqlClient = getGraphqlClient();
-  const callback = (authToken: string | undefined) =>
-    graphqlClient.DeleteInnovationHub(
-      {
-        input: {
-          ID,
-        },
-      },
-      {
-        authorization: `Bearer ${authToken}`,
-      }
-    );
-
-  return graphqlErrorWrapper(callback, userRole);
-};
+export const deleteInnovationHub = async (_ID: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  gap('innovation hubs cannot be deleted (no deleteInnovationHub mutation)');

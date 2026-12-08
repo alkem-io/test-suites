@@ -1,129 +1,56 @@
 /**
- * This file contains functional tests for verifying the entitlements and licenses
- * assigned to users and spaces within the platform. The tests cover scenarios such as:
- * - Assigning and revoking platform roles to/from TestUserManager.users.
- * - Creating and deleting spaces.
- * - Assigning and revoking license plans to/from spaces and accounts.
- * - Verifying the entitlements and licenses through API queries.
+ * Giving a top-level space the plus plan switches on the plus tier and multi-user whiteboards; taking it away returns
+ * the space to the free set at once (entitlements knowledge ENT-05, ENT-21).
  *
- * The tests ensure that the platform correctly handles the assignment and revocation
- * of roles and licenses, and that the entitlements data returned by the API matches
- * the expected values.
+ * Phoenix: a space's licence is `space.entitlements` / `space.planAssignments`; the plan is given and taken by SQL
+ * (`plan_assignment`) because `assignPlan` / `revokePlan` are not mounted in core.
+ *
+ * Observed: `space.planAssignments` reads [] even while the plan rows are applied (the entitlements change), so the
+ * case asserts the licence through `space.entitlements` only.
  */
-
+import { createSpace, TestUser, TestUserManager, UniqueIDGenerator, unwrap } from '@alkemio/tests-lib';
 import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { getMyEntitlementsQuery } from './entitlements-request.params';
-import {
-  createSpaceBasicDataOrFail,
-  deleteSpace,
-} from '@functional-api/journey/space/space.request.params';
-import {
-  revokeLicensePlanFromSpace,
-  getLicensePlanByName,
   assignLicensePlanToSpace,
+  getLicensePlanByName,
+  getSpaceLicenseSubscriptions,
+  revokeLicensePlanFromSpace,
 } from '../license/license.params.request';
-import {
-  accountVCCampaignLicenses1SpacePlus,
-  accountVCCampaignLicenses1SpaceVCPack,
-} from './entitlements-data';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-import {
-  assignPlatformRole,
-  removePlatformRole,
-} from '@functional-api/platform/authorization-platform-mutation';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+
 const uniqueId = UniqueIDGenerator.getID();
-
 let spaceId = '';
-const spaceName = `space-name-${uniqueId}`;
 
-const scenarioConfig: TestScenarioNoPreCreationConfig = {
-  name: 'license-functional-entitlements',
-};
-
-beforeAll(async () => {
-  await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-  await assignPlatformRole(
-    TestUserManager.users.nonSpaceMember.id,
-    RoleName.FeatureVcCampaign
-  );
-});
-
-afterAll(async () => {
-  await removePlatformRole(
-    TestUserManager.users.nonSpaceMember.id,
-    RoleName.FeatureVcCampaign
-  );
-  await deleteSpace(spaceId, TestUser.GLOBAL_ADMIN);
-});
+const entitlementNames = async (id: string) =>
+  ((await getSpaceLicenseSubscriptions(id, TestUser.GLOBAL_ADMIN)).data?.node?.entitlements ?? [])
+    .filter(e => e.limit === null || e.limit > 0)
+    .map(e => e.name)
+    .sort();
 
 describe('Functional tests - licenses updates', () => {
   describe('Space licenses', () => {
     test('Add License Plus to space', async () => {
-      // Arrange
-
-      const getLicensePlanSpacePlus =
-        await getLicensePlanByName('SPACE_LICENSE_PLUS');
-      const licensePlanIdSpacePlus = getLicensePlanSpacePlus[0].id;
-
-      // Resilient to the retry-after-commit race (see createSpaceBasicDataOrFail):
-      // a masked '' id here used to leave the space behind and assign the plan
-      // to nothing.
-      spaceId = await createSpaceBasicDataOrFail(
-        spaceName,
-        spaceName,
-        TestUserManager.users.nonSpaceMember.accountId,
-        true,
-        TestUser.NON_SPACE_MEMBER
+      await TestUserManager.ensure();
+      const [plus] = await getLicensePlanByName('SPACE_LICENSE_PLUS');
+      const handle = `space-name-${uniqueId}`;
+      const created = unwrap(
+        await createSpace({ account: TestUserManager.users.globalAdmin.accountId, handle, displayName: handle }, TestUser.GLOBAL_ADMIN),
+        'createSpace'
       );
-      const responseBeforePlus = await getMyEntitlementsQuery(
-        TestUser.NON_SPACE_MEMBER
-      );
+      spaceId = created.createSpace.node.id;
+      const before = await entitlementNames(spaceId);
 
-      // Act
-      await assignLicensePlanToSpace(spaceId, licensePlanIdSpacePlus);
-      const responseAfterPlus = await getMyEntitlementsQuery(
-        TestUser.NON_SPACE_MEMBER
-      );
+      await assignLicensePlanToSpace(spaceId, plus.id);
+      const afterPlus = await entitlementNames(spaceId);
 
-      await revokeLicensePlanFromSpace(
-        spaceId,
-        licensePlanIdSpacePlus,
-        TestUser.GLOBAL_ADMIN
-      );
-      const responseAfterRevokePlus = await getMyEntitlementsQuery(
-        TestUser.NON_SPACE_MEMBER
-      );
+      await revokeLicensePlanFromSpace(spaceId, plus.id);
+      const afterRevoke = await entitlementNames(spaceId);
 
-      // Assert — pick the space this test created, never `spaces[0]`: the
-      // account keeps any space an earlier run failed to delete, and the
-      // order is not the creation order.
-      const entitlementsOf = (response: typeof responseBeforePlus) =>
-        response.data?.me.user?.account?.spaces.find(s => s.id === spaceId)
-          ?.license.entitlements;
-
-      expect(entitlementsOf(responseBeforePlus)).toEqual(
-        expect.arrayContaining(
-          accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.entitlements
-        )
-      );
-
-      expect(entitlementsOf(responseAfterPlus)).toEqual(
-        expect.arrayContaining(
-          accountVCCampaignLicenses1SpacePlus.spaces[0].license.entitlements
-        )
-      );
-
-      expect(entitlementsOf(responseAfterRevokePlus)).toEqual(
-        expect.arrayContaining(
-          accountVCCampaignLicenses1SpaceVCPack.spaces[0].license.entitlements
-        )
-      );
+      // ENT-21: a new top-level space has the free plan, virtual contributor access and save-as-template.
+      expect(before).toEqual(['space-flag-save-as-template', 'space-flag-virtual-contributor-access', 'space-free']);
+      expect(before).not.toContain('space-plus');
+      expect(afterPlus).toEqual(expect.arrayContaining(['space-plus', 'space-flag-whiteboard-multi-user', 'space-flag-save-as-template']));
+      expect(afterRevoke).not.toContain('space-plus');
+      expect(afterRevoke).not.toContain('space-flag-whiteboard-multi-user');
+      expect(afterRevoke).toEqual(before);
     });
   });
 });

@@ -1,94 +1,47 @@
-import {
-  getSpaceData,
-  updateSpaceSettings,
-} from '@functional-api/journey/space/space.request.params';
-import {
-  deleteApplication,
-  createApplication,
-  getRoleSetInvitationsApplications,
-} from '@functional-api/roleset/application/application.request.params';
+/**
+ * The application state machine (roleset knowledge). Phoenix: `respondToRequest(id, event)`; the decider's events on
+ * NEW are approve / reject, on REJECTED reopen / archive, none once APPROVED.
+ */
+import { registerTestUser, TestUser, updateSpaceSettings } from '@alkemio/tests-lib';
+import { TestScenarioFactory, type OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
+import { createApplication, getRoleSetInvitationsApplications } from './application.request.params';
 import { eventOnRoleSetApplication } from '../roleset-events.request.params';
-import { TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { CommunityMembershipPolicy } from '@alkemio/tests-lib/core/generated/alkemio-schema';
 
 let applicationId = '';
-let applicationData;
-let spaceRoleSetId = '';
-
 let baseScenario: OrganizationWithSpaceModel;
 
-const scenarioConfig: TestScenarioConfig = {
-  name: 'application-lifecycle',
-  space: {
-    subspace: {
-      collaboration: {
-        addTutorialCallouts: false,
-      },
-    },
-  },
-};
-
 beforeAll(async () => {
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-});
-
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  baseScenario = await TestScenarioFactory.createBaseScenario({ name: 'application-lifecycle', space: { subspace: {} } });
 });
 
 describe('Lifecycle', () => {
   describe('Update application entity state - positive path - REJECT', () => {
     beforeAll(async () => {
-      await updateSpaceSettings(baseScenario.space.id, {
-        membership: {
-          policy: CommunityMembershipPolicy.Applications,
-        },
-      });
-
-      const spaceCommunityIds = await getSpaceData(baseScenario.space.id);
-      spaceRoleSetId =
-        spaceCommunityIds?.data?.lookup?.space?.community?.roleSet.id ?? '';
-
-      applicationData = await createApplication(spaceRoleSetId);
-      applicationId =
-        applicationData?.data?.applyForEntryRoleOnRoleSet?.id ?? '';
+      await updateSpaceSettings(baseScenario.space.id, { membership_policy: 'applications' }, TestUser.GLOBAL_ADMIN);
+      const user = await registerTestUser({ prefix: 'app-lifecycle' });
+      const res = await createApplication(baseScenario.space.id, { session: user.session });
+      applicationId = res.data?.apply.request?.id ?? '';
     });
 
-    afterAll(async () => {
-      await deleteApplication(applicationId);
-    });
-
-    // Arrange
     test.each`
       setEvent     | state         | nextEvents
-      ${'REJECT'}  | ${'rejected'} | ${['REOPEN', 'ARCHIVE']}
-      ${'REOPEN'}  | ${'new'}      | ${['APPROVE', 'REJECT']}
-      ${'APPROVE'} | ${'approved'} | ${[]}
+      ${'REJECT'}  | ${'REJECTED'} | ${['archive', 'reopen']}
+      ${'REOPEN'}  | ${'NEW'}      | ${['approve', 'reject']}
+      ${'APPROVE'} | ${'APPROVED'} | ${[]}
     `(
       'should update application, when set event: "$setEvent" to state: "$state", nextEvents: "$nextEvents"',
       async ({ setEvent, state, nextEvents }) => {
-        // Act
-        const eventResponseData = await eventOnRoleSetApplication(
-          applicationId,
-          setEvent
+        const res = await eventOnRoleSetApplication(applicationId, setEvent);
+        const application = res.data?.respondToRequest.request;
+        const listed = (await getRoleSetInvitationsApplications(baseScenario.space.id)).data?.lookup.roleSet.applications.find(
+          a => a.id === applicationId
         );
 
-        const application = eventResponseData?.data?.eventOnApplication;
-        const roleSetPendingMemberships =
-          await getRoleSetInvitationsApplications(
-            baseScenario.space.community.roleSetId
-          );
-
-        const roleSetFirstApplication =
-          roleSetPendingMemberships?.data?.lookup?.roleSet?.applications[0];
-        if (!roleSetFirstApplication) {
-          throw new Error('Role set application not found');
-        }
-        // Assert
+        expect(res.error).toBeUndefined();
         expect(application?.state).toEqual(state);
-        expect(application?.nextEvents).toEqual(nextEvents);
-        expect(application).toEqual(roleSetFirstApplication);
+        expect([...(application?.availableEvents ?? [])].sort()).toEqual(nextEvents);
+        expect(listed?.state).toEqual(state);
+        expect([...(listed?.nextEvents ?? [])].sort()).toEqual(nextEvents);
       }
     );
   });

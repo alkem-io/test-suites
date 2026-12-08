@@ -1,222 +1,63 @@
-import {
-  deleteMailSlurperMails,
-  PLATFORM_ROLE_NAMES,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { SeededPlatformRoleUsers } from '@alkemio/tests-lib';
-import {
-  restorePlatformAdminRows,
-  setPlatformAdminEmail,
-  snapshotPlatformAdminRows,
-} from '@functional-api/platform-roles/_support/platform-admin-settings';
-import type { PlatformAdminSnapshot } from '@functional-api/platform-roles/_support/platform-admin-settings';
-import { releasePoolUsers } from '@functional-api/platform-roles/_support/users';
-import { getMailsDataSettled } from '../notification.helpers';
-import {
-  cleanUp,
-  createUserAs,
-  deleteUserAs,
-  expectedEmail,
-  mailTo,
-  platformRoleHolders,
-  poolHolderWithRole,
-  roleHolder,
-} from './platform-admin-mail.helpers';
-import type { Holder } from './platform-admin-mail.helpers';
+import { PlatformRole, registerTestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { mailsTo, setPrefs, settle } from '../notification.helpers';
+import { holderWithRole, NOT_ROUTED_ROLES, releaseHolders, type Holder } from './platform-roles.helpers';
 
 /**
- * PLATFORM_ADMIN_USER_PROFILE_CREATED and PLATFORM_ADMIN_USER_PROFILE_REMOVED
- * are routed to Platform Users Admin only; the removal leaves out the operator
- * who removed the user.
+ * `platform_admin_user_profile_created` is routed to the holders of the users-admin platform role (legacy Platform
+ * Users Admin) — mail "New user registration on Alkemio: <name>". Phoenix: a sign-up through Kratos creates the user
+ * (registerTestUser); every holder here is a throwaway with exactly one platform role, so a row can be muted without
+ * touching a persona (see platform-roles.helpers.ts). The legacy personas may hold several roles and are ignored.
  *
- * Every other single-role holder keeps the matching row switched ON, so "not
- * routed to them" is observed rather than implied by their settings — those 13
- * carry the negative proof. The legacy personas (`admin@`, `global.support@`,
- * `global.license@`) are outside the audience: which platform roles they hold
- * depends on how the environment was bootstrapped, so they may legitimately
- * receive these mails.
- *
- * The users these specs create are created by Platform Content Full Access —
- * the only role holding the platform CREATE that `createUser` checks — and
- * removed by a Platform Users Admin.
+ * PHOENIX GAP (removal): `platform_admin_user_profile_removed` has no handler in core and there is no delete-user
+ * mutation (lib actors.ts), so the two removal cases are skipped.
  */
-
 const uniqueId = UniqueIDGenerator.getID();
-
-let users: SeededPlatformRoleUsers;
 let usersAdmin: Holder;
-let creator: Holder;
-/** Holders the two events are NOT routed to — every one keeps its row on. */
 let notRouted: Holder[];
-let snapshot: PlatformAdminSnapshot | undefined;
-
-/** `tag`: a few lowercase letters — the nameID must stay within 25 characters. */
-const newUser = (tag: string) => ({
-  email: `${tag}${uniqueId}@test.com`,
-  nameID: `nr-${tag}-${uniqueId}`,
-  displayName: `testuser${tag}${uniqueId}`,
-});
 
 beforeAll(async () => {
-  users = await platformRoleHolders();
-  usersAdmin = roleHolder(users, 'PLATFORM_USERS_ADMIN');
-  creator = roleHolder(users, 'PLATFORM_CONTENT_FULL_ACCESS');
-  notRouted = PLATFORM_ROLE_NAMES.filter(
-    role => role !== 'PLATFORM_USERS_ADMIN'
-  ).map(role => roleHolder(users, role));
-  snapshot = await snapshotPlatformAdminRows([usersAdmin, ...notRouted]);
+  usersAdmin = await holderWithRole(PlatformRole.USERS_ADMIN);
+  notRouted = await Promise.all(NOT_ROUTED_ROLES.map(holderWithRole));
+  for (const h of [usersAdmin, ...notRouted]) await setPrefs(h, { platform_admin_user_profile_created: { email: true } });
 });
 
 afterAll(async () => {
-  if (snapshot) await restorePlatformAdminRows(snapshot);
+  await releaseHolders([usersAdmin, ...(notRouted ?? [])]);
 });
 
+/** Signs a user up with a run-unique name; returns the subject of the mail it triggers. */
+const signUp = async (tag: string) => {
+  const last = `${tag}${uniqueId}`.replace(/[^a-z0-9]/gi, '');
+  await registerTestUser({ prefix: `reg-${tag}`, name: { first: 'Reg', last } });
+  return `New user registration on Alkemio: Reg ${last}`;
+};
+
 describe('Notifications - User registration', () => {
-  let createdUserId = '';
-
-  beforeEach(async () => {
-    await deleteMailSlurperMails();
-  });
-
-  afterEach(async () => {
-    if (createdUserId) {
-      await deleteUserAs(usersAdmin.token, createdUserId);
-      createdUserId = '';
-    }
-  });
-
   test('User sign up - Platform Users Admin(1) gets notifications; no other role holder', async () => {
-    // Arrange
-    await setPlatformAdminEmail(
-      [usersAdmin, ...notRouted],
-      ['userProfileCreated'],
-      true
-    );
-    const user = newUser('signup');
-    const subject = `New user registration on Alkemio: ${user.displayName}`;
+    const since = Date.now() - 1_000;
+    const subject = await signUp('signup');
+    await settle();
 
-    // Act
-    createdUserId = await createUserAs(creator.token, user);
-    const [mails, count] = await getMailsDataSettled(1, {
-      scope: mailTo(subject, [usersAdmin, ...notRouted]),
-    });
-
-    // Assert
-    expect(count).toEqual(1);
-    expect(mails).toEqual([expectedEmail(subject, usersAdmin.email)]);
+    expect((await mailsTo(usersAdmin, since, subject)).map(m => m.subject)).toEqual([subject]);
+    for (const h of notRouted) expect(await mailsTo(h, since, subject), h.role).toEqual([]);
   });
 
   test('User sign up - Platform Users Admin(0) with the row switched off, nobody else either', async () => {
-    // Arrange
-    await setPlatformAdminEmail(
-      [usersAdmin, ...notRouted],
-      ['userProfileCreated'],
-      false
-    );
-    const user = newUser('muted');
-    const subject = `New user registration on Alkemio: ${user.displayName}`;
+    await setPrefs(usersAdmin, { platform_admin_user_profile_created: { email: false } });
+    try {
+      const since = Date.now() - 1_000;
+      const subject = await signUp('muted');
+      await settle();
 
-    // Act
-    createdUserId = await createUserAs(creator.token, user);
-    const [, count] = await getMailsDataSettled(0, {
-      scope: mailTo(subject, [usersAdmin, ...notRouted]),
-    });
-
-    // Assert
-    expect(count).toEqual(0);
+      for (const h of [usersAdmin, ...notRouted]) expect(await mailsTo(h, since, subject), h.role).toEqual([]);
+    } finally {
+      await setPrefs(usersAdmin, { platform_admin_user_profile_created: { email: true } });
+    }
   });
 });
 
+// PHOENIX GAP: `platform_admin_user_profile_removed` has no handler in core and there is no delete-user mutation.
 describe('Notifications - User removal', () => {
-  // A second Platform Users Admin, so that whichever of the two removes the
-  // user, the other one is a third party who must still receive the mail —
-  // without it, "the actor is left out" and "the mail is never sent" both
-  // read as zero mails.
-  let otherUsersAdmin: Holder;
-  let otherSnapshot: PlatformAdminSnapshot | undefined;
-  /** The user the current test created, until its removal succeeded. */
-  let createdUserId = '';
-
-  beforeAll(async () => {
-    otherUsersAdmin = await poolHolderWithRole(
-      users,
-      'notifremoval',
-      'PLATFORM_USERS_ADMIN'
-    );
-    otherSnapshot = await snapshotPlatformAdminRows([otherUsersAdmin]);
-    await setPlatformAdminEmail(
-      [usersAdmin, otherUsersAdmin, ...notRouted],
-      ['userProfileRemoved'],
-      true
-    );
-  });
-
-  // A removal that failed leaves its user behind — removed here instead, by
-  // the fixture Users Admin.
-  afterEach(async () => {
-    if (createdUserId) {
-      const id = createdUserId;
-      createdUserId = '';
-      await deleteUserAs(usersAdmin.token, id);
-    }
-  });
-
-  afterAll(async () => {
-    await cleanUp([
-      [
-        'restore the other Users Admin settings',
-        async () => {
-          if (otherSnapshot) await restorePlatformAdminRows(otherSnapshot);
-        },
-      ],
-      [
-        'release the other Users Admin',
-        async () => {
-          if (otherUsersAdmin) {
-            await releasePoolUsers(users.tokens.PLATFORM_ROLES_ADMIN, [
-              otherUsersAdmin.id,
-            ]);
-          }
-        },
-      ],
-    ]);
-  });
-
-  const removeAndGetEmails = async (
-    remover: Holder,
-    tag: string
-  ): Promise<{ subject: string; mails: unknown[]; count: number }> => {
-    const user = newUser(tag);
-    const subject = `User profile deleted from the Alkemio platform: ${user.displayName}`;
-    createdUserId = await createUserAs(creator.token, user);
-    await deleteMailSlurperMails();
-
-    await deleteUserAs(remover.token, createdUserId);
-    createdUserId = '';
-
-    const [mails, count] = await getMailsDataSettled(1, {
-      scope: mailTo(subject, [usersAdmin, otherUsersAdmin, ...notRouted]),
-    });
-    return { subject, mails, count };
-  };
-
-  test('User removed by Platform Users Admin - the acting operator(0) is left out, the other Users Admin(1) gets notifications', async () => {
-    const { subject, mails, count } = await removeAndGetEmails(
-      usersAdmin,
-      'rmfix'
-    );
-
-    expect(count).toEqual(1);
-    expect(mails).toEqual([expectedEmail(subject, otherUsersAdmin.email)]);
-  });
-
-  test('User removed by the other Users Admin - Platform Users Admin(1) gets notifications, the acting operator(0) does not', async () => {
-    const { subject, mails, count } = await removeAndGetEmails(
-      otherUsersAdmin,
-      'rmpool'
-    );
-
-    expect(count).toEqual(1);
-    expect(mails).toEqual([expectedEmail(subject, usersAdmin.email)]);
-  });
+  test.skip('User removed by Platform Users Admin - the acting operator(0) is left out, the other Users Admin(1) gets notifications', () => {});
+  test.skip('User removed by the other Users Admin - Platform Users Admin(1) gets notifications, the acting operator(0) does not', () => {});
 });

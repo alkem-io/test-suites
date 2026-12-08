@@ -3,19 +3,14 @@
 
 import { expect, Page } from '@playwright/test';
 import { acceptCookiesIfVisible } from '@src/functional-e2e/helpers/cookies.helper';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+import { createPost, deletePost, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { must } from '../helpers/lib-actor.helper';
+import { captureTemplate } from '../templates-CRD/template-types/phoenix-templates.helper';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { SpacePage, SpaceSettingsPage } from '../space/pages';
+import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 // ============================================================================
 // Helper Functions
@@ -57,29 +52,54 @@ function getTemplateLibraryDialog(page: Page) {
 /**
  * Selects a template by display name inside the open "Use a template" dialog
  * and applies it. CRD: clicking a template card opens an in-dialog preview
- * with a "Use this template" button; clicking it (or the card's own "Use
- * template" button) applies the default and closes the dialog. There is no
- * MUI "Currently Selected Template" panel in CRD — the committed-state signal
- * is the dialog closing after the template is applied.
+ * with a "Use this template" button; clicking it applies the default and
+ * closes the dialog. There is no MUI "Currently Selected Template" panel in
+ * CRD — the helper returns once the assignment's response names the applied
+ * template.
  */
 async function selectTemplateInDialog(
   page: Page,
   templateName: string
 ): Promise<void> {
   const dialog = getTemplateLibraryDialog(page);
-  const card = dialog.getByRole('button', { name: templateName }).first();
-  await expect(card).toBeVisible({ timeout: 5000 });
-  await card.click();
-
-  // Apply via the preview's "Use this template" / the card's "Use template".
-  const useButton = page
-    .getByRole('button', { name: /use (this )?template/i })
+  // Exact accessible name of the card's title button. `.first()`: the same template can be
+  // listed under more than one source section (the test pack is account-owned and listed in
+  // the store); every such card carries the same template id, so any one of them previews it.
+  const card = dialog
+    .getByRole('button', { name: `Preview: ${templateName}`, exact: true })
     .first();
-  await expect(useButton).toBeVisible({ timeout: 5000 });
-  await useButton.click();
-
-  // CRD applies the default and dismisses the dialog (committed-state signal).
-  await expect(dialog).toBeHidden({ timeout: 5000 });
+  await expect(card).toBeVisible();
+  await card.click();
+  // The preview pane's control, and only that: the cards' "Use template" is named differently.
+  // It appears once the previewed content has loaded; no fallback to a card.
+  const useThisTemplate = dialog.getByRole('button', {
+    name: 'Use this template',
+    exact: true,
+  });
+  await expect(useThisTemplate).toBeVisible();
+  // The dialog closes before the assignment is sent, and the next case navigates this same
+  // page, so the committed-state signal is the assignment's response: it must succeed and
+  // name the template that was applied.
+  const assignment = page.waitForResponse(
+    response =>
+      response
+        .request()
+        .postData()
+        ?.includes('"operationName":"SettingsSetStageTemplateDefault"') ??
+      false
+  );
+  await useThisTemplate.click();
+  const body = await (await assignment).json();
+  expect(body.errors, 'the assignment was refused').toBeUndefined();
+  // Phoenix: setTemplateDefault(scope, "stage", stage, template) answers the scope's bindings.
+  const binding = (
+    body.data.setTemplateDefault as {
+      slot: string;
+      stage?: { defaultTemplate?: { about: { displayName: string } } | null };
+    }[]
+  ).find(entry => entry.slot === 'stage' && entry.stage?.defaultTemplate);
+  expect(binding?.stage?.defaultTemplate?.about.displayName).toBe(templateName);
+  await expect(dialog).toBeHidden();
 }
 
 /**
@@ -121,11 +141,29 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
+// The legacy scenario published an innovation pack ("Default Template Test Pack") with two CALLOUT templates.
+// Phoenix: a collaboration-tool template is captured from a live post (createTemplate with `source`), so the two
+// templates are seeded in the space's own library that way (`seedPostTemplates`), each from a text post titled as
+// the template — the title a post started from the template arrives with (case 4.1).
+const POST_TEMPLATES = ['Alternative Post Template - Test', 'Default Post Template - Test'] as const;
+
+const seedPostTemplates = async (spaceId: string): Promise<void> => {
+  for (const name of POST_TEMPLATES) {
+    const post = must(
+      await createPost({ parent: spaceId, displayName: name, description: `Body of ${name}`, publish: true, notify: false }, TestUser.GLOBAL_ADMIN),
+      `seed the source post of "${name}"`
+    ).createPost.node;
+    const captured = must(
+      await captureTemplate({ scope: spaceId, kind: 'POST', source: post.id, about: { displayName: name } }, TestUser.GLOBAL_ADMIN),
+      `capture "${name}"`
+    ).createTemplate;
+    expect(captured.omissions, `capture of "${name}" omitted nothing`).toEqual([]);
+    must(await deletePost(post.id, TestUser.GLOBAL_ADMIN), `delete the source post of "${name}"`);
+  }
+};
+
 const scenarioConfig: TestScenarioConfig = {
   name: 'default-template-per-flow-state',
-  organization: {
-    verification: { setVerified: true },
-  },
   space: {
     about: {
       profile: {
@@ -147,38 +185,6 @@ const scenarioConfig: TestScenarioConfig = {
       },
     },
   },
-  innovationPack: {
-    useBaseOrganization: true,
-    providerOrganization: {
-      about: {
-        profile: { displayName: 'Provider Org - Default Template Test' },
-      },
-      verification: { setVerified: true },
-    },
-    pack: {
-      displayName: 'Default Template Test Pack',
-      tags: ['default-template', 'test'],
-    },
-    visibility: { listedInStore: true, searchVisibility: 'PUBLIC' },
-    templates: [
-      {
-        type: 'CALLOUT' as any,
-        profileDisplayName: 'Default Post Template - Test',
-        calloutFramingType: 'NONE',
-        calloutResponseTypes: ['POST'],
-        calloutAllowedContributors: 'MEMBERS',
-        postDefaultDescription: 'This is the default post template content',
-      },
-      {
-        type: 'CALLOUT' as any,
-        profileDisplayName: 'Alternative Post Template - Test',
-        calloutFramingType: 'MEMO',
-        calloutResponseTypes: ['POST'],
-        calloutAllowedContributors: 'MEMBERS',
-        postDefaultDescription: 'Alternative template content',
-      },
-    ],
-  },
 };
 
 let baseScenario: OrganizationWithSpaceModel;
@@ -190,6 +196,7 @@ test.describe('Default Template Per Flow State', () => {
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(120_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+    await seedPostTemplates(baseScenario.space.id);
     await setupAuthentication(browser, TestUserManager.users.spaceAdmin.email);
   });
 
@@ -259,9 +266,8 @@ test.describe('Default Template Per Flow State', () => {
       // Open template-selection dialog
       await openTemplateLibraryDialog(page);
 
-      // Select "Alternative Post Template - Test" as the default. CRD applies
-      // the chosen template and dismisses the dialog (the committed-state
-      // signal — there is no MUI "Currently Selected Template" panel).
+      // Select "Alternative Post Template - Test" as the default; the helper
+      // applies it and waits for its assignment.
       await selectTemplateInDialog(page, 'Alternative Post Template - Test');
     });
 
@@ -275,20 +281,24 @@ test.describe('Default Template Per Flow State', () => {
       await openTemplateLibraryDialog(page);
 
       // Select a different template ("Default Post Template - Test") as the new
-      // default. CRD applies it and dismisses the dialog (committed-state
-      // signal); this is also the default test 4.1 verifies a member loads.
+      // default; the helper applies it and waits for its assignment. This is
+      // also the default test 4.1 verifies a member loads.
       await selectTemplateInDialog(page, 'Default Post Template - Test');
     });
   });
 
   test.describe('Template Auto-Loading for Members', () => {
-    // Known client-web defect — https://github.com/alkem-io/client-web/issues/10416
-    // Today: after 3.1 (Alternative) and 3.2 (Default) the member's Create Post
-    // dialog still pre-fills "Alternative Post Template - Test"; the API persists
-    // the second assignment (verified by mutation + read-back), so the client
-    // is at fault. Drop the .skip when the fix lands; the assertions below are
-    // the acceptance oracle and must not be softened.
-    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416)', async ({
+    // Recorded cause of the stale default this case once showed: the previous selection clicked
+    // the first "Use template" control on the page, the first listed card's, so 3.1 and 3.2
+    // assigned the same template.
+    // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): on a top-level space the phase's default post template is
+    // never loaded into Create Post. The binding is stored (3.2's setTemplateDefault answer names it, and
+    // Space.stages[].defaultTemplate reads it back), but the Create Post dialog opens with an empty Title for the
+    // member and for the admin alike and sends no template read: useSpaceTabProvider
+    // (src/domain/space/layout/tabbedLayout/SpaceTabProvider.tsx) maps each stage to a flow state WITHOUT
+    // defaultCalloutTemplate, so CrdSpaceTabPage hands CalloutFormConnector an undefined defaultTemplateId (the
+    // subspace page maps it: subspacePageDataMapper.ts). The steps after the Title check have not run on Phoenix.
+    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416) (CLIENT DEFECT: a phase\'s default post template is not loaded into Create Post on a top-level space)', async ({
       browser,
     }) => {
       // Create new context and login as Space Member
@@ -339,7 +349,9 @@ test.describe('Default Template Per Flow State', () => {
 
       // Verify post creation
       await expect(addPostDialog).toBeHidden({ timeout: 10000 });
-      await expect(memberPage.getByText(uniquePostTitle)).toBeVisible({
+      await expect(
+        memberPage.getByRole('link', { name: uniquePostTitle, exact: true })
+      ).toBeVisible({
         timeout: 10000,
       });
 

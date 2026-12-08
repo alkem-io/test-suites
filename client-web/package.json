@@ -25,7 +25,7 @@
     "test:nightly": "playwright test --config=config/playwright.config.nightly.ts",
     "test:local-stack": "playwright test --config=config/playwright.config.local-stack.ts",
     "test:platform-roles": "playwright test --config=config/playwright.config.platform-roles.ts",
-    "test:form-callout-framing": "playwright test --config=config/playwright.config.nightly.ts --project=\"Form callout framing\"",
+    "test:form-callout-framing": "playwright test --config=config/playwright.config.nightly.ts --project=\"Form callout framing*\"",
     "test:memo-pdf-download": "playwright test --config=config/playwright.config.memo-pdf-download.ts"
   },
   "dependencies": {
@@ -46,6 +46,7 @@
     "@graphql-codegen/typescript-resolvers": "4.4.1",
     "@playwright/test": "^1.57.0",
     "@types/node": "^20.13.1",
+    "@types/ws": "^8.18.1",
     "@typescript-eslint/eslint-plugin": "^8.46.2",
     "@typescript-eslint/parser": "^8.46.2",
     "cross-env": "^7.0.3",
@@ -54,11 +55,15 @@
     "eslint-plugin-prettier": "^5.2.1",
     "globals": "^15.14.0",
     "graphql-request": "6.0.0",
+    "lib0": "^0.2.117",
     "prettier": "^3.4.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "@typescript/native": "npm:typescript@7.0.2",
-    "typescript": "npm:@typescript/typescript6@~6.0.2"
+    "typescript": "npm:@typescript/typescript6@~6.0.2",
+    "ws": "^8.18.0",
+    "y-protocols": "^1.0.6",
+    "yjs": "13.6.27"
   },
   "_moduleAliases": {
     "@src": "./src"

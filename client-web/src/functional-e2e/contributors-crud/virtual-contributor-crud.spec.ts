@@ -3,127 +3,113 @@
 //
 // Since alkem-io/client-web#10398 (shipped) VCs are paused: nobody can
 // create one, add one to a Space or mention one, while existing VCs stay
-// visible, editable and deletable. So the VCs here are seeded over the API on
-// the scenario organisation's account, the cases for the paused steps pin
-// the pause itself (they go red the day VCs come back, which is the signal
-// to restore the story's original flow), and every other case drives the UI
-// that still exists. Writes are proven by the reloaded page AND the API.
+// visible and editable. So the VCs here are seeded over the API, the cases
+// for the paused steps pin the pause itself (they go red the day VCs come
+// back, which is the signal to restore the story's original flow), and every
+// other case drives the UI that still exists. Writes are proven by the
+// reloaded page AND the API.
+//
+// Phoenix port (78226a9, client 60a2f211f, probed 2026-12-07):
+// - `createAgent` creates a VC on an account that has VC slots. The legacy
+//   walks hosted their VCs on the scenario organisation; the Phoenix scenario
+//   has no organisation and an organisation's own pages are the error page
+//   (DEFECT-1), so the host here is a run-owned user whose account gets the
+//   ACCOUNT_LICENSE_PLUS plan (3 VC slots) through `assignPlan`. The Account
+//   tab walked in 3.1 is therefore the user's (`/user/<handle>/settings/account`),
+//   not the organisation's.
+// - A VC of another account joins a Space by invitation: a Space admin
+//   invites the VC, its host accepts (a direct `setRoles` by the Space admin
+//   is FORBIDDEN).
+// - Still blocked, each with its evidence at the skip: the knowledge-base
+//   page offers no Add (3.2, 3.3: DEFECT-15), a VC's pages are refused to
+//   everyone but its host and platform admins (3.6, 3.8: DEFECT-14), the
+//   "Hide knowledge-base content" switch is not wired (3.7b), and a VC cannot
+//   be deleted (3.9).
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
-  AiPersonaEngine,
-  createCalloutWithData,
-  createVirtualContributorWithData,
-  readCalloutContributions,
-  readCalloutsSetCallouts,
-  readVirtualContributor,
-  SearchVisibility,
+  addToSpaceByInvitation,
+  assignPlan,
+  PlanScope,
+  readPlans,
+  SpaceRole,
   TestUser,
   TestUserManager,
-  updateVirtualContributorSettings,
-  updateVirtualContributorVisibility,
-  VirtualContributorBodyOfKnowledgeType,
-  SpacePrivacyMode,
-  CalloutFramingType,
 } from '@alkemio/tests-lib';
-import path from 'path';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import {
+  createVirtualContributorOrFail,
+  readVirtualContributor,
+  SearchVisibility,
+  updateVirtualContributorDiscovery,
+  type CreatedVirtualContributor,
+} from '@alkemio/tests-lib/domain/crud';
 import { must } from '../helpers/lib-actor.helper';
 import {
-  expectMutationAnswered,
   openPersonaPage,
   type PersonaPage,
 } from '../helpers/space-access.helper';
 import {
+  SpacePrivacyMode,
+  TestScenarioFactory,
+  type OrganizationWithSpaceModel,
+} from '../helpers/scenario.helper';
+import {
   baseUrl,
-  deleteVcIfPresent,
-  escapeRegExp,
+  deleteDisposableUser,
+  disposableAccountId,
+  disposableActor,
   expectSettingsTabs,
-  orgSettingsUrl,
+  registerDisposableUser,
   runCleanup,
   runId,
   teardownScenario,
+  userSettingsUrl,
   vcPausedNotice,
+  type DisposableUser,
 } from './contributors-crud.helpers';
-import { TestScenarioFactory } from '@alkemio/tests-lib';
 
 const RUN = runId();
-const documentFile = path.resolve(
-  __dirname,
-  '../../../../server-api/src/functional-api/storage/files-to-upload/doc.pdf'
-);
 
-type SeededVc = {
-  id: string;
-  nameId: string;
-  url: string;
-  name: string;
-  kbCalloutsSetId: string;
-};
+/** The account plan the legacy factory gave a scenario organisation: 3 Spaces, 3 VCs, 3 packs, 1 hub. */
+const HOST_PLAN = 'ACCOUNT_LICENSE_PLUS';
+
+type SeededVc = CreatedVirtualContributor & { name: string };
 
 let scenario: OrganizationWithSpaceModel | undefined;
-let orgAdmin: PersonaPage | undefined;
+let host: DisposableUser | undefined;
+let hostPage: PersonaPage | undefined;
 let member: PersonaPage | undefined;
-/** Additive cases only (knowledge, profile, mention, BoK visit). */
+/** Additive cases only (listing, Space membership, mention). */
 let vcMain: SeededVc | undefined;
 /** 3.7 hides it. */
 let vcHidden: SeededVc | undefined;
-/** 3.9 deletes it. */
-let vcDoomed: SeededVc | undefined;
-/** A post seeded into vcMain's knowledge base for the BoK visit (3.8). */
-const seededPost = {
-  title: `Seeded knowledge ${RUN}`,
-  body: `Seeded body ${RUN}`,
-};
 
-/** A VC with its own knowledge base on the scenario organisation's account, visible to everyone. */
+/** A VC with its own knowledge base on the host's account, visible to everyone. */
 const seedVc = async (label: string): Promise<SeededVc> => {
-  const name = `Crud VC ${label} ${RUN}`;
-  const nameId = `crud-vc-${label}-${RUN}`;
-  const vc = must(
-    await createVirtualContributorWithData(
-      {
-        accountID: scenario!.organization.accountId,
-        nameID: nameId,
-        profileData: { displayName: name, description: `About ${name}` },
-        aiPersona: { engine: AiPersonaEngine.Guidance },
-        bodyOfKnowledgeType:
-          VirtualContributorBodyOfKnowledgeType.AlkemioKnowledgeBase,
-        knowledgeBaseData: {
-          profile: { displayName: `KB ${name}` },
-          calloutsSetData: {},
-        },
-      },
-      TestUser.GLOBAL_ADMIN
+  // The run id sits in the FIRST word: the comment box's "@" search takes at most three words and thirty
+  // characters (client useMentionableContributors.ts), and 3.5 must be able to type a text only this VC matches.
+  const name = `Crud${RUN} VC ${label}`;
+  const vc = await createVirtualContributorOrFail(
+    disposableAccountId(host!),
+    { displayName: name, description: `About ${name}` },
+    disposableActor(host!),
+    `crud-vc-${label}-${RUN}`.toLowerCase()
+  );
+  must(
+    await updateVirtualContributorDiscovery(
+      vc.id,
+      { searchVisibility: SearchVisibility.PUBLIC },
+      disposableActor(host!)
     ),
-    `create VC ${name}`
-  ).createVirtualContributor;
-  try {
-    must(
-      await updateVirtualContributorVisibility(vc.id, {
-        searchVisibility: SearchVisibility.Public,
-      }),
-      `make ${name} public`
-    );
-  } catch (error) {
-    // Nothing tracks the id yet: a VC left behind blocks its account's deletion.
-    await deleteVcIfPresent(vc.id);
-    throw error;
-  }
-  return {
-    id: vc.id,
-    nameId,
-    url: vc.profile!.url,
-    name,
-    kbCalloutsSetId: vc.knowledgeBase!.calloutsSet!.id,
-  };
+    `make ${name} public`
+  );
+  return { ...vc, name };
 };
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
   scenario = await TestScenarioFactory.createBaseScenario({
     name: `vc-crud-${RUN}`,
-    organization: { verification: { setVerified: true } },
     space: {
       collaboration: { addPostCallout: true, addTutorialCallouts: false },
       community: {
@@ -134,36 +120,31 @@ test.beforeAll(async ({ browser }) => {
     },
   });
   expect(scenario.scenarioSetupSucceeded, 'VC scenario set up').toBe(true);
-  // The account's VC entitlement is 3 (ACCOUNT_LICENSE_PLUS): exactly these three.
+
+  host = await registerDisposableUser(`vchost ${RUN}`);
+  const plan = must(
+    await readPlans(TestUser.GLOBAL_ADMIN, PlanScope.Account),
+    'account plans'
+  ).plans.find(p => p.name === HOST_PLAN);
+  expect(plan, `the ${HOST_PLAN} plan exists`).toBeTruthy();
+  must(
+    await assignPlan(
+      { target: disposableAccountId(host), plan: plan!.id },
+      TestUser.GLOBAL_ADMIN
+    ),
+    `assign ${HOST_PLAN} to the host's account`
+  );
   vcMain = await seedVc('main');
   vcHidden = await seedVc('hidden');
-  vcDoomed = await seedVc('doomed');
-  // The plan's BoK visit is by a non-member: open vcMain's knowledge base to
-  // users without access (the default keeps it closed to them).
-  must(
-    await updateVirtualContributorSettings({
-      virtualContributorID: vcMain.id,
-      settings: { privacy: { knowledgeBaseContentVisible: true } },
-    }),
-    'open vcMain knowledge base to non-members'
+  // vcMain joins the scenario Space, so the Space lists it (3.4) and its
+  // members can look it up in a mention (3.5).
+  await addToSpaceByInvitation(
+    scenario.space.id,
+    { id: vcMain.id, actor: disposableActor(host) },
+    [SpaceRole.MEMBER],
+    TestUser.GLOBAL_ADMIN
   );
-  must(
-    await createCalloutWithData({
-      calloutsSetID: vcMain.kbCalloutsSetId,
-      framing: {
-        profile: {
-          displayName: seededPost.title,
-          description: seededPost.body,
-        },
-        type: CalloutFramingType.None,
-      },
-    }),
-    'seed a knowledge-base post'
-  );
-  orgAdmin = await openPersonaPage(
-    browser,
-    TestUserManager.users.organizationAdmin.email
-  );
+  hostPage = await openPersonaPage(browser, host.email);
   member = await openPersonaPage(
     browser,
     TestUserManager.users.spaceMember.email
@@ -172,103 +153,47 @@ test.beforeAll(async ({ browser }) => {
 
 // File level, so it also runs when a failure retires the worker mid-file.
 test.afterAll(async () => {
-  // VCs block their account's deletion: remove them before the organisation.
+  // PHOENIX GAP: a VC cannot be deleted, so the two seeded VCs stay (and with
+  // them the host's Phoenix user: only its Kratos identity is removed).
   await runCleanup([
-    ['close orgAdmin', () => orgAdmin?.close() ?? Promise.resolve()],
+    ['close host', () => hostPage?.close() ?? Promise.resolve()],
     ['close member', () => member?.close() ?? Promise.resolve()],
-    ['delete vcMain', () => deleteVcIfPresent(vcMain?.id)],
-    ['delete vcHidden', () => deleteVcIfPresent(vcHidden?.id)],
-    ['delete vcDoomed', () => deleteVcIfPresent(vcDoomed?.id)],
+    ['delete host', () => deleteDisposableUser(host)],
     ['teardown scenario', () => teardownScenario(scenario)],
   ]);
 });
 
-const knowledgeFeed = (page: PersonaPage['page']) =>
-  page.getByRole('main').getByRole('region', { name: 'Space content feed' });
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Creates a post in a VC knowledge base through the page's Add → Create Post dialog. */
-const openCreatePost = async (page: PersonaPage['page'], vc: SeededVc) => {
-  await page.goto(`${vc.url}/knowledge-base`);
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Knowledge Base' })
-  ).toBeVisible();
-  await page
-    .getByRole('main')
-    .getByRole('button', { name: 'Add', exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Create Post', exact: true });
-  await expect(dialog).toBeVisible();
-  return dialog;
-};
-
-const kbCalloutNamed = async (vc: SeededVc, title: string) =>
-  (
-    must(
-      await readCalloutsSetCallouts(vc.kbCalloutsSetId),
-      'knowledge-base callouts'
-    ).lookup.calloutsSet?.callouts ?? []
-  ).find(c => c.framing.profile.displayName === title);
+/**
+ * One suggestion of the comment box's "@" list, by the display name it shows.
+ * The option's accessible name starts with the avatar's fallback initial when
+ * the contributor has no avatar ("S space admin"), so it is found by its name
+ * text, not by a name prefix.
+ */
+const mentionOption = (page: Page, displayName: string): Locator =>
+  page
+    .getByRole('listbox')
+    .getByRole('option')
+    .filter({ has: page.getByText(displayName, { exact: true }) });
 
 test.describe('Contributors CRUD — Virtual Contributor', () => {
-  test.skip('3.0 Manually go through whole flow - all flows together', async ({
-    page,
-  }) => {
-    await page.getByRole('tab', { name: 'account' }).click();
-    await page.getByRole('button', { name: 'Add' }).nth(1).click();
-    await page.getByRole('textbox', { name: 'Name' }).click();
-    await page
-      .getByRole('textbox', { name: 'Name' })
-      .fill('vc name of some sort');
-    await page.getByRole('textbox', { name: 'Tagline' }).click();
-    await page
-      .getByRole('textbox', { name: 'Tagline' })
-      .fill('tagline of some sort');
-    await page
-      .getByRole('textbox', { name: 'Markdown editor' })
-      .getByRole('paragraph')
-      .click();
-    await page
-      .getByRole('textbox', { name: 'Markdown editor' })
-      .fill('vs decription here');
-    await page
-      .getByRole('button', { name: 'Written knowledge in text AI' })
-      .click();
-
-    await page.getByRole('button', { name: 'Create' }).click();
-    await page.getByRole('textbox', { name: 'Markdown editor' }).click();
-    await page.getByRole('textbox', { name: 'Post title' }).click();
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await page
-      .getByRole('button', { name: 'Proceed without membership' })
-      .click();
-    await page
-      .getByRole('button', { name: 'Proceed without membership' })
-      .click();
-    await page.getByRole('link', { name: "Visit big bang's Profile" }).click();
-    await page.getByRole('button', { name: 'Visit' }).click();
-    await page
-      .getByText(
-        'Tip: Create a structured and specific text, for example: Background Alkemio,'
-      )
-      .click();
-    await page.getByRole('button', { name: 'Post' }).click();
-    await page.getByRole('textbox', { name: 'Title' }).click();
-    await page.getByRole('textbox', { name: 'Title' }).fill('new post by VC');
-    await page.getByRole('button', { name: 'Post' }).click();
-    await page.getByRole('button', { name: 'Update Knowledge' }).click();
-    await page.getByText('Body of Knowledge ingestion').click();
-    await page.getByRole('button', { name: 'Close' }).click();
-  });
+  // CLIENT GAP: this is the author's recorded click path through the creation
+  // wizard, without assertions, skipped since it was recorded. The wizard
+  // cannot be opened at all while VCs are paused (client-web#10398): the
+  // Account tab shows the upgrade notice in place of the create action
+  // (client-web userAccountMapper.ts `createPaused`), which 3.1 pins. Phoenix
+  // itself serves the creation (`createAgent`, used by this file's set-up).
+  test.skip('3.0 Manually go through whole flow - all flows together (CLIENT GAP: VC creation is paused in the client, client-web#10398 — the wizard this recorded path walks cannot be opened)', async () => {});
 
   test("3.1 creating a VC is paused (client-web#10398): the Account tab lists the host's VCs and shows the upgrade notice instead of a create action", async () => {
-    const page = orgAdmin!.page;
-    await page.goto(orgSettingsUrl(scenario!.organization.nameId, 'account'));
+    const page = hostPage!.page;
+    await page.goto(userSettingsUrl(host!.nameId, 'account'));
     await page
       .getByRole('heading', { level: 3, name: /^Virtual Contributors / })
       .getByRole('button')
       .click();
-    for (const vc of [vcMain!, vcHidden!, vcDoomed!]) {
+    for (const vc of [vcMain!, vcHidden!]) {
       await expect(
         page.getByRole('main').getByRole('link', { name: vc.name, exact: true })
       ).toBeVisible();
@@ -287,72 +212,21 @@ test.describe('Contributors CRUD — Virtual Contributor', () => {
     ).toBeVisible();
   });
 
-  // Known defect alkem-io/client-web#10125: today no knowledge-base post renders — the client requests classification.flowState and the server throws ENTITY_NOT_FOUND, so the feed stays on "Loading Post". Drop the skip when fixed.
-  test.skip('3.2 the host adds a text post to the VC knowledge base; it is stored and listed there (alkem-io/client-web#10125)', async () => {
-    const page = orgAdmin!.page;
-    const title = `KB post ${RUN}`;
-    const dialog = await openCreatePost(page, vcMain!);
-    await dialog
-      .getByRole('textbox', { name: 'Title', exact: true })
-      .fill(title);
-    await dialog
-      .getByRole('textbox', { name: 'Write something...', exact: true })
-      .fill(`Knowledge text ${RUN}`);
-    await dialog.getByRole('button', { name: 'Post', exact: true }).click();
-    await expect(dialog).toBeHidden();
-
-    await expect
-      .poll(async () => (await kbCalloutNamed(vcMain!, title))?.id)
-      .toBeTruthy();
-    await page.reload();
-    await expect(
-      knowledgeFeed(page).getByRole('heading', { name: title, exact: true })
-    ).toBeVisible();
-  });
-
-  // Known defect alkem-io/client-web#10125: today no knowledge-base post renders — the client requests classification.flowState and the server throws ENTITY_NOT_FOUND, so the feed stays on "Loading Post". Drop the skip when fixed.
-  test.skip('3.3 the host adds a document to the VC knowledge base; it is stored as a file link and listed there (alkem-io/client-web#10125)', async () => {
-    const page = orgAdmin!.page;
-    const title = `KB document ${RUN}`;
-    const dialog = await openCreatePost(page, vcMain!);
-    await dialog
-      .getByRole('textbox', { name: 'Title', exact: true })
-      .fill(title);
-    await dialog
-      .getByRole('radio', { name: 'Links & Files', exact: true })
-      .click();
-    await dialog
-      .getByRole('button', { name: 'Add another link', exact: true })
-      .click();
-    // The pre-populated link row: its "Title" shares the post title's label, so go by placeholder.
-    await dialog
-      .getByPlaceholder('Link title', { exact: true })
-      .fill(`Document ${RUN}`);
-    const chooser = page.waitForEvent('filechooser');
-    await dialog
-      .getByRole('button', { name: 'Attach file', exact: true })
-      .click();
-    await (await chooser).setFiles(documentFile);
-    await expect(
-      dialog.getByRole('textbox', { name: 'URL', exact: true })
-    ).toHaveValue(/^https?:\/\/.+/);
-    await dialog.getByRole('button', { name: 'Post', exact: true }).click();
-    await expect(dialog).toBeHidden();
-
-    await expect
-      .poll(async () => (await kbCalloutNamed(vcMain!, title))?.id)
-      .toBeTruthy();
-    const callout = (await kbCalloutNamed(vcMain!, title))!;
-    const counts = must(
-      await readCalloutContributions(callout.id),
-      'document callout contributions'
-    ).lookup.callout!.contributionsCount;
-    expect(counts.link).toBe(1);
-    await page.reload();
-    await expect(
-      knowledgeFeed(page).getByRole('heading', { name: title, exact: true })
-    ).toBeVisible();
-  });
+  // PHOENIX DEFECT (DEFECT-15): the knowledge-base page (`/vc/<handle>/knowledge-base`)
+  // offers its host no "Add" action, so no post or document can be added
+  // through the page. Probed 2026-12-07 as the VC's host (and as the platform
+  // admin): the page shows the heading, the description and the posts, and no
+  // Add button. The client shows Add when the knowledge base's `privileges`
+  // hold CREATE_CALLOUT and reads them with
+  // `subtree(root: <vc>, maxDepth: 1, types: ["knowledge_base"])`, where Phoenix
+  // answers `["READ","READ_META"]`; `node(id: <knowledge base>)` answers the
+  // same reader `["CONTRIBUTE","CREATE","CREATE_CALLOUT","DELETE",…,"UPDATE"]`,
+  // and `createPost(parent: <knowledge base>)` from the host is accepted. The
+  // legacy reason for these two skips (client-web#10125: knowledge-base posts
+  // never rendered) is gone: posts created over the API are listed on the page.
+  // Pre-port bodies: git show d0a79b7:client-web/src/functional-e2e/contributors-crud/virtual-contributor-crud.spec.ts
+  test.skip('3.2 the host adds a text post to the VC knowledge base; it is stored and listed there (PHOENIX DEFECT (DEFECT-15): the knowledge-base page offers its host no Add action — subtree reports only READ on the knowledge base)', async () => {});
+  test.skip('3.3 the host adds a document to the VC knowledge base; it is stored as a file link and listed there (PHOENIX DEFECT (DEFECT-15): the knowledge-base page offers its host no Add action — subtree reports only READ on the knowledge base)', async () => {});
 
   test('3.4 adding a VC to a Space is paused (client-web#10398): Space settings › Community lists its VCs and shows the upgrade notice instead of the add actions', async ({
     browser,
@@ -374,6 +248,23 @@ test.describe('Contributors CRUD — Virtual Contributor', () => {
         .getByRole('heading', { level: 3, name: /^Virtual Contributors / })
         .getByRole('button')
         .click();
+      // The Space's VC has its row in the section's table (on Phoenix the
+      // set-up can make one a member). The Space Members table lists the VC
+      // too, so the section's row is the one with the VC's remove action.
+      const vcRow = page
+        .getByRole('main')
+        .getByRole('row')
+        .filter({
+          has: page.getByRole('link', { name: vcMain!.name, exact: true }),
+        })
+        .filter({
+          has: page.getByRole('button', {
+            name: 'Remove virtual contributor',
+            exact: true,
+          }),
+        });
+      await expect(vcRow).toHaveCount(1);
+      await expect(vcRow).toBeVisible();
       await expect(vcPausedNotice(page)).toBeVisible();
       await expect(
         page.getByRole('button', {
@@ -412,73 +303,114 @@ test.describe('Contributors CRUD — Virtual Contributor', () => {
       .or(dialog.getByRole('combobox', { name: 'Add a comment...' }));
     await expect(comment).toBeVisible();
 
+    // Both halves type a name only this run owns, so the list holds exactly
+    // one option whatever else the stack has collected. Two reasons, both
+    // seen on a stack with twenty users called "space…" (2026-12-08):
+    // - a short common text ("@space", "@Crud VC main") fills the list (five
+    //   rows shown, thirty candidates fetched), and the run's own contributor
+    //   need not be in sight;
+    // - a list of five rows reaches up over the post's author row, whose link
+    //   then takes the click meant for the top option (CLIENT DEFECT
+    //   (DEFECT-17), pinned by 3.5b below). That is what this case avoids by
+    //   typing a unique name: one option stays well below the author row, so
+    //   the case neither needs the defect fixed nor hides it — 3.5b owns it.
+    const options = page.getByRole('listbox').getByRole('option');
+
     // Positive control first: a user is offered and picking them inserts the mention.
     await comment.click();
-    await comment.pressSequentially('@space');
-    const userOption = page
-      .getByRole('listbox')
-      .getByRole('option', { name: /^space admin/ });
+    await comment.pressSequentially(`@${host!.displayName}`);
+    const userOption = mentionOption(page, host!.displayName);
     await expect(userOption).toBeVisible();
+    await expect(options).toHaveCount(1);
     await userOption.click();
-    await expect(comment).toHaveValue(/@space admin/);
+    await expect(comment).toHaveValue(new RegExp(`@${escapeRegExp(host!.displayName)}`));
 
     await comment.fill('');
-    const typed = '@Crud VC main';
+    const typed = `@${vcMain!.name}`;
     await comment.pressSequentially(typed);
-    const vcOption = page.getByRole('listbox').getByRole('option', {
-      name: new RegExp(`^${escapeRegExp(vcMain!.name)}`),
-    });
+    const vcOption = mentionOption(page, vcMain!.name);
     await expect(vcOption).toBeVisible();
+    await expect(options).toHaveCount(1);
     await expect(vcOption.getByText(/^Temporarily unavailable/)).toBeVisible();
     await vcOption.click();
     await expect(comment).toHaveValue(typed);
   });
 
-  test("3.6 a signed-in user reaches the VC profile from its host's profile; it shows the name, the host and the Body of Knowledge", async () => {
+  // CLIENT DEFECT (DEFECT-17), reproduced 2026-12-08 (client 60a2f211f): in a
+  // post's comment box the mention list opens upward. With five rows (200
+  // px) on a post without a body it reaches over the post's author row. That
+  // row is a link with `z-index: 10` (`a.relative.z-10`), the list sits in
+  // react-mentions' suggestions layer with `z-index: 1`, so the link is on
+  // top wherever the two overlap. The client knows: CommentInput.tsx raises
+  // the list to `zIndex: 30` for small screens only
+  // (`smallScreenMentionsInputStyle`: "the `relative z-10` links in a post …
+  // would paint over the small-screen list and take its taps"); at a desktop
+  // width the list keeps `z-index: 1`.
+  // `document.elementFromPoint` at fifteen points across the top option
+  // returns the author row every time, never the option. A real mouse click
+  // on the top option (here "space admin") opens the author's profile
+  // (`/user/admin-alkemio`): the post closes and the typed comment is gone.
+  // The keyboard still picks it (Enter on the highlighted option), and so
+  // does any option below the author row.
+  // Needs five mention candidates for the typed text; the walk asserts that
+  // precondition before it clicks.
+  test.skip('3.5b the top option of a full mention list can be picked with the mouse (CLIENT DEFECT (DEFECT-17): the list opens over the post author link, which takes the click and opens the author profile)', async () => {
     const page = member!.page;
-    await page.goto(`${baseUrl}/organization/${scenario!.organization.nameId}`);
-    await page
-      .getByRole('tablist', { name: 'Resource sections' })
-      .getByRole('tab', { name: 'Other Resources' })
-      .click();
-    // The resource card is a link named "<VC name> Virtual Contributor".
-    const card = page.getByRole('main').getByRole('link', {
-      name: `${vcMain!.name} Virtual Contributor`,
-      exact: true,
-    });
-    await expect(card).toBeVisible();
-    await card.click();
-    await expect(page).toHaveURL(vcMain!.url);
-    await expect(
-      page.getByRole('heading', { level: 1, name: vcMain!.name, exact: true })
-    ).toBeVisible();
-    await expect(
-      page.getByRole('main').getByText(`About ${vcMain!.name}`, { exact: true })
-    ).toBeVisible();
-    await expect(
-      page.getByRole('main').getByRole('link', {
-        name: scenario!.organization.profile.displayName,
+    const spaceUrl = `${baseUrl}/${scenario!.space.nameId}`;
+    await page.goto(spaceUrl);
+    const callout = page
+      .getByRole('region', { name: 'Space content feed' })
+      .getByRole('heading', {
+        level: 3,
+        name: scenario!.space.collaboration.calloutPostDisplayName,
         exact: true,
-      })
-    ).toHaveAttribute(
-      'href',
-      `${baseUrl}/organization/${scenario!.organization.nameId}`
-    );
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'Body of Knowledge' })
-    ).toBeVisible();
-    await expect(
-      page.getByRole('main').getByRole('link', { name: 'Visit', exact: true })
-    ).toHaveAttribute('href', `${vcMain!.url}/knowledge-base`);
-    // The visitor does not administer the VC.
-    await expect(
-      page.getByRole('link', { name: 'Open virtual contributor settings' })
-    ).toHaveCount(0);
+      });
+    await expect(callout).toBeVisible();
+    await callout.click();
+    const dialog = page.getByRole('dialog', {
+      name: scenario!.space.collaboration.calloutPostDisplayName,
+    });
+    const comment = dialog
+      .getByRole('textbox', { name: 'Add a comment...' })
+      .or(dialog.getByRole('combobox', { name: 'Add a comment...' }));
+    await expect(comment).toBeVisible();
+
+    await comment.click();
+    await comment.pressSequentially('@space');
+    const options = page.getByRole('listbox').getByRole('option');
+    // The precondition of the defect: a full list.
+    await expect(options).toHaveCount(5);
+    const top = options.first();
+    const name = (await top.innerText()).split('\n').pop()!.trim();
+
+    // A real pointer click at the option's centre, as a person would make it
+    // (no actionability retry: whatever is on top at that point gets it).
+    const box = (await top.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    await expect(comment).toHaveValue(new RegExp(`@${escapeRegExp(name)}`));
+    await expect(dialog).toBeVisible();
+    expect(new URL(page.url()).pathname).not.toMatch(/^\/user\//);
   });
 
+  // PHOENIX DEFECT (DEFECT-14): a signed-in visitor can neither find the VC on
+  // its host's profile nor open the VC's profile. Probed 2026-12-07 as
+  // space.member, on a PUBLIC VC that is a member of a Space the visitor
+  // belongs to:
+  // - `/vc/<handle>` shows "Access Restricted": `resolve(url)` answers
+  //   `state: FORBIDDEN` and the visitor's privileges on the VC are
+  //   `["CREATE_MESSAGE","READ_META"]` (anonymous: `["READ_META"]`); only the
+  //   host and platform admins get `state: OK`. The same holds for the
+  //   platform's own Guidance VC.
+  // - the host's profile lists no VC: its "Other Resources" read
+  //   (NativePublicProfileHosted, `User.hosted` / `Organization.hosted`) is
+  //   answered UNAVAILABLE for every reader, and an organisation host's page
+  //   is the error page anyway (DEFECT-1).
+  test.skip("3.6 a signed-in user reaches the VC profile from its host's profile; it shows the name, the host and the Body of Knowledge (PHOENIX DEFECT (DEFECT-14): a VC's profile is refused to everyone but its host and platform admins, and the host's profile lists no VC — hosted is answered UNAVAILABLE)", async () => {});
+
   test('3.7 the host sets a VC to Hidden on its Settings tab; it is saved and survives a reload', async () => {
-    const page = orgAdmin!.page;
-    await page.goto(`${vcHidden!.url}/settings/settings`);
+    const page = hostPage!.page;
+    await page.goto(`${baseUrl}${vcHidden!.url}/settings/settings`);
     await expectSettingsTabs(page, ['Profile', 'Membership', 'Settings']);
     const hidden = page.getByRole('radio', { name: /^Hidden / });
     await expect(page.getByRole('radio', { name: /^Public / })).toBeChecked();
@@ -487,117 +419,45 @@ test.describe('Contributors CRUD — Virtual Contributor', () => {
     await expect
       .poll(
         async () =>
-          must(await readVirtualContributor(vcHidden!.id), 'VC visibility')
-            .lookup.virtualContributor?.searchVisibility
+          must(
+            await readVirtualContributor(vcHidden!.id, TestUser.GLOBAL_ADMIN),
+            'VC visibility'
+          ).node?.searchVisibility
       )
-      .toBe(SearchVisibility.Hidden);
+      .toBe(SearchVisibility.HIDDEN);
     await page.reload();
     await expect(page.getByRole('radio', { name: /^Hidden / })).toBeChecked();
   });
 
-  // Known defect (QA-PF-02 on test-suites#492, issue pending — put its number here once filed): today the switch writes the opposite of its label, "Hide" ON sends knowledgeBaseContentVisible: true and exposes the content. Drop the skip when fixed.
-  test.skip('3.7b the host\'s "Hide knowledge-base content from non-members" switch reads ON exactly when the content is hidden, before and after a toggle (QA-PF-02, issue pending)', async () => {
-    const page = orgAdmin!.page;
-    const contentVisible = async () =>
-      must(await readVirtualContributor(vcHidden!.id), 'VC privacy').lookup
-        .virtualContributor?.settings.privacy.knowledgeBaseContentVisible;
-    const hide = page.getByRole('switch', {
-      name: 'Hide knowledge-base content from non-members',
-      exact: true,
-    });
+  // CLIENT GAP: the switch is not wired in the Phoenix client. Probed
+  // 2026-12-07 as the host: it renders unchecked whatever is stored, with
+  // "This content is not available yet." beside it; a click sends no request,
+  // shows the toast "This content is not available yet." and leaves it
+  // unchecked (client-web useVcSettingsTabData.ts: `contentVisible: undefined`,
+  // `onToggleContentVisible` is the "unavailable" notice). Phoenix declares a
+  // `contents_visible` fact on the knowledge base but no write the client
+  // could send. The legacy reason (QA-PF-02, the switch wrote the opposite of
+  // its label) cannot be re-checked until the switch reads and writes.
+  test.skip('3.7b the host\'s "Hide knowledge-base content from non-members" switch reads ON exactly when the content is hidden, before and after a toggle (CLIENT GAP: the switch is not wired — it reads no stored value and a click only says "This content is not available yet.")', async () => {});
 
-    await page.goto(`${vcHidden!.url}/settings/settings`);
-    const before = await contentVisible();
-    await expect(
-      hide,
-      `stored knowledgeBaseContentVisible=${before}`
-    ).toBeChecked({ checked: before === false });
+  // PHOENIX DEFECT (DEFECT-14): the visitor's walk starts on the VC's profile
+  // and ends on its knowledge base, and both are "Access Restricted" for a
+  // signed-in user who is not the host (see 3.6): `resolve("/vc/<handle>")` is
+  // FORBIDDEN and the knowledge base does not read back (`subtree` has no
+  // edge, `node` is null). There is also no way to open the knowledge base to
+  // non-members first, which the legacy walk did (3.7b). The knowledge itself
+  // can be seeded: `createAgent` takes initial posts and the host reads them
+  // on the page.
+  test.skip('3.8 a signed-in user visits the Body of Knowledge from the VC profile and reads the knowledge in it (PHOENIX DEFECT (DEFECT-14): the VC profile and its knowledge base are refused to a signed-in visitor)', async () => {});
 
-    await hide.click();
-    await expect.poll(contentVisible).toBe(!before);
-    await page.reload();
-    await expect(
-      hide,
-      `stored knowledgeBaseContentVisible=${!before}`
-    ).toBeChecked({ checked: before === true });
-  });
-
-  // Known defect alkem-io/client-web#10125: today no knowledge-base post renders — the client requests classification.flowState and the server throws ENTITY_NOT_FOUND, so the feed stays on "Loading Post". Drop the skip when fixed.
-  test.skip('3.8 a signed-in user visits the Body of Knowledge from the VC profile and reads the knowledge in it (alkem-io/client-web#10125)', async () => {
-    const page = member!.page;
-    await page.goto(vcMain!.url);
-    const visit = page
-      .getByRole('main')
-      .getByRole('link', { name: 'Visit', exact: true });
-    await expect(visit).toBeVisible();
-    await visit.click();
-    await expect(page).toHaveURL(`${vcMain!.url}/knowledge-base`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Knowledge Base' })
-    ).toBeVisible();
-    // A visitor gets no authoring action.
-    await expect(
-      page.getByRole('main').getByRole('button', { name: 'Add', exact: true })
-    ).toHaveCount(0);
-    const post = knowledgeFeed(page).getByRole('heading', {
-      name: seededPost.title,
-      exact: true,
-    });
-    await expect(post).toBeVisible();
-    await expect(
-      knowledgeFeed(page).getByText(seededPost.body, { exact: true })
-    ).toBeVisible();
-    await page.goBack();
-    await expect(
-      page.getByRole('heading', { level: 1, name: vcMain!.name, exact: true })
-    ).toBeVisible();
-  });
-
-  test('3.9 the host deletes a VC from the Account tab; it leaves the list and the platform', async () => {
-    const page = orgAdmin!.page;
-    expect(
-      must(await readVirtualContributor(vcDoomed!.id), 'VC before delete')
-        .lookup.virtualContributor?.id
-    ).toBe(vcDoomed!.id);
-    await page.goto(orgSettingsUrl(scenario!.organization.nameId, 'account'));
-    await page
-      .getByRole('heading', { level: 3, name: /^Virtual Contributors / })
-      .getByRole('button')
-      .click();
-    const card = page
-      .getByRole('main')
-      .locator('div')
-      .filter({
-        has: page.getByRole('link', { name: vcDoomed!.name, exact: true }),
-      })
-      .filter({ has: page.getByRole('button', { name: 'More actions' }) })
-      .last();
-    await card.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-    const confirm = page.getByRole('alertdialog', {
-      name: 'Delete this resource?',
-    });
-    await expect(
-      confirm.getByText(
-        `This will permanently remove "${vcDoomed!.name}". This cannot be undone.`
-      )
-    ).toBeVisible();
-    const deleted = expectMutationAnswered(page, 'deleteVirtualContributor');
-    await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
-    await deleted();
-    await expect(confirm).toBeHidden();
-
-    await expect(
-      page
-        .getByRole('main')
-        .getByRole('link', { name: vcDoomed!.name, exact: true })
-    ).toHaveCount(0);
-    await expect(
-      page
-        .getByRole('main')
-        .getByRole('link', { name: vcMain!.name, exact: true })
-    ).toBeVisible();
-    const after = await readVirtualContributor(vcDoomed!.id);
-    expect(after.error?.errors?.[0]?.code).toBe('ENTITY_NOT_FOUND');
-  });
+  // PHOENIX GAP: a VC cannot be deleted. Probed 2026-12-07 as the host on the
+  // Account tab: the VC card's More actions → Delete → confirm sends the legacy
+  // `deleteVirtualContributor(deleteData: {ID})`, which Phoenix does not have
+  // (HTTP 422, VALIDATION); the page says "This action is not available yet."
+  // and the VC stays listed. Phoenix serves no agent deletion at all:
+  // `parkActor(<vc>, SCRUB)` answers VALIDATION (parking is declared for users,
+  // guests and organisations only) and `deleteCatalogue(<vc>)` NOT_FOUND, while
+  // `deletePreflight(<vc>)` answers `allowed: true` and the card reads
+  // `can { delete }` true.
+  test.skip('3.9 the host deletes a VC from the Account tab; it leaves the list and the platform (PHOENIX GAP: a VC cannot be deleted — the client sends the legacy deleteVirtualContributor, refused VALIDATION, and parkActor does not take an agent)', async () => {});
 });

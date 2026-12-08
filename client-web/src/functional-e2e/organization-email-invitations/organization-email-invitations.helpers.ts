@@ -1,203 +1,64 @@
 import {
-  applyOrganizationVerificationSequence,
   delay,
-  getGraphqlClient,
-  getMailsData,
-  getUserToken,
-  harnessPostgresConfigured,
-  queryHarnessDb,
-  readMyUser,
-  readOrganizationVerification,
-  registerInKratosOrFail,
+  invite,
+  readRequests,
+  RequestEvent,
+  resendInvitation,
+  respondToRequest,
   TestUser,
   TestUserManager,
-  updateOrganizationData,
-  verifyInKratosOrFail,
+  UniqueIDGenerator,
+  type GraphqlActor,
+  type GraphqlResult,
 } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
-import type {
-  InviteForEntryRoleOnRoleSetMutation,
-  RoleSetApplicationsInvitationsQuery,
-  RoleSetPendingPlatformInvitationsQuery,
-} from '@alkemio/tests-lib';
-import type { MailItem } from '@alkemio/tests-lib';
-import {
-  assignUserRoleOnOrganization,
-  cleanUpTestOrganizations,
-  createTestOrganization,
-  deletePersonasByEmail,
-  registerPersona,
-  runSuffix,
-  setOrganizationMembershipSettings,
-  type OrgFixture,
-} from '../organization-user-associates/organization-user-associates.helpers';
+import { mailsTo, type MailItem } from '../helpers/mail.helper';
 
 /**
- * Local GraphQL/mailbox helpers for the organization email invitation
- * acceptance walks. Built on the organization-user-associates helper file: organizations, role grants and persona teardown are reused from
- * there; this file adds what the email-invitation walks need on top — the
- * email-invite, resend, revoke and lookup calls (the generated
- * `@alkemio/tests-lib` SDK, run with a persona's bearer token so a freshly
- * registered persona can act), a verified-domain organization, MailSlurper
- * reads scoped to one address, and a registration path that resolves the
- * Alkemio user.
+ * Local GraphQL/mailbox helpers for the email invitation acceptance walks, ported to Phoenix.
  *
- * Every mail assertion is a per-address DELTA (count before, act, count after):
- * invitee addresses are unique per run, so no walk needs to prune the shared
- * mailbox and no walk reads another walk's mail.
+ * Phoenix has one membership-request model for every resource: an email invitation is a `MembershipRequest` with
+ * `email` set, created by `invite(resource, { emails })`, listed by `requests(resource)`, resent by
+ * `resendInvitation(id)` and revoked by `respondToRequest(id, "cancel")`. The legacy role-set / platform-invitation
+ * calls map onto those, so the helpers work for a space and an organization alike (the organization id is the
+ * resource, as the space id is). Organization fixtures come from ../helpers/organization.helper.
+ *
+ * Two things differ for an organization today (probed 2026-12-07; see the specs' PHOENIX DEFECT notes): an
+ * organization email invitation sends no email, and an organization invitation cannot offer Admin or Owner.
+ * The pre-port helpers (domain verification, the legacy SDK) are in git history
+ * (git show d0a79b7:client-web/src/functional-e2e/organization-email-invitations/organization-email-invitations.helpers.ts).
+ *
+ * A "token" is kept in the signatures for the external callers; on Phoenix it is the acting persona's email
+ * (there are no bearer tokens — every call is a cookie session, resolved by `actorOf`).
+ *
+ * Every mail assertion is a per-address DELTA (count before, act, count after): invitee addresses are unique per
+ * run, so no walk prunes the shared mailbox and no walk reads another walk's mail.
  */
 
-export {
-  assignUserRoleOnOrganization,
-  cleanUpTestOrganizations,
-  createTestOrganization,
-  deletePersonasByEmail,
-  registerPersona,
-  runSuffix,
-  TestUser,
-  TestUserManager,
-  getUserToken,
-  type OrgFixture,
+export { TestUser, TestUserManager };
+
+export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+
+export const runSuffix = UniqueIDGenerator.getID();
+
+export const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// ─── Actors ───────────────────────────────────────────────────────────────
+
+const PERSONAS = new Set<string>(Object.values(TestUser));
+
+/** The actor behind a "token": a persona email resolves to its managed session, anything else signs in by email. */
+export const actorOf = (token: string): GraphqlActor => {
+  const local = token.replace(/@alkem\.io$/i, '');
+  return PERSONAS.has(local) ? (local as TestUser) : { email: token };
 };
 
-export const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
-
-/** The exact subject of the organization email (notifications template). */
-export const organizationInvitationSubject = (organizationName: string) =>
-  `You are invited to join ${organizationName} on Alkemio`;
-
-/** The server's default resend window (seconds). */
-export const DEFAULT_RESEND_COOLDOWN_SECONDS = 300;
-
-/**
- * The resend cooldown the stack under test runs with. The server keeps one
- * window per role set and address and reads it from
- * PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS; the harness that boots the stack
- * sets the same variable for this process so a walk can wait the window out.
- * Falls back to the server default when unset or not a positive integer.
- */
-export const resendCooldownSeconds = (): number => {
-  const configured = Number(
-    process.env.PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS
-  );
-  return Number.isInteger(configured) && configured >= 1
-    ? configured
-    : DEFAULT_RESEND_COOLDOWN_SECONDS;
-};
-
-export const escapeRegExp = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// ─── Registration ─────────────────────────────────────────────────────────
-
-export type RegisteredUser = {
-  email: string;
-  token: string;
-  id: string;
-  displayName: string;
-  firstName: string;
-};
-
-/**
- * Registers + verifies a real identity (Kratos) at an arbitrary address and
- * resolves the Alkemio user behind it. The first authenticated `me` call is
- * what finalizes registration server-side (domain auto-join, conversion of open
- * invitations), so the conversion has happened by the time this returns.
- * Idempotent on "identity already exists" — a persona the authenticated-session
- * fixture already provisioned is simply read back.
- */
-export const registerUserAtAddress = async (
-  email: string,
-  firstName: string
-): Promise<RegisteredUser> => {
-  let verificationFlowId: string | undefined;
-  try {
-    ({ verificationFlowId } = await registerInKratosOrFail(
-      firstName,
-      'E2E',
-      email
-    ));
-  } catch {
-    // already registered — verification below is idempotent
-  }
-  await verifyInKratosOrFail(email, verificationFlowId);
-  const token = await getUserToken(email);
-  const me = await readMyUser({ bearerToken: token });
-  const id = me.data?.me.user?.id;
-  const displayName = me.data?.me.user?.profile?.displayName;
-  if (!id || !displayName) {
-    throw new Error(
-      `registerUserAtAddress(${email}) produced no user: ${JSON.stringify(me.error ?? me.data)}`
-    );
-  }
-  return { email, token, id, displayName, firstName };
-};
-
-/** The platform admin's bearer token (the harness persona, never a UI session). */
+/** The platform admin's "token" (its persona email; the harness persona, never a UI session). */
 export const adminToken = async (): Promise<string> => {
-  await TestUserManager.populateUserModelMap();
-  return getUserToken(TestUserManager.users.globalAdmin.email);
+  await TestUserManager.ensure();
+  return TestUserManager.users.globalAdmin.email;
 };
 
-// ─── Organization with a verified domain and the join switch on ───────────
-
-/**
- * An organization whose domain is `domain`, manually verified, with "users
- * matching this domain may join" on — the exact precondition under which a
- * registration would auto-join a matching address. Registered with the organization
- * fixture registry so `cleanUpTestOrganizations` removes it.
- */
-export const createDomainJoinOrganization = async (
-  label: string,
-  domain: string
-): Promise<OrgFixture> => {
-  const org = await createTestOrganization(label, runSuffix);
-  const token = await adminToken();
-
-  const update = await updateOrganizationData(
-    { ID: org.id, domain },
-    { bearerToken: token }
-  );
-  if (update.error) {
-    throw new Error(
-      `setting domain on ${org.id} failed: ${JSON.stringify(update.error.errors)}`
-    );
-  }
-
-  await setOrganizationMembershipSettings(org.id, {
-    allowUsersMatchingDomainToJoin: true,
-  });
-
-  const verification = await readOrganizationVerification(org.id, {
-    bearerToken: token,
-  });
-  const verificationId = verification.data?.organization.verification.id;
-  if (!verificationId)
-    throw new Error(
-      `no verification id for ${org.id}: ${JSON.stringify(verification.error ?? verification.data)}`
-    );
-  await applyOrganizationVerificationSequence(verificationId, [
-    'VERIFICATION_REQUEST',
-    'MANUALLY_VERIFY',
-  ]);
-
-  const status = await readOrganizationVerification(org.id, {
-    bearerToken: token,
-  });
-  if (
-    status.data?.organization.verification.status !==
-    'VERIFIED_MANUAL_ATTESTATION'
-  ) {
-    throw new Error(
-      `organization ${org.id} is not verified: ${JSON.stringify(status.error ?? status.data)}`
-    );
-  }
-  return org;
-};
-
-// ─── Email-invitation API (generated SDK, persona bearer token) ───────────
-
-type Sdk = ReturnType<typeof getGraphqlClient>;
+// ─── Result shape ─────────────────────────────────────────────────────────
 
 export type ApiResult<T> = {
   data: T | undefined;
@@ -205,241 +66,131 @@ export type ApiResult<T> = {
   raw: string;
 };
 
-/**
- * Runs one generated-SDK operation (`@alkemio/tests-lib`, the documents under
- * `lib/src/scenario/graphql`) as the holder of `bearerToken`, so a freshly
- * registered persona can act, and normalizes the outcome: graphql-request
- * throws on GraphQL errors, here they come back as `errors` beside the data
- * with `raw` for assertion messages, the shape every walk asserts on.
- */
-const asPersona = async <T>(
-  bearerToken: string,
-  call: (sdk: Sdk, headers: { authorization: string }) => Promise<{ data: T }>
-): Promise<ApiResult<T>> => {
-  try {
-    const { data } = await call(getGraphqlClient(), {
-      authorization: `Bearer ${bearerToken}`,
-    });
-    return { data, errors: [], raw: JSON.stringify(data) };
-  } catch (error) {
-    const response = (
-      error as {
-        response?: { data?: T | null; errors?: ApiResult<T>['errors'] };
+const toApiResult = <T>(result: GraphqlResult<T>): ApiResult<T> =>
+  result.error
+    ? {
+        data: undefined,
+        errors: result.error.errors.map(e => ({ message: e.message, extensions: { code: e.code } })),
+        raw: JSON.stringify(result.error),
       }
-    ).response;
-    return {
-      data: response?.data ?? undefined,
-      errors: response?.errors ?? [{ message: String(error) }],
-      raw: JSON.stringify(response ?? String(error)),
-    };
-  }
-};
+    : { data: result.data, errors: [], raw: JSON.stringify(result.data) };
 
-export const errorCodeOf = (result: {
-  errors: ApiResult<unknown>['errors'];
-}): string | undefined => result.errors[0]?.extensions?.code;
+export const errorCodeOf = (result: { errors: ApiResult<unknown>['errors'] }): string | undefined =>
+  result.errors[0]?.extensions?.code;
 
-export type InviteOutcome =
-  InviteForEntryRoleOnRoleSetMutation['inviteForEntryRoleOnRoleSet'][number];
+/** Phoenix's refusal for a resend inside the recipient's interval (app.ErrResendTooSoon). */
+export const RESEND_TOO_SOON_CODE = 'INVITATION_RESEND_TOO_SOON';
 
-/** `inviteForEntryRoleOnRoleSet` with both pickable actors and typed emails. */
+// ─── Email invitations ────────────────────────────────────────────────────
+
+/** `invite` with picked actors and/or typed emails; one outcome per invitee. */
 export const inviteRaw = async (
-  roleSetID: string,
-  bearerToken: string,
-  options: {
-    actorIds?: string[];
-    emails?: string[];
-    roles?: RoleName[];
-    message?: string;
-    language?: string;
-  }
-): Promise<ApiResult<InviteForEntryRoleOnRoleSetMutation>> =>
-  asPersona(bearerToken, (sdk, headers) =>
-    sdk.InviteForEntryRoleOnRoleSet(
+  resourceId: string,
+  token: string,
+  options: { actorIds?: string[]; emails?: string[]; roles?: string[]; message?: string; language?: string }
+) =>
+  toApiResult(
+    await invite(
+      resourceId,
       {
-        roleSetId: roleSetID,
-        invitedActorIds: options.actorIds ?? [],
-        invitedUserEmails: options.emails ?? [],
-        extraRoles: options.roles ?? [],
-        welcomeMessage: options.message ?? `E2E invitation ${runSuffix}`,
-        suggestedLanguage: options.language,
+        actors: options.actorIds ?? [],
+        emails: options.emails ?? [],
+        roles: options.roles ?? [],
+        message: options.message ?? `E2E invitation ${runSuffix}`,
+        language: options.language,
       },
-      headers
+      actorOf(token)
     )
   );
 
-export type OpenEmailInvitation = NonNullable<
-  RoleSetPendingPlatformInvitationsQuery['lookup']['roleSet']
->['platformInvitations'][number];
-
-/** The role set's OPEN email invitations (the list the pending tables render). */
-export const listOpenEmailInvitations = async (
-  roleSetId: string,
-  bearerToken: string
-): Promise<
-  ApiResult<{
-    lookup: { roleSet: { platformInvitations: OpenEmailInvitation[] } };
-  }>
-> => {
-  const res = await asPersona(bearerToken, (sdk, headers) =>
-    sdk.RoleSetPendingPlatformInvitations({ roleSetId }, headers)
-  );
-  return {
-    ...res,
-    data: res.data
-      ? {
-          lookup: {
-            roleSet: {
-              platformInvitations:
-                res.data.lookup.roleSet?.platformInvitations ?? [],
-            },
-          },
-        }
-      : undefined,
-  };
+/** Creates one email invitation on `resourceId` as `token` and returns its request id (throws otherwise). */
+export const createEmailInvitation = async (
+  resourceId: string,
+  email: string,
+  token: string,
+  options: { roles?: string[]; message?: string } = {}
+): Promise<string> => {
+  const res = await inviteRaw(resourceId, token, { emails: [email], ...options });
+  const outcome = res.data?.invite[0];
+  if (res.errors.length > 0 || outcome?.outcome !== 'SENT' || !outcome.request?.id) {
+    throw new Error(`email invitation for ${email} on ${resourceId} was not created: ${res.raw}`);
+  }
+  return outcome.request.id;
 };
 
-export const openEmailAddresses = async (
+type RequestRow = NonNullable<Awaited<ReturnType<typeof readRequests>>['data']>['requests']['edges'][number]['node'];
+
+const PENDING_STATES = new Set(['INVITED', 'OPEN', 'NEW']);
+
+export type OpenEmailInvitation = { id: string; email: string; roles: string[]; state: string | null | undefined };
+
+/** Every membership request of a resource, read as `token` (the list the pending tables render). */
+export const listRequestsRaw = async (resourceId: string, token: string): Promise<ApiResult<RequestRow[]>> => {
+  const res = toApiResult(await readRequests({ resource: resourceId }, actorOf(token)));
+  return { ...res, data: res.data?.requests.edges.map(e => e.node) };
+};
+
+/** The resource's OPEN email invitations, in the legacy `lookup.roleSet.platformInvitations` shape. */
+export const listOpenEmailInvitations = async (
   roleSetId: string,
-  bearerToken: string
-): Promise<string[]> => {
-  const res = await listOpenEmailInvitations(roleSetId, bearerToken);
-  if (res.errors.length > 0)
-    throw new Error(`listing open email invitations failed: ${res.raw}`);
+  token: string
+): Promise<ApiResult<{ lookup: { roleSet: { platformInvitations: OpenEmailInvitation[] } } }>> => {
+  const res = await listRequestsRaw(roleSetId, token);
+  const platformInvitations = (res.data ?? [])
+    .filter((r): r is RequestRow & { email: string } => !!r.email && PENDING_STATES.has(String(r.state)))
+    .map(r => ({ id: r.id, email: r.email, roles: r.roles, state: r.state }));
+  return { ...res, data: res.data ? { lookup: { roleSet: { platformInvitations } } } : undefined };
+};
+
+export const openEmailAddresses = async (roleSetId: string, token: string): Promise<string[]> => {
+  const res = await listOpenEmailInvitations(roleSetId, token);
+  if (res.errors.length > 0) throw new Error(`listing open email invitations failed: ${res.raw}`);
   return (res.data?.lookup.roleSet.platformInvitations ?? []).map(p => p.email);
 };
 
-export type RoleSetInvitationRow = NonNullable<
-  RoleSetApplicationsInvitationsQuery['lookup']['roleSet']
->['invitations'][number];
-
-/** The role set's regular invitations — where a registered email invitee lands. */
-export const listInvitations = async (
-  roleSetId: string,
-  bearerToken: string
-): Promise<RoleSetInvitationRow[]> => {
-  const res = await asPersona(bearerToken, (sdk, headers) =>
-    sdk.RoleSetApplicationsInvitations({ roleSetId }, headers)
-  );
-  if (res.errors.length > 0)
-    throw new Error(`listing invitations failed: ${res.raw}`);
-  return res.data?.lookup.roleSet?.invitations ?? [];
+/** One request of a resource by id (Phoenix has no single-request lookup), or undefined. */
+export const lookupRequest = async (resourceId: string, id: string, token: string): Promise<RequestRow | undefined> => {
+  const res = await listRequestsRaw(resourceId, token);
+  if (res.errors.length > 0) throw new Error(`listing requests of ${resourceId} failed: ${res.raw}`);
+  return res.data?.find(r => r.id === id);
 };
 
-export const deleteEmailInvitationRaw = async (
-  id: string,
-  bearerToken: string
-) =>
-  asPersona(bearerToken, (sdk, headers) =>
-    sdk.DeletePlatformInvitation({ invitationId: id }, headers)
-  );
+/** Revokes an email invitation (Phoenix: the request's `cancel` event, as the pending table's Revoke does). */
+export const deleteEmailInvitationRaw = async (id: string, token: string) =>
+  toApiResult(await respondToRequest(id, RequestEvent.CANCEL, actorOf(token)));
 
-export const resendEmailInvitationRaw = async (
-  id: string,
-  bearerToken: string
-) =>
-  asPersona(bearerToken, (sdk, headers) =>
-    sdk.ResendPlatformInvitation({ invitationId: id }, headers)
-  );
+export const resendEmailInvitationRaw = async (id: string, token: string) =>
+  toApiResult(await resendInvitation(id, actorOf(token)));
 
-/** One platform invitation by id — the read that still answers for a consumed
- * row (`createdBy` is deliberately not selected: it fails once the inviter's
- * account is gone, see `lookupEmailInvitationCreatedBy`). */
-export const lookupEmailInvitationRaw = async (
-  id: string,
-  bearerToken: string
-) =>
-  asPersona(bearerToken, (sdk, headers) =>
-    sdk.LookupPlatformInvitation({ invitationId: id }, headers)
-  );
-
-/** The recorded inviter through the API. `createdBy` is non-null, so once that
- * account is deleted the field fails and `createdBy?.id` is undefined — which
- * is the point: a resend that rewrote the inviter to the resender would
- * resolve to that admin instead, so "not the resender" is checkable anywhere. */
-export const lookupEmailInvitationCreatedBy = async (
-  id: string,
-  bearerToken: string
-) =>
-  asPersona(bearerToken, (sdk, headers) =>
-    sdk.LookupPlatformInvitationCreatedBy({ invitationId: id }, headers)
-  );
-
-/** The recorded inviter, read straight from the table: through the API it
- * does not resolve once that account is deleted. Undefined when the harness
- * cannot reach Postgres (remote targets). */
-export const recordedInviterId = async (
-  platformInvitationId: string
-): Promise<string | undefined> => {
-  if (!harnessPostgresConfigured()) return undefined;
-  const rows = await queryHarnessDb<{ createdBy: string }>(
-    'SELECT "createdBy" FROM platform_invitation WHERE id = $1',
-    [platformInvitationId]
-  );
-  return rows[0]?.createdBy;
-};
-
-export const getUserIdsInRole = async (
-  roleSetId: string,
-  role: RoleName,
-  bearerToken: string
-): Promise<string[]> => {
-  const res = await asPersona(bearerToken, (sdk, headers) =>
-    sdk.GetRoleSetUsersInRoles({ roleSetId, roles: [role] }, headers)
-  );
-  if (res.errors.length > 0)
-    throw new Error(`usersInRoles(${role}) failed: ${res.raw}`);
-  return (res.data?.lookup.roleSet?.usersInRoles ?? []).flatMap(r =>
-    r.users.map(u => u.id)
-  );
-};
-
-// ─── MailSlurper (per-address) ────────────────────────────────────────────
+// ─── Mail (Swarmail, per address) ─────────────────────────────────────────
 
 export type { MailItem };
 
 /** How often the inbox is re-read while a walk waits on mail. */
 const MAIL_POLL_MS = 500;
-/** Delivery is fire-and-forget: "no (more) mail" only means something once
- * nothing new has arrived for the address for this long, and "exactly N" only
- * once the count has held for this long. The same quiet period the server-api
- * suite uses for the same claims (`platform-invitation.helpers.ts`). */
+/** Delivery is fire-and-forget: "no (more) mail" only means something once nothing new has arrived for the address
+ * for this long, and "exactly N" only once the count has held for this long. */
 export const MAIL_QUIET_MS = 4_000;
 /** Upper bound on waiting for mail that is expected to arrive at all. */
 export const MAIL_DELIVERY_TIMEOUT_MS = 45_000;
 
-export const mailsTo = async (address: string): Promise<MailItem[]> => {
-  const [items] = (await getMailsData()) as [MailItem[], number];
-  return items.filter(m =>
-    m.toAddresses?.some(a => a.toLowerCase() === address.toLowerCase())
-  );
-};
+export { mailsTo };
 
 /**
- * Polls the mails to `address` until there are `expected` of them and that
- * number has held for a full quiet period — the one read behind every exact
- * count and every "no more mail" claim in these walks. More than `expected`
- * ends the poll at once (the claim is already broken, there is nothing left to
- * wait for); fewer keeps polling until the delivery bound. Without `expected`
- * it simply waits for the address's mail to stop changing, for a settled
- * baseline. Returns whatever is there at the end, so the caller's own assertion
- * carries the message.
+ * Polls the mails to `address` until there are `expected` of them and that number has held for a full quiet
+ * period — the one read behind every exact count and every "no more mail" claim. More than `expected` ends the poll
+ * at once (the claim is already broken); fewer keeps polling until the delivery bound. Without `expected` it simply
+ * waits for the address's mail to stop changing, for a settled baseline. Returns whatever is there at the end, so
+ * the caller's own assertion carries the message.
  */
-export const settledMailsTo = async (
-  address: string,
-  expected?: number
-): Promise<MailItem[]> => {
+export const settledMailsTo = async (address: string, expected?: number): Promise<MailItem[]> => {
   const deadline = Date.now() + MAIL_DELIVERY_TIMEOUT_MS;
   let found = await mailsTo(address);
   let stableSince = Date.now();
   for (;;) {
     const now = Date.now();
     if (expected !== undefined && found.length > expected) return found;
-    if (
-      (expected === undefined || found.length >= expected) &&
-      now - stableSince >= MAIL_QUIET_MS
-    )
-      return found;
+    if ((expected === undefined || found.length >= expected) && now - stableSince >= MAIL_QUIET_MS) return found;
     if (now >= deadline) return found;
     // eslint-disable-next-line no-restricted-syntax -- poll interval of a quiet-window mailbox reader
     await delay(MAIL_POLL_MS);
@@ -449,29 +200,13 @@ export const settledMailsTo = async (
   }
 };
 
-/** Undoes quoted-printable transfer encoding so links, markup and names match
- * as written: soft line breaks removed, every `=XX` byte decoded, the bytes
- * read as UTF-8 (so a non-ASCII organization or inviter name survives). */
+/** Undoes quoted-printable transfer encoding so links, markup and names match as written: soft line breaks removed,
+ * every `=XX` byte decoded, the bytes read as UTF-8. Swarmail already serves decoded parts, for which this is a
+ * no-op unless the text itself contains `=XX`. */
 export const decodeMailBody = (body: string | undefined): string =>
   Buffer.from(
     (body ?? '')
       .replace(/=\r?\n/g, '')
-      .replace(/=([0-9A-F]{2})/gi, (_, hex: string) =>
-        String.fromCharCode(parseInt(hex, 16))
-      ),
+      .replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
     'latin1'
   ).toString('utf8');
-
-/** The call-to-action link of the organization email (the invitations entry point). */
-export const invitationLinkFromMail = (
-  body: string | undefined
-): string | undefined =>
-  decodeMailBody(body)
-    .match(/href="([^"]*dialog=invitations[^"]*)"/)?.[1]
-    ?.replace(/&amp;/g, '&');
-
-/** Personas whose addresses an invitation walk invented and that may exist by teardown. */
-export const teardownAddresses = async (emails: string[]): Promise<string[]> =>
-  deletePersonasByEmail(emails.filter(Boolean));
-
-export { RoleName };

@@ -1,18 +1,17 @@
 // spec: client-web/src/functional-e2e/plans/callouts-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { CalloutVisibility, TestUserManager } from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { TestUserManager } from '@alkemio/tests-lib';
+import { CalloutVisibility } from './callout-posts.helper';
 import { expect, test } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { CollaborationPage } from './pages';
 import { sessionActor } from '../helpers/lib-actor.helper';
 import { expectStoredCalloutVisibility } from '../helpers/callout-visibility.helper';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'callout-full-workflow',
@@ -129,9 +128,7 @@ test.describe.serial('Callout Full Workflow', () => {
           // gone, so the absence is not just a menu that never opened.
           await collaborationPage.openContextualMenu();
           await expect(collaborationPage.editButton).toBeVisible();
-          await expect(collaborationPage.publishMenuItem).not.toBeVisible({
-            timeout: 5000,
-          });
+          await expect(collaborationPage.publishMenuItem).not.toBeVisible();
 
           // The publish reached the server.
           await expectStoredCalloutVisibility(
@@ -247,11 +244,12 @@ test.describe.serial('Callout Full Workflow', () => {
           await collaborationPage.getContributionCount();
         expect(contributionCount).toBeGreaterThan(0);
 
+        // The thread loads after the dialog opens: wait for its first comment
+        // (each has a Reply button) before counting.
+        await expect(collaborationPage.replyButton.first()).toBeVisible();
+
         const commentCount = await collaborationPage.getCommentCount();
         expect(commentCount).toBeGreaterThan(0);
-
-        // Verify comments are visible using Reply button (each comment has one)
-        await expect(collaborationPage.replyButton.first()).toBeVisible();
 
         await collaborationPage.openContextualMenu();
         await expect(collaborationPage.editButton).toBeVisible();

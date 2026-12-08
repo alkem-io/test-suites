@@ -8,10 +8,9 @@
 // once un-skipped a red run would otherwise skip every test after it in serial mode.
 
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { getGraphqlClient, TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { SidebarWidget } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib';
+import { PhoenixErrorCode, TestUserManager, upsertStage } from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { SidebarWidget } from './sidebar-widgets.helpers';
 import {
   L0_DEFAULT_SIDEBARS,
   WIDGET_LABEL,
@@ -40,33 +39,58 @@ let memberContext: BrowserContext;
 let admin: Page;
 let member: Page;
 
-/** `updateInnovationFlowState` through the shared lib document, as the given persona. */
+/**
+ * A stage write (legacy `updateInnovationFlowState`) as the given persona: Phoenix's `upsertStage` on the
+ * stage's owner space; `name` is required, so an unrenamed write sends the stored one. Settings are merged by key.
+ */
 const updateState = (
   role: TestUser,
-  stateData: {
-    innovationFlowStateID: string;
-    displayName?: string;
-    settings?: { sidebar: SidebarWidget[] };
-  }
+  state: { id: string; displayName: string },
+  change: { displayName?: string; settings?: { sidebar: SidebarWidget[] } }
 ) =>
-  graphqlErrorWrapper(
-    (t: string | undefined) =>
-      getGraphqlClient().UpdateInnovationFlowState(
-        { stateData },
-        { authorization: `Bearer ${t}` }
-      ),
+  upsertStage(
+    fixture!.scenario.space.id,
+    {
+      id: state.id,
+      name: change.displayName ?? state.displayName,
+      ...(change.settings ? { settings: change.settings } : {}),
+    },
     role
+  );
+
+type IssuedOperation = { name: string; variables: Record<string, unknown> };
+
+/**
+ * True when one of `operations` asks for the Space's calendar events. The
+ * Upcoming Events widget has two carriers: the standalone `NativeSpaceEvents`,
+ * and, since client-web e74c8b93a (2026-12-07), the home feed request
+ * `SpaceStageFeed` with `withCalendar: true` (its `spaceEvents` field is
+ * `@include(if: $withCalendar)`).
+ */
+const requestsSpaceEvents = (operations: IssuedOperation[]): boolean =>
+  operations.some(
+    op =>
+      op.name === 'NativeSpaceEvents' ||
+      (op.name === 'SpaceStageFeed' && op.variables.withCalendar === true)
   );
 
 /** Loads the Space home page as `page` and returns the GraphQL operations it issued. */
 async function loadHomeCollectingOperations(
   page: Page,
   spaceUrl: string
-): Promise<string[]> {
-  const operations: string[] = [];
+): Promise<IssuedOperation[]> {
+  const operations: IssuedOperation[] = [];
   const onRequest = (request: { postData(): string | null }) => {
-    const name = /"operationName":"([^"]+)"/.exec(request.postData() ?? '');
-    if (name) operations.push(name[1]);
+    let body: { operationName?: string; variables?: Record<string, unknown> };
+    try {
+      body = JSON.parse(request.postData() ?? '');
+    } catch {
+      // Not a GraphQL JSON body (a navigation, an upload).
+      return;
+    }
+    if (body?.operationName) {
+      operations.push({ name: body.operationName, variables: body.variables ?? {} });
+    }
   };
   page.on('request', onRequest);
   try {
@@ -143,7 +167,7 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
       f.spaceUrl
     );
     await expect(memberHome.events).toBeVisible();
-    expect(opsWhileConfigured).toContain('SpaceCalendarEvents');
+    expect(requestsSpaceEvents(opsWhileConfigured)).toBe(true);
 
     const dialog = await openLayoutDialog(admin, f.spaceUrl, 'Home');
     await dialog
@@ -176,7 +200,9 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
       memberHome.updates,
     ]);
     // FR-019 / SC-008: no data request for a widget the tab does not configure.
-    expect(opsAfterRemoval).not.toContain('SpaceCalendarEvents');
+    // Guard against a vacuous pass: the home feed itself was still requested.
+    expect(opsAfterRemoval.map(op => op.name)).toContain('SpaceStageFeed');
+    expect(requestsSpaceEvents(opsAfterRemoval)).toBe(false);
   });
 
   test('US2-AS3 — adding Upcoming Events to Community and moving it to the top renders it first, then the rest in saved order', async () => {
@@ -247,6 +273,7 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
     for (const absent of Object.values(w)) {
       await expect(absent).toHaveCount(0);
     }
+    // The tab content still renders: its Subspaces post, with the subspace card.
     await expect(
       member
         .getByRole('region', { name: 'Space content feed' })
@@ -258,15 +285,12 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
   test('US2-AS5 — a plain member cannot change a sidebar through the API and the stored list is unchanged', async () => {
     const f = fixture!;
     const [home] = await readStates(f.scenario.space.id);
-    const res = await updateState(TestUser.SPACE_MEMBER, {
-      innovationFlowStateID: home.id,
+    const res = await updateState(TestUser.SPACE_MEMBER, home, {
       settings: { sidebar: [SidebarWidget.Intent] },
     });
-    expect(res.error?.errors[0]).toEqual(
-      expect.objectContaining({
-        code: 'FORBIDDEN_POLICY',
-        message: expect.stringContaining("unable to grant 'update' privilege"),
-      })
+    // Phoenix refuses with FORBIDDEN (or NOT_FOUND where the target is hidden) — no legacy FORBIDDEN_POLICY.
+    expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.NOT_FOUND]).toContain(
+      res.error?.errors[0]?.code
     );
     const [homeAfter] = await readStates(f.scenario.space.id);
     expect(homeAfter.settings.sidebar).toEqual(home.settings.sidebar);
@@ -279,55 +303,41 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
     const f = fixture!;
     const [home] = await readStates(f.scenario.space.id);
 
-    const duplicate = await updateState(TestUser.SPACE_ADMIN, {
-      innovationFlowStateID: home.id,
+    const duplicate = await updateState(TestUser.SPACE_ADMIN, home, {
       settings: { sidebar: [SidebarWidget.Intent, SidebarWidget.Intent] },
     });
-    expect(duplicate.error?.errors[0]).toEqual(
-      expect.objectContaining({
-        code: 'BAD_USER_INPUT',
-        message: expect.stringMatching(/settings\.sidebar[\s\S]*arrayUnique/),
-      })
-    );
+    expect(duplicate.error?.errors[0]?.code).toBe(PhoenixErrorCode.VALIDATION);
     expect((await readStates(f.scenario.space.id))[0].settings.sidebar).toEqual(
       home.settings.sidebar
     );
 
-    const unknown = await updateState(TestUser.SPACE_ADMIN, {
-      innovationFlowStateID: home.id,
+    // Phoenix's sidebar is untyped JSON on the stage settings, so the refusal is the settings schema's.
+    const unknown = await updateState(TestUser.SPACE_ADMIN, home, {
       settings: { sidebar: ['BOGUS_WIDGET' as SidebarWidget] },
     });
-    expect(unknown.error?.errors[0]).toEqual(
-      expect.objectContaining({
-        code: 'BAD_USER_INPUT',
-        message: 'Invalid value supplied for a GraphQL variable',
-      })
-    );
+    expect(unknown.error?.errors[0]?.code).toBe(PhoenixErrorCode.VALIDATION);
     expect((await readStates(f.scenario.space.id))[0].settings.sidebar).toEqual(
       home.settings.sidebar
     );
   });
 
-  // Product finding QA-PF-01 — https://github.com/alkem-io/server/issues/6571
-  // Skipped by decision of the QA lead (2026-10-01): the concurrent read-modify-write in
-  // updateInnovationFlowState silently drops the sidebar-only save (reproduced 12/12 on
-  // server develop @ 615817441). Un-skip when alkem-io/server#6571 ships; the assertions
-  // below are the acceptance oracle for that fix and must not be softened.
-  test.skip('US2-AS6 — a sidebar-only save and a concurrent rename by another admin both persist', async () => {
+  // History: product finding QA-PF-01 (https://github.com/alkem-io/server/issues/6571) on the legacy server, where
+  // a concurrent read-modify-write in updateInnovationFlowState dropped the sidebar-only save; skipped by decision
+  // of the QA lead (2026-10-01).
+  // PHOENIX (run 2026-12-07): the outcome is reversed and follows from the contract, not from a race. `upsertStage`
+  // takes the whole stage and `name` is required, so a sidebar-only save carries the name it read and overwrites a
+  // concurrent rename: the sidebar persisted, the name read back "Knowledge" instead of "Knowledge renamed". The
+  // client's Layout save sends the same shape. Whether last-write-wins on a stage is accepted on Phoenix is a
+  // product decision; the assertions below stay the oracle for "both persist" and must not be softened.
+  test.skip('US2-AS6 — a sidebar-only save and a concurrent rename by another admin both persist (PHOENIX: upsertStage replaces the whole stage, last write wins)', async () => {
     const f = fixture!;
     const knowledge = (await readStates(f.scenario.space.id))[3];
     const sidebar = [SidebarWidget.Index, SidebarWidget.Intent];
     const displayName = `${knowledge.displayName} renamed`;
 
     const [sidebarSave, rename] = await Promise.all([
-      updateState(TestUser.SPACE_ADMIN, {
-        innovationFlowStateID: knowledge.id,
-        settings: { sidebar },
-      }),
-      updateState(TestUser.GLOBAL_ADMIN, {
-        innovationFlowStateID: knowledge.id,
-        displayName,
-      }),
+      updateState(TestUser.SPACE_ADMIN, knowledge, { settings: { sidebar } }),
+      updateState(TestUser.GLOBAL_ADMIN, knowledge, { displayName }),
     ]);
     expect(sidebarSave.error).toBeUndefined();
     expect(rename.error).toBeUndefined();

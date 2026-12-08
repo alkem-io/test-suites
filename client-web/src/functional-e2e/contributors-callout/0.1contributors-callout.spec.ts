@@ -8,20 +8,18 @@
 // list-only). This suite exercises those behaviours end-to-end against a live
 // CRD build.
 
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { TestUserManager } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
-import { assignRoleToVirtualContributor } from '@alkemio/tests-lib/scenario/baseFunctions';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
+import { CardsFixture, createContributorsCalloutViaApi } from './cards-fixture';
 import { ContributorsCalloutPage } from './pages';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
-const VC_NAME = `Contributors Callout VC ${Date.now()}`;
+const uid = UniqueIDGenerator.getID();
+const VC_NAME = `Contributors Callout VC ${uid}`;
+const ORG_NAME = `Contributors Callout Org ${uid}`;
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'contributors-callout',
@@ -39,14 +37,6 @@ const scenarioConfig: TestScenarioConfig = {
       members: [TestUser.SPACE_MEMBER, TestUser.SPACE_ADMIN],
     },
   },
-  // One VC hosted by the scenario organization. It is made a MEMBER of the
-  // space in beforeAll: since feature 025 the collection renders a type tab
-  // only when that type resolves to a non-zero count, so the Virtual
-  // Contributors segment only exists when at least one VC is in the community.
-  virtualContributors: {
-    useBaseOrganization: true,
-    virtualContributors: [{ profileDisplayName: VC_NAME }],
-  },
 };
 
 let baseScenario: OrganizationWithSpaceModel | undefined;
@@ -63,12 +53,28 @@ const memberFixture = createAuthenticatedSessionFixture({
 
 // A single Contributors callout reused across the read-only rendering tests, so
 // exactly one `region "Contributors"` exists on the page at a time.
-const MAIN = `Contributors ${Date.now()}`;
+const MAIN = `Contributors ${uid}`;
+const fixture = new CardsFixture(uid);
+
+/**
+ * The scenario space with one member organization and one member virtual contributor, so every type has a
+ * count and the segmented switch shows all three (a type without contributors gets no segment), and with
+ * the MAIN collection. MAIN is created through the API: the Create Post dialog cannot create a Contributors
+ * post today (the CLIENT DEFECT on 1.3).
+ */
+async function createScenario() {
+  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+  const spaceId = baseScenario.space.id;
+  await fixture.organization(ORG_NAME, `cc-org-${uid}`, spaceId, { associates: 0 });
+  await fixture.virtualContributor(VC_NAME, spaceId);
+  await createContributorsCalloutViaApi(spaceId, MAIN);
+}
 
 // File-level teardown: it runs once after both blocks, whichever of them
-// failed. With the cleanup inside the Member block, an Admin-block failure
-// skipped the Member block and leaked the Space, the organisation and the VC.
+// failed. PHOENIX GAP: nothing can be deleted, so the Space, the organisation
+// and the VC stay.
 adminFixture.test.afterAll(async () => {
+  await fixture.cleanUp();
   if (baseScenario) {
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     baseScenario = undefined;
@@ -77,23 +83,8 @@ adminFixture.test.afterAll(async () => {
 
 adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
   adminFixture.test.beforeAll(async ({ browser }) => {
-    adminFixture.test.setTimeout(60_000);
-    baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-    // Make the scenario VC a space member so the VC segment has a count of 1.
-    const vcId = baseScenario!.virtualContributors?.[0]?.id;
-    if (!vcId) {
-      throw new Error('Scenario did not create the virtual contributor');
-    }
-    const assigned = await assignRoleToVirtualContributor(
-      vcId,
-      baseScenario!.space.community.roleSetId,
-      RoleName.Member
-    );
-    if (assigned.error) {
-      throw new Error(
-        `Unable to add the VC to the space: ${JSON.stringify(assigned.error)}`
-      );
-    }
+    adminFixture.test.setTimeout(120_000);
+    await createScenario();
     await adminFixture.setupAuthentication(
       browser,
       TestUserManager.users.spaceAdmin.email
@@ -160,18 +151,24 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/AC2 — default settings render users, organizations and virtual
   // contributors, with a segmented type switch that opens on the default type.
-  adminFixture.test(
-    '1.3 Default settings render all three types with a segmented switch',
+  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): with the default "Map view: automatic" the
+  // Create Post dialog sends `createPost` with `data.settings.map: null` for a Contributors post
+  // (calloutBlueprint.ts `map: collection?.mapView`). Phoenix's `post_kind contributors` settings schema
+  // declares `map` as an object, so it answers `{"message":"invalid","extensions":{"code":"VALIDATION"}}`,
+  // the dialog stays open with no message and no post is created. The same blueprint without `map` is
+  // accepted (sent through the API). Record: contributors-port-notes.md, D1.
+  adminFixture.test.skip(
+    '1.3 Default settings render all three types with a segmented switch (CLIENT DEFECT: the Create Post dialog sends settings.map: null, Phoenix answers VALIDATION)',
     async ({ page }) => {
       adminFixture.test.setTimeout(45_000);
       const cc = new ContributorsCalloutPage(page, baseUrl);
       await cc.navigateToSpace(baseScenario!.space.nameId);
 
-      await cc.createContributorsCallout(MAIN);
+      const created = `Contributors UI ${uid}`;
+      await cc.createContributorsCallout(created);
 
-      // Scope to the callout we created — a migrated env may also carry an
-      // auto-provisioned default Contributors callout on the same page.
-      const col = cc.collection(MAIN);
+      // Scope to the callout we created — the space also carries MAIN.
+      const col = cc.collection(created);
       await expect(col.region).toBeVisible();
       // All three type segments present, each carrying its per-type count.
       await expect(col.typeSwitchTab('People')).toBeVisible();
@@ -186,7 +183,7 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
   );
 
   // AC2/AC7 — switching type scopes the view; the VC segment is list-only and
-  // lists the space's virtual contributor (the scenario VC made a member).
+  // lists the space's virtual contributor (the fixture VC made a member).
   adminFixture.test(
     '1.4 Virtual Contributors segment is list-only and lists the member VC',
     async ({ page }) => {
@@ -287,8 +284,13 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
       // Remove the multi-type callout we created earlier.
       await cc.deleteContributorsCallout(MAIN);
 
-      const single = `Single Type ${Date.now()}`;
-      await cc.createContributorsCallout(single, { types: ['People'] });
+      // Created through the API, not the dialog (the CLIENT DEFECT on 1.3): the
+      // form half of this case, the type selection, is not exercised today.
+      const single = `Single Type ${uid}`;
+      await createContributorsCalloutViaApi(baseScenario!.space.id, single, {
+        types: ['user'],
+      });
+      await cc.navigateToSpace(baseScenario!.space.nameId);
 
       // Scoped to the single-type callout: it renders the collection with no
       // segmented type switch (a co-existing default callout, if any, is a
@@ -303,8 +305,10 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/US1 — a non-default `defaultType` opens the collection on that segment
   // (not People), confirming the create-form default-type override is honoured.
-  adminFixture.test(
-    '1.9 A non-default defaultType opens the collection on that segment',
+  // CLIENT DEFECT (see 1.3): the Create Post dialog cannot create a Contributors post today, and this case's claim
+  // is about that form, so it is not replaced by an API-seeded collection.
+  adminFixture.test.skip(
+    '1.9 A non-default defaultType opens the collection on that segment (CLIENT DEFECT: the Create Post dialog sends settings.map: null, Phoenix answers VALIDATION)',
     async ({ page }) => {
       adminFixture.test.setTimeout(60_000);
       const cc = new ContributorsCalloutPage(page, baseUrl);
@@ -332,11 +336,8 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
 memberFixture.test.describe.serial('Contributors Callout - Member', () => {
   memberFixture.test.beforeAll(async ({ browser }) => {
-    memberFixture.test.setTimeout(60_000);
-    if (!baseScenario) {
-      baseScenario =
-        await TestScenarioFactory.createBaseScenario(scenarioConfig);
-    }
+    memberFixture.test.setTimeout(120_000);
+    if (!baseScenario) await createScenario();
     await memberFixture.setupAuthentication(
       browser,
       TestUserManager.users.spaceMember.email

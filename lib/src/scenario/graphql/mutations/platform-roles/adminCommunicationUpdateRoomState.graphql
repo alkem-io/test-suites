@@ -1,3 +1,0 @@
-mutation adminCommunicationUpdateRoomState($roomStateData: CommunicationAdminUpdateRoomStateInput!) {
-  adminCommunicationUpdateRoomState(roomStateData: $roomStateData)
-}

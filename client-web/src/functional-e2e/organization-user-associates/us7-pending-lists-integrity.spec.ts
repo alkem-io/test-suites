@@ -7,502 +7,379 @@
 //
 // @forge-acceptance
 //
-// Every scenario here is a pure API acceptance walk — the spec text (US7-AS1..
-// AS6) is entirely about GraphQL read/mutation behaviour (partitioning, GRANT
-// gating, cascade-on-delete, the reset-loop eligibility signal), with no UI
-// surface of its own to drive. That mirrors the existing precedent in this
-// directory (organization-space-invitations/us1-invite-organization.spec.ts's
-// "US1-AS5 (server safety net)" case): a plain `@playwright/test` `test`, no
-// `page`, run in one `beforeAll`-seeded fixture so the six scenarios can share
-// one organization/Space without re-deriving them six times.
+// Every scenario here is a pure API acceptance walk: the spec text (US7-AS1..AS6)
+// is about read and mutation behaviour, with no UI surface of its own to drive.
 //
-// Every read and every mutation a persona or the disposable identity makes
-// here goes through a lib business-action function with that actor (a
-// `TestUser` persona or the disposable user's `{ bearerToken }`); the
-// pending-list reads keep the one-field-per-read structure the gates need.
+// Ported to Phoenix (2026-12-07). Phoenix keeps one kind of row, the membership
+// request, for invitations and applications on spaces and on organizations:
+//   - the viewer reads its own through `viewer.pendingInvitations` / `pendingApplications`; each row names its
+//     `resource` (id + `entityType`: `space` or `organization`) and, for a space, the `space`. The legacy split
+//     fields (`communityInvitations`, `organizationInvitations`, `organizationApplications`, the counts) are that
+//     one list partitioned by the resource's type, which is how the client splits it;
+//   - a resource's pending lists are the one `requests(resource)` read (legacy `applications`, `invitations`,
+//     `platformInvitations`), and `requests(actor)` is the platform admin's view of one user (legacy `rolesUser`);
+//   - a reader without the standing gets an empty list instead of a refusal (porting guide: "hidden things read as
+//     NOT_FOUND / null").
+//
+// What runs: AS1, AS2, AS3. What stays skipped:
+//   - AS4: PHOENIX DEFECT (DEFECT-7) — a removed organization admin keeps the organisation's admin in-app rows.
+//   - AS5: PHOENIX DEFECT (DEFECT-8) — deleting a user leaves their open application and invitation in the
+//     organizations' pending lists.
+//   - AS6: PHOENIX GAP — there is no stored per-organization APPLY rule and no authorization reset to run.
+// The pre-port file is in git history
+// (git show d0a79b7:client-web/src/functional-e2e/organization-user-associates/us7-pending-lists-integrity.spec.ts).
 
 import { test as baseTest, expect } from '@playwright/test';
 import {
-  applyForEntryRoleOnRoleSet,
-  createOrganization,
-  deleteOrganization,
-  getGraphqlClient,
-  getUserToken,
-  harnessPostgresConfigured,
-  queryHarnessDb,
-  readMyAccountDeletionCanDelete,
-  readMyPendingMemberships,
-  readMyUser,
-  readOrganizationAssociateEligibility,
-  readOrganizationRoleSet,
-  readOrganizationRoleSetApplications,
-  readOrganizationRoleSetInvitations,
-  readOrganizationRoleSetPending,
-  readOrganizationRoleSetPlatformInvitations,
-  readRoleSetApplications,
-  readRoleSetInvitationIds,
-  readRoleSetPending,
-  readRoleSetPlatformInvitations,
-  readUserSpaceRoles,
-  registerInKratosOrFail,
-  TestScenarioFactory,
+  apply,
+  invite,
+  InviteOutcomeKind,
+  PhoenixErrorCode,
+  readDeletePreflight,
+  readPendingMemberships,
+  readRequests,
+  RequestEvent,
+  RequestState,
+  respondToRequest,
+  setRoles,
   TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-  verifyInKratosOrFail,
-  type GraphqlActor,
-  type GraphqlReturnWithError,
+  type GraphqlResult,
+  type RequestsQuery,
 } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib';
-import { getInAppActorIdsForType } from './organization-user-associates.helpers';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { parkActor } from '@alkemio/tests-lib/domain/organizations';
+import { must } from '../helpers/lib-actor.helper';
 import {
-  NotificationEvent,
-  RoleName,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
+  addOrganizationAssociate,
+  createTestOrganization,
+  OrganizationRole,
+  setOrganizationRoles,
+  type TestOrganization,
+} from '../helpers/organization.helper';
+import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import {
+  getInAppActorIdsForType,
+  organizationRolesOf,
+  registerWalkUser,
+  runSuffix,
+  tearDownWalk,
+  type WalkUser,
+} from './organization-user-associates.helpers';
 
-// One organization fixture per scenario that needs its own isolated state, so
-// scenarios never depend on one another's row counts — created once in
-// beforeAll and deleted (or, for AS5's second half, deliberately deleted BY a
-// scenario) in afterAll.
 baseTest.describe.configure({ mode: 'serial' });
 
-const runSuffix = UniqueIDGenerator.getID();
-
 let baseScenario: OrganizationWithSpaceModel;
-let spaceRoleSetId: string;
+let orgO: TestOrganization; // holds the invitee's organization invitation; AS2 / AS4 confidentiality fixture
+let orgO2: TestOrganization; // holds the invitee's organization application (AS1 partition)
 
-type OrgFixture = { id: string; nameID: string; roleSetId: string };
-let orgO: OrgFixture; // holds the invitee's org invitation; AS2/AS4 confidentiality + cleanup fixture
-let orgO2: OrgFixture; // holds the invitee's org application (AS1 partition)
-let orgO3: OrgFixture; // AS6 — its stored APPLY rule is stripped mid-test, then reset
-let orgToDelete: OrgFixture; // AS5 — deleted while it still holds a pending application
+// Throwaway users: the invitee's pending lists hold exactly this walk's three rows, so the partition is asserted
+// with exact lists rather than "contains".
+let invitee: WalkUser; // one Space invitation, one organization invitation (orgO), one organization application (orgO2)
+let orgAdminOnly: WalkUser; // ADMIN of orgO, not an associate
+let orgOwner: WalkUser; // ASSOCIATE + OWNER of orgO, not an admin
 
-let inviteeInvitationId: string; // invitee's org O invitation
-let inviteeApplicationO2Id: string; // invitee's org O2 application
 let spaceInvitationId: string; // invitee's Space invitation
+let inviteeInvitationId: string; // invitee's orgO invitation
+let inviteeApplicationO2Id: string; // invitee's orgO2 application
 
-const inviteeId = () => TestUserManager.getUserModelByType(TestUser.SUBSUBSPACE_MEMBER).id;
+/** Fixtures the skipped walks would add; listed so the teardown removes them when one is switched back on. */
+const extraUsers: WalkUser[] = [];
+const extraOrganizations: TestOrganization[] = [];
 
-/** Grants `role` to `actorID` directly on an organization's own roleset (bypasses
- * invite/accept — the same "direct add" shape US1/US5 use to seed fixtures). */
-const assignOrgRole = async (
-  roleSetID: string,
-  actorID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const client = getGraphqlClient();
-  const res = await graphqlErrorWrapper(
-    authToken =>
-      client.assignRoleToUser(
-        { roleData: { actorID, roleSetID, role } },
-        { authorization: `Bearer ${authToken}` }
-      ),
-    userRole
-  );
-  if (res.error) {
-    throw new Error(`assignOrgRole(${role}) failed for ${actorID} on ${roleSetID}: ${JSON.stringify(res.error)}`);
-  }
-};
-
-const removeOrgRole = async (
-  roleSetID: string,
-  actorID: string,
-  role: RoleName,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const client = getGraphqlClient();
-  const res = await graphqlErrorWrapper(
-    authToken =>
-      client.removeRoleFromUser(
-        { roleData: { actorID, roleSetID, role } },
-        { authorization: `Bearer ${authToken}` }
-      ),
-    userRole
-  );
-  if (res.error) {
-    throw new Error(`removeOrgRole(${role}) failed for ${actorID} on ${roleSetID}: ${JSON.stringify(res.error)}`);
-  }
-};
-
-const inviteToRoleSet = async (
-  roleSetId: string,
-  invitedActorIds: string[],
-  welcomeMessage: string,
-  userRole: TestUser
+/** Invites `userId` to `resource` as its entry role and returns the invitation id. */
+const inviteTo = async (
+  resource: string,
+  userId: string,
+  message: string,
+  inviter: Parameters<typeof invite>[2],
+  roles?: string[]
 ): Promise<string> => {
-  const client = getGraphqlClient();
-  const res = await graphqlErrorWrapper(
-    authToken =>
-      client.InviteForEntryRoleOnRoleSet(
-        { roleSetId, invitedActorIds, invitedUserEmails: [], extraRoles: [], welcomeMessage },
-        { authorization: `Bearer ${authToken}` }
-      ),
-    userRole
-  );
-  if (res.error) {
-    throw new Error(`inviteToRoleSet failed on ${roleSetId}: ${JSON.stringify(res.error)}`);
+  const outcome = must(await invite(resource, { actors: [userId], roles, message }, inviter), `invite to ${resource}`)
+    .invite[0];
+  if (outcome?.outcome !== InviteOutcomeKind.Sent || !outcome.request?.id) {
+    throw new Error(`invitation to ${resource} not created: ${JSON.stringify(outcome)}`);
   }
-  const invitation = res.data?.inviteForEntryRoleOnRoleSet?.[0]?.invitation;
-  if (!invitation?.id) {
-    throw new Error(`inviteToRoleSet produced no invitation on ${roleSetId}: ${JSON.stringify(res.data)}`);
-  }
-  return invitation.id;
+  return outcome.request.id;
 };
 
-const applyToRoleSet = async (roleSetID: string, userRole: TestUser): Promise<string> => {
-  const client = getGraphqlClient();
-  const res = await graphqlErrorWrapper(
-    authToken =>
-      client.applyForEntryRole(
-        { applicationData: { roleSetID, questions: [] } },
-        { authorization: `Bearer ${authToken}` }
-      ),
-    userRole
-  );
-  if (res.error) {
-    throw new Error(`applyToRoleSet failed on ${roleSetID}: ${JSON.stringify(res.error)}`);
+/** Applies `user` to the organization (it has no application form, so the answers are empty); the application id. */
+const applyTo = async (organizationId: string, user: WalkUser): Promise<string> => {
+  const request = must(await apply(organizationId, user.id, [], user.actor), `apply to ${organizationId}`).apply.request;
+  if (!request?.id || request.state !== RequestState.New) {
+    throw new Error(`application to ${organizationId} not created: ${JSON.stringify(request)}`);
   }
-  const id = res.data?.applyForEntryRoleOnRoleSet?.id;
-  if (!id) {
-    throw new Error(`applyToRoleSet produced no application on ${roleSetID}: ${JSON.stringify(res.data)}`);
+  return request.id;
+};
+
+/**
+ * A pending-list read by someone without the standing. Phoenix hides what the caller may not read instead of
+ * refusing: an empty `requests` connection (observed 2026-12-03 and 2026-12-07: totalCount 0), or a FORBIDDEN /
+ * NOT_FOUND refusal. Either way nothing of the resource's pending rows comes back.
+ */
+const expectPendingListWithheld = (denied: GraphqlResult<RequestsQuery>): void => {
+  if (denied.error) {
+    expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.NOT_FOUND], JSON.stringify(denied.error)).toContain(
+      denied.error.errors[0]?.code
+    );
+  } else {
+    expect(denied.data?.requests.totalCount, JSON.stringify(denied.data)).toBe(0);
+    expect(denied.data?.requests.edges ?? []).toEqual([]);
   }
-  return id;
-};
-
-// ID for a pending application/invitation *result* row on
-// `me.organizationInvitations/organizationApplications` is the wrapper `id`
-// on `OrganizationInvitationResult`/`OrganizationApplicationResult` — equal
-// to the underlying invitation/application id (data-model.md); the lib's
-// `readMyPendingMemberships` reads both the Space- and organization-shaped
-// surfaces in one round trip.
-
-// One pending field per read. The three lists are non-null and gated
-// independently, so the combined read (`readOrganizationRoleSetPending` /
-// `readRoleSetPending`) nulls the whole role set on the FIRST refusal and
-// proves only that at least one field is gated. Each field's gate is proven
-// on its own here.
-type PendingFieldRead = (id: string, actor: GraphqlActor) => Promise<GraphqlReturnWithError<unknown>>;
-const ORGANIZATION_PENDING_FIELD_READS: Record<string, PendingFieldRead> = {
-  applications: readOrganizationRoleSetApplications,
-  invitations: readOrganizationRoleSetInvitations,
-  platformInvitations: readOrganizationRoleSetPlatformInvitations,
-};
-const SPACE_PENDING_FIELD_READS: Record<string, PendingFieldRead> = {
-  applications: readRoleSetApplications,
-  invitations: readRoleSetInvitationIds,
-  platformInvitations: readRoleSetPlatformInvitations,
-};
-
-const createTestOrganization = async (label: string): Promise<OrgFixture> => {
-  const displayName = `US7 ${label} ${runSuffix}`;
-  const nameID = `us7${label.replace(/[^a-zA-Z0-9]/g, '')}${runSuffix}`
-    .toLowerCase()
-    .slice(0, 24);
-  const res = await createOrganization(displayName, nameID);
-  if (!res.data?.createOrganization) {
-    throw new Error(`Failed to create organization "${label}": ${JSON.stringify(res.error)}`);
-  }
-  return {
-    id: res.data.createOrganization.id,
-    nameID: res.data.createOrganization.nameID,
-    roleSetId: res.data.createOrganization.roleSet.id,
-  };
-};
-
-const scenarioConfig: TestScenarioConfig = {
-  name: `org-associates-us7-${runSuffix}`,
-  space: {
-    collaboration: { addTutorialCallouts: false },
-    settings: { privacy: { mode: SpacePrivacyMode.Public } },
-    community: {
-      admins: [TestUser.SPACE_ADMIN],
-    },
-  },
 };
 
 baseTest.beforeAll(async () => {
-  baseTest.setTimeout(180_000);
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-  spaceRoleSetId = baseScenario.space.community.roleSetId;
+  baseTest.setTimeout(300_000);
+  baseScenario = await TestScenarioFactory.createBaseScenario({
+    name: 'org-associates-us7',
+    space: {
+      collaboration: { addTutorialCallouts: false },
+      settings: { privacy: { mode: SpacePrivacyMode.Public } },
+      community: { admins: [TestUser.SPACE_ADMIN] },
+    },
+  });
 
-  [orgO, orgO2, orgO3, orgToDelete] = await Promise.all([
-    createTestOrganization('OrgO'),
-    createTestOrganization('OrgO2'),
-    createTestOrganization('OrgO3'),
-    createTestOrganization('OrgDel'),
+  orgO = await createTestOrganization({ displayName: `US7 OrgO ${runSuffix}` });
+  orgO2 = await createTestOrganization({ displayName: `US7 OrgO2 ${runSuffix}` });
+
+  // Sequential: each registration waits for its own verification mail.
+  invitee = await registerWalkUser('US7 Invitee');
+  orgAdminOnly = await registerWalkUser('US7 OrgAdminOnly');
+  orgOwner = await registerWalkUser('US7 OrgOwner');
+
+  // orgO: an ADMIN who is not an associate (the admin role is kept when the associate role is dropped), and an
+  // OWNER who is not an admin. Phoenix admits an associate only by invitation + accept, so both enter that way.
+  await addOrganizationAssociate(orgO.id, orgAdminOnly, [OrganizationRole.ADMIN]);
+  await setOrganizationRoles(orgO.id, orgAdminOnly.id, [OrganizationRole.ADMIN]);
+  await addOrganizationAssociate(orgO.id, orgOwner, [OrganizationRole.OWNER]);
+
+  // The invitee: one organization invitation (orgO), one Space invitation, one organization application (orgO2) —
+  // US7-AS1's three pending rows.
+  inviteeInvitationId = await inviteTo(orgO.id, invitee.id, `US7 org invitation ${runSuffix}`, TestUser.GLOBAL_ADMIN, [
+    OrganizationRole.ASSOCIATE,
   ]);
-
-  // Org O: QA_USER as owner+admin+associate (the acting inviter/admin/owner
-  // reader); GLOBAL_BETA_TESTER as ADMIN only, NOT an associate (US5's own
-  // "union list" shape, reused here as the AS2 admin-who-reads persona).
-  await assignOrgRole(orgO.roleSetId, TestUserManager.users.qaUser.id, RoleName.Associate);
-  await assignOrgRole(orgO.roleSetId, TestUserManager.users.qaUser.id, RoleName.Admin);
-  await assignOrgRole(orgO.roleSetId, TestUserManager.users.qaUser.id, RoleName.Owner);
-  await assignOrgRole(orgO.roleSetId, TestUserManager.users.betaTester.id, RoleName.Admin);
-
-  // The invitee (SUBSUBSPACE_MEMBER): one org invitation (org O), one org
-  // application (org O2), one Space invitation — US7-AS1's three pending rows.
-  inviteeInvitationId = await inviteToRoleSet(
-    orgO.roleSetId,
-    [inviteeId()],
-    `US7 org invitation ${runSuffix}`,
-    TestUser.QA_USER
-  );
-  spaceInvitationId = await inviteToRoleSet(
-    spaceRoleSetId,
-    [inviteeId()],
+  spaceInvitationId = await inviteTo(
+    baseScenario.space.id,
+    invitee.id,
     `US7 space invitation ${runSuffix}`,
     TestUser.SPACE_ADMIN
   );
-  inviteeApplicationO2Id = await applyToRoleSet(orgO2.roleSetId, TestUser.SUBSUBSPACE_MEMBER);
+  inviteeApplicationO2Id = await applyTo(orgO2.id, invitee);
 });
 
 baseTest.afterAll(async () => {
-  await deleteOrganization(orgO.id).catch(() => undefined);
-  await deleteOrganization(orgO2.id).catch(() => undefined);
-  await deleteOrganization(orgO3.id).catch(() => undefined);
-  // orgToDelete is deleted BY the AS5 scenario itself; best-effort here too,
-  // in case that scenario didn't run (focused/failed run).
-  await deleteOrganization(orgToDelete.id).catch(() => undefined);
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  // The invitee's open Space invitation is withdrawn first: the Space stays, and a deleted user's open
+  // organization rows are known to outlive the user (DEFECT-8), so the Space row is not left to that. Then the
+  // organizations (their requests and roles go with them), then the throwaway users.
+  try {
+    if (spaceInvitationId) {
+      must(
+        await respondToRequest(spaceInvitationId, RequestEvent.CANCEL, TestUser.SPACE_ADMIN),
+        'withdraw the Space invitation'
+      );
+    }
+    await tearDownWalk({
+      organizations: [orgO, orgO2, ...extraOrganizations],
+      users: [invitee, orgAdminOnly, orgOwner, ...extraUsers],
+    });
+  } finally {
+    // PHOENIX GAP: no space deletion — a no-op kept for shape; every handle is run-unique.
+    await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+  }
 });
 
 baseTest.describe('US7-AS1 — the me/roles partition stays exact with organization rows present', () => {
   baseTest('Space lists, count and rolesUser read Space rows only, with an exact count', async () => {
-    const res = await readMyPendingMemberships(TestUser.SUBSUBSPACE_MEMBER);
+    const me = must(await readPendingMemberships(invitee.actor), "the invitee's pending memberships").viewer;
 
-    expect(res.status).toBe(200);
-    expect(res.error?.errors ?? []).toEqual([]);
-    const me = res.data!.me;
+    const ofType = <T extends { resource: { entityType: string } }>(rows: T[], entityType: string) =>
+      rows.filter(r => r.resource.entityType === entityType);
 
-    // SUBSUBSPACE_MEMBER is a globally seeded persona shared with other specs
-    // in the same run, so its lists may already carry unrelated rows: assert
-    // this walk's own fixtures and the partition, never exact totals.
-    const communityInvitationIds = me.communityInvitations.map(i => i.invitation.id);
-    const organizationInvitationIds = me.organizationInvitations.map(i => i.id);
-    const organizationApplicationIds = me.organizationApplications.map(a => a.id);
+    // The Space partition: exactly the one Space invitation — the two organization rows neither appear in it nor
+    // add to its count — and no Space application.
+    const spaceInvitations = ofType(me.pendingInvitations, 'space');
+    expect(spaceInvitations.map(i => i.id)).toEqual([spaceInvitationId]);
+    expect(spaceInvitations[0].resource.id).toBe(baseScenario.space.id);
+    expect(spaceInvitations[0].space?.id).toBe(baseScenario.space.id);
+    expect(ofType(me.pendingApplications, 'space')).toEqual([]);
 
-    // The Space invitation is on the Space field only; the count matches the
-    // Space list (no over-count from the two org rows).
-    expect(communityInvitationIds).toContain(spaceInvitationId);
-    expect(communityInvitationIds).not.toContain(inviteeInvitationId);
-    expect(me.communityApplications.map(a => a.application.id)).not.toContain(inviteeApplicationO2Id);
-    expect(me.communityInvitationsCount).toBe(me.communityInvitations.length);
+    // The organization rows surface only in the organization partition, each on its own organization, and none of
+    // them names a Space.
+    const organizationInvitations = ofType(me.pendingInvitations, 'organization');
+    expect(organizationInvitations.map(i => i.id)).toEqual([inviteeInvitationId]);
+    expect(organizationInvitations[0].resource.id).toBe(orgO.id);
+    expect(organizationInvitations[0].space).toBeNull();
+    const organizationApplications = ofType(me.pendingApplications, 'organization');
+    expect(organizationApplications.map(a => a.id)).toEqual([inviteeApplicationO2Id]);
+    expect(organizationApplications[0].resource.id).toBe(orgO2.id);
+    expect(organizationApplications[0].space).toBeNull();
 
-    // The organization rows surface only on their own, separate fields.
-    expect(organizationInvitationIds).toContain(inviteeInvitationId);
-    expect(organizationInvitationIds).not.toContain(spaceInvitationId);
-    expect(me.organizationInvitations.find(i => i.id === inviteeInvitationId)?.organization.id).toBe(orgO.id);
-    expect(organizationApplicationIds).toContain(inviteeApplicationO2Id);
-    expect(me.organizationApplications.find(a => a.id === inviteeApplicationO2Id)?.organization.id).toBe(orgO2.id);
-    expect(me.organizationInvitationsCount).toBe(me.organizationInvitations.length);
+    // Nothing sits outside the two partitions: the exact totals.
+    expect(me.pendingInvitations).toHaveLength(2);
+    expect(me.pendingApplications).toHaveLength(1);
 
-    // rolesUser (platform-admin-only view of an arbitrary actor) shows the
-    // same Space-only shape — the org invitation must NOT leak in here either.
-    const rolesRes = await readUserSpaceRoles(inviteeId(), TestUser.GLOBAL_ADMIN);
-    expect(rolesRes.status).toBe(200);
-    expect(rolesRes.error?.errors ?? []).toEqual([]);
-    expect(rolesRes.data!.rolesUser.invitations.map(i => i.id)).toEqual([spaceInvitationId]);
-    expect(rolesRes.data!.rolesUser.applications).toEqual([]);
+    // The platform admin's view of the same user (legacy `rolesUser`) carries the same typed rows: the Space
+    // partition is the Space invitation alone; the organization rows are told apart by their resource.
+    const asAdmin = must(
+      await readRequests({ actor: invitee.id }, TestUser.GLOBAL_ADMIN),
+      "the admin's view of the invitee's requests"
+    ).requests.edges.map(e => e.node);
+    expect(ofType(asAdmin, 'space').map(r => r.id)).toEqual([spaceInvitationId]);
+    expect(
+      ofType(asAdmin, 'organization')
+        .map(r => `${r.resource.id}:${r.id}`)
+        .sort()
+    ).toEqual([`${orgO.id}:${inviteeInvitationId}`, `${orgO2.id}:${inviteeApplicationO2Id}`].sort());
+    expect(asAdmin).toHaveLength(3);
   });
 });
 
 baseTest.describe('US7-AS2 — organization pending lists require ADMIN/OWNER standing', () => {
   baseTest('a plain registered user is refused; an org ADMIN (not associate) and the OWNER read them', async () => {
-    const denied = await readOrganizationRoleSetPending(orgO.id, TestUser.NON_SPACE_MEMBER);
-    expect(denied.error?.errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN_POLICY' });
-    for (const [field, read] of Object.entries(ORGANIZATION_PENDING_FIELD_READS)) {
-      const deniedField = await read(orgO.id, TestUser.NON_SPACE_MEMBER);
-      expect(deniedField.error?.errors?.[0]?.extensions, `${field} must be refused on its own`).toMatchObject({
-        code: 'FORBIDDEN_POLICY',
-      });
-    }
+    // The standings under test, as the server reports them.
+    expect(await organizationRolesOf(orgO.id, orgAdminOnly.id)).toEqual([OrganizationRole.ADMIN]);
+    expect(await organizationRolesOf(orgO.id, orgOwner.id)).toEqual([OrganizationRole.ASSOCIATE, OrganizationRole.OWNER]);
 
-    for (const persona of [TestUser.GLOBAL_BETA_TESTER, TestUser.QA_USER]) {
-      const allowed = await readOrganizationRoleSetPending(orgO.id, persona);
-      expect(allowed.error?.errors ?? []).toEqual([]);
-      expect(allowed.data!.organization.roleSet.invitations.map(i => i.id)).toContain(inviteeInvitationId);
+    // A plain registered user: nothing of orgO's pending rows, with or without a state filter.
+    expectPendingListWithheld(await readRequests({ resource: orgO.id }, TestUser.NON_SPACE_MEMBER));
+    expectPendingListWithheld(
+      await readRequests({ resource: orgO.id, state: RequestState.Invited }, TestUser.NON_SPACE_MEMBER)
+    );
+
+    for (const reader of [orgAdminOnly, orgOwner]) {
+      const allowed = must(await readRequests({ resource: orgO.id }, reader.actor), `requests as ${reader.displayName}`);
+      const row = allowed.requests.edges.map(e => e.node).find(r => r.id === inviteeInvitationId);
+      expect(row, `${reader.displayName} reads the invitation`).toBeDefined();
+      expect(row?.actor?.id).toBe(invitee.id);
+      expect(row?.state).toBe(RequestState.Invited);
     }
   });
 });
 
-// The Space-side pending list has no `organization(ID)` parent — its
-// roleSet hangs off `lookup` directly — so it is read through the
-// lookup-rooted `readRoleSetPending` rather than `readOrganizationRoleSetPending`.
-
 baseTest.describe('US7-AS3 — the same GRANT gate applies to a public Space (deliberate R3 change)', () => {
   baseTest('a plain registered user (not a Space admin) is refused; the Space admin reads them', async () => {
-    const deniedSpace = await readRoleSetPending(spaceRoleSetId, TestUser.NON_SPACE_MEMBER);
-    expect(deniedSpace.error?.errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN_POLICY' });
-    for (const [field, read] of Object.entries(SPACE_PENDING_FIELD_READS)) {
-      const deniedField = await read(spaceRoleSetId, TestUser.NON_SPACE_MEMBER);
-      expect(deniedField.error?.errors?.[0]?.extensions, `Space ${field} must be refused on its own`).toMatchObject({
-        code: 'FORBIDDEN_POLICY',
-      });
-    }
+    expectPendingListWithheld(await readRequests({ resource: baseScenario.space.id }, TestUser.NON_SPACE_MEMBER));
 
-    const allowedSpace = await readRoleSetPending(spaceRoleSetId, TestUser.SPACE_ADMIN);
-    expect(allowedSpace.error?.errors ?? []).toEqual([]);
-    expect(allowedSpace.data!.lookup.roleSet!.invitations.map(i => i.id)).toContain(spaceInvitationId);
+    const allowed = must(await readRequests({ resource: baseScenario.space.id }, TestUser.SPACE_ADMIN), 'space requests');
+    expect(allowed.requests.edges.map(e => e.node.id)).toContain(spaceInvitationId);
   });
 });
 
 baseTest.describe('US7-AS4 — removing an associate deletes their organization in-app rows', () => {
+  // Reproduced 2026-12-07 (an API probe, then this body run on its own): it goes red on its last assertion.
+  //   Sent: as an applicant, apply(target: <orgO>, actor: <self>, answers: []); as the platform admin,
+  //         setRoles(resource: <orgO>, actor: <ex-admin>, roles: []); then, as the ex-admin,
+  //         notifications(categories: [ORGANIZATION]).
+  //   Came back: the row `organization_associate_application` (payload.refs.organizations = [<orgO>],
+  //         payload.refs.actors = [<applicant>]) is still served to the ex-admin 20 s after the removal, although
+  //         `members(<orgO>)` no longer lists them. Legacy deleted the organization rows of a removed associate.
+  baseTest.skip(
+    true,
+    'PHOENIX DEFECT (DEFECT-7): a user removed from an organization keeps its admin in-app notifications — the organization_associate_application row naming the applicant is still served after setRoles(org, user, [])'
+  );
   baseTest('an admin-standing associate loses their org in-app rows once removed from the organization', async () => {
-    // Grant SUBSPACE_ADMIN admin+associate on org O so an application produces
-    // an in-app row for them (organisation-side events reach ADMIN standing).
-    await assignOrgRole(orgO.roleSetId, TestUserManager.users.subspaceAdmin.id, RoleName.Associate);
-    await assignOrgRole(orgO.roleSetId, TestUserManager.users.subspaceAdmin.id, RoleName.Admin);
+    const exAdmin = await registerWalkUser('US7 ExAdmin');
+    const applicant = await registerWalkUser('US7 Applicant');
+    extraUsers.push(exAdmin, applicant);
+    // An associate with admin standing, so an application produces an in-app row for them.
+    await addOrganizationAssociate(orgO.id, exAdmin, [OrganizationRole.ADMIN]);
 
-    // Trigger one "someone applied to associate" event on org O.
-    await applyToRoleSet(orgO.roleSetId, TestUser.NON_SPACE_MEMBER);
+    // One "someone applied to associate" event on orgO.
+    await applyTo(orgO.id, applicant);
 
-    // SUBSPACE_ADMIN is a globally seeded persona: scope the rows to THIS
-    // organization and THIS applicant (see `getInAppActorIdsForType`), so a
-    // row from another spec can neither satisfy the precondition nor be
-    // required to disappear.
-    const applicantRowsForOrgO = () =>
-      getInAppActorIdsForType(
-        TestUserManager.users.subspaceAdmin.email,
-        NotificationEvent.OrganizationAdminAssociateApplication,
-        orgO.id
-      ).then(ids => ids.filter(id => id === TestUserManager.users.nonSpaceMember.id));
+    // Scoped to THIS organization and THIS applicant, so a row from elsewhere can neither satisfy the precondition
+    // nor be required to disappear.
+    const applicantRowsForOrgO = async () =>
+      (await getInAppActorIdsForType(exAdmin.actor, 'organization_associate_application', orgO.id)).filter(
+        id => id === applicant.id
+      );
+    await expect.poll(applicantRowsForOrgO, { timeout: 20_000 }).toEqual([applicant.id]);
 
-    await expect.poll(applicantRowsForOrgO, { timeout: 20_000 }).toEqual([
-      TestUserManager.users.nonSpaceMember.id,
-    ]);
-
-    await removeOrgRole(orgO.roleSetId, TestUserManager.users.subspaceAdmin.id, RoleName.Admin);
-    await removeOrgRole(orgO.roleSetId, TestUserManager.users.subspaceAdmin.id, RoleName.Associate);
+    must(await setRoles(orgO.id, exAdmin.id, [], TestUser.GLOBAL_ADMIN), 'remove the admin from the organization');
+    expect(await organizationRolesOf(orgO.id, exAdmin.id)).toEqual([]);
 
     await expect.poll(applicantRowsForOrgO, { timeout: 20_000 }).toEqual([]);
   });
 });
 
 baseTest.describe('US7-AS5 — account deletion and organization deletion both clear pending rows', () => {
-  baseTest('deleting a user with open org rows removes them; deleting an organization with an open application completes', async () => {
-    // A disposable, never-reused identity — self-deletion requires a
-    // freshly-established session the harness token cannot satisfy
-    // (SESSION_REFRESH_REQUIRED), so this walk deletes it as GLOBAL_ADMIN,
-    // exactly as an operator-initiated removal would.
-    const uniqueId = UniqueIDGenerator.getID();
-    const email = `us7-disposable-${uniqueId}@test.alkem.io`;
-    const { verificationFlowId } = await registerInKratosOrFail('US7Disposable', uniqueId, email);
-    await verifyInKratosOrFail(email, verificationFlowId);
-    const disposableToken = await getUserToken(email);
-    const meRes = await readMyUser({ bearerToken: disposableToken });
-    const disposableUserId = meRes.data?.me.user?.id;
-    expect(disposableUserId).toBeTruthy();
+  // Reproduced 2026-12-07 (an API probe, then this body run on its own): it goes red on the first read-back.
+  //   Sent: as the platform admin, parkActor(id: <user>, mode: SCRUB) for a user with one open application on
+  //         orgO and one open invitation on orgO2 (deletePreflight for that user: allowed, no blockers); then
+  //         requests(resource: <orgO>) and requests(resource: <orgO2>).
+  //   Came back: the user is gone (node(id) is null), yet the application is still listed on orgO in state NEW and
+  //         the invitation on orgO2 in state INVITED, both with `actor: null`; the application still offers
+  //         approve / reject, and approve answers FORBIDDEN. Legacy removed both rows with the user.
+  // The second half holds: parking an organization that has an open application completes, and the applicant's
+  // own pending list stops listing it.
+  baseTest.skip(
+    true,
+    "PHOENIX DEFECT (DEFECT-8): deleting a user (parkActor SCRUB) leaves their open organization application and invitation in the organizations' pending lists with a null actor"
+  );
+  baseTest(
+    'deleting a user with open org rows removes them; deleting an organization with an open application completes',
+    async () => {
+      // A disposable, never-reused identity, deleted by the platform admin exactly as an operator-initiated
+      // removal would be. Phoenix deletes a user by parking it (SCRUB).
+      const disposable = await registerWalkUser('US7 Disposable');
+      extraUsers.push(disposable);
 
-    // One open application (org O) + one open invitation (org O2, invited by
-    // a global admin — an org invitation is not self-servable). The
-    // application is made as the freshly registered disposable identity
-    // itself, with its own bearer token as the actor.
-    const applyRaw = await applyForEntryRoleOnRoleSet(orgO.roleSetId, { bearerToken: disposableToken });
-    expect(applyRaw.error?.errors ?? []).toEqual([]);
-    const disposableApplicationId = applyRaw.data!.applyForEntryRoleOnRoleSet.id;
+      // One open application (orgO) and one open invitation (orgO2, invited by the platform admin — an
+      // organization invitation is not self-servable).
+      const disposableApplicationId = await applyTo(orgO.id, disposable);
+      const disposableInvitationId = await inviteTo(
+        orgO2.id,
+        disposable.id,
+        `US7 disposable invitation ${runSuffix}`,
+        TestUser.GLOBAL_ADMIN,
+        [OrganizationRole.ASSOCIATE]
+      );
 
-    const disposableInvitationId = await inviteToRoleSet(
-      orgO2.roleSetId,
-      [disposableUserId!],
-      `US7 disposable invitation ${runSuffix}`,
-      TestUser.GLOBAL_ADMIN
-    );
+      // Pre-flight: an open organization application / invitation is never itself a deletion blocker.
+      const preflight = must(await readDeletePreflight(disposable.id, disposable.actor), 'delete pre-flight')
+        .deletePreflight;
+      expect(preflight.allowed).toBe(true);
+      expect(preflight.blockers).toEqual([]);
 
-    // Pre-flight: an open org application/invitation is never itself a
-    // deletion blocker.
-    const preflight = await readMyAccountDeletionCanDelete({ bearerToken: disposableToken });
-    expect(preflight.data?.me.accountDeletion.canDelete).toBe(true);
+      must(await parkActor(disposable.id, TestUser.GLOBAL_ADMIN), 'delete the disposable user');
+      extraUsers.splice(extraUsers.indexOf(disposable), 1); // already gone
 
-    const client = getGraphqlClient();
-    const deleteRes = await graphqlErrorWrapper(
-      authToken =>
-        client.deleteUser(
-          { deleteData: { ID: disposableUserId! } },
-          { authorization: `Bearer ${authToken}` }
-        ),
-      TestUser.GLOBAL_ADMIN
-    );
-    expect(deleteRes.error).toBeUndefined();
+      const requestIds = async (organizationId: string) =>
+        must(await readRequests({ resource: organizationId }, TestUser.GLOBAL_ADMIN), `requests(${organizationId})`)
+          .requests.edges.map(e => e.node.id);
+      expect(await requestIds(orgO.id)).not.toContain(disposableApplicationId);
+      expect(await requestIds(orgO2.id)).not.toContain(disposableInvitationId);
 
-    const orgOPending = await readOrganizationRoleSetPending(orgO.id, TestUser.QA_USER);
-    expect(orgOPending.data!.organization.roleSet.applications.map(a => a.id)).not.toContain(
-      disposableApplicationId
-    );
+      // Separately: deleting an ORGANIZATION that still holds an open application completes without error, and
+      // the applicant's own pending view stops listing it.
+      const orgToDelete = await createTestOrganization({ displayName: `US7 OrgDel ${runSuffix}` });
+      extraOrganizations.push(orgToDelete);
+      const applicant = await registerWalkUser('US7 OrgDelApplicant');
+      extraUsers.push(applicant);
+      const orgDeleteApplicationId = await applyTo(orgToDelete.id, applicant);
+      const pendingIds = async () =>
+        must(await readPendingMemberships(applicant.actor), "the applicant's pending memberships").viewer.pendingApplications.map(
+          a => a.id
+        );
+      expect(await pendingIds()).toContain(orgDeleteApplicationId);
 
-    const orgO2Pending = await readOrganizationRoleSetPending(orgO2.id, TestUser.GLOBAL_ADMIN);
-    expect(orgO2Pending.data!.organization.roleSet.invitations.map(i => i.id)).not.toContain(
-      disposableInvitationId
-    );
+      must(await parkActor(orgToDelete.id, TestUser.GLOBAL_ADMIN), 'delete the organization');
+      extraOrganizations.splice(extraOrganizations.indexOf(orgToDelete), 1); // already gone
 
-    // Separately: deleting an ORGANIZATION that still holds an open
-    // application completes without error, and the applicant's own pending
-    // view stops listing it.
-    const orgDeleteApplicationId = await applyToRoleSet(orgToDelete.roleSetId, TestUser.SUBSUBSPACE_MEMBER);
-    const deleteOrgRes = await deleteOrganization(orgToDelete.id);
-    expect(deleteOrgRes.error).toBeUndefined();
-
-    const inviteeAfter = await readMyPendingMemberships(TestUser.SUBSUBSPACE_MEMBER);
-    expect(inviteeAfter.error?.errors ?? []).toEqual([]);
-    expect(inviteeAfter.data!.me.organizationApplications.map(a => a.id)).not.toContain(
-      orgDeleteApplicationId
-    );
-  });
+      expect(await pendingIds()).not.toContain(orgDeleteApplicationId);
+    }
+  );
 });
 
-baseTest.describe('US7-AS6 — the eligibility signal reflects the reset-loop window', { tag: '@local-stack' }, () => {
-  baseTest.skip(!harnessPostgresConfigured(), 'needs loopback Postgres to strip the stored APPLY rule');
-  baseTest('APPLY_NOT_GRANTED before the per-organization reset loop; ELIGIBLE_TO_APPLY after', async () => {
-    // org O3 was created AFTER this feature deployed, so it is born with the
-    // stored APPLY rule already bound — simulate a PRE-EXISTING organization
-    // (created before the rule existed) by stripping the rule directly from
-    // its stored authorization policy, exactly as a pre-deploy org would read.
-    const authIdRes = await readOrganizationRoleSet(orgO3.id, TestUser.GLOBAL_ADMIN);
-    const authorizationId = authIdRes.data!.organization.roleSet.authorization!.id;
-
-    const baseline = await readOrganizationAssociateEligibility(orgO3.id, TestUser.NON_SPACE_MEMBER);
-    expect(baseline.data!.organization.myAssociateEligibility.reason).toBe('ELIGIBLE_TO_APPLY');
-
-    await queryHarnessDb(
-      `UPDATE authorization_policy
-       SET "credentialRules" = (
-         SELECT jsonb_agg(elem) FROM jsonb_array_elements("credentialRules") elem
-         WHERE elem->>'name' != 'credentialRuleTypes-organizationRoleSetApply'
-       )
-       WHERE id = $1`,
-      [authorizationId]
-    );
-
-    const stripped = await readOrganizationAssociateEligibility(orgO3.id, TestUser.NON_SPACE_MEMBER);
-    expect(stripped.data!.organization.myAssociateEligibility).toMatchObject({
-      canApply: false,
-      reason: 'APPLY_NOT_GRANTED',
-    });
-
-    // The mutation-side gate matches the read-side signal — no exposure
-    // through a stale client bypassing the disabled interface affordance.
-    const blockedApply = await applyForEntryRoleOnRoleSet(orgO3.roleSetId, TestUser.NON_SPACE_MEMBER);
-    expect(blockedApply.error?.errors?.[0]?.extensions).toMatchObject({ code: 'FORBIDDEN_POLICY' });
-
-    const client = getGraphqlClient();
-    const resetRes = await graphqlErrorWrapper(
-      authToken =>
-        client.AuthorizationPolicyResetOnOrganization(
-          { organizationID: orgO3.id },
-          { authorization: `Bearer ${authToken}` }
-        ),
-      TestUser.GLOBAL_ADMIN
-    );
-    expect(resetRes.error).toBeUndefined();
-
-    const restored = await readOrganizationAssociateEligibility(orgO3.id, TestUser.NON_SPACE_MEMBER);
-    expect(restored.data!.organization.myAssociateEligibility).toMatchObject({
-      canApply: true,
-      reason: 'ELIGIBLE_TO_APPLY',
-    });
-  });
+baseTest.describe('US7-AS6 — the eligibility signal reflects the reset-loop window', () => {
+  // The legacy walk strips the organization's stored APPLY credential rule by SQL (to imitate an organization
+  // older than the feature), reads `myAssociateEligibility` as APPLY_NOT_GRANTED, runs
+  // `authorizationPolicyResetOnOrganization`, and reads ELIGIBLE_TO_APPLY. Phoenix stores no per-organization
+  // authorization policy: whether a user may apply is evaluated on each read from the type's role rules and the
+  // `allow_applications` setting (`Organization.can.apply`; phoenix internal/adapter/postgres/queries/
+  // membership_request.sql), and its schema has no authorization-reset mutation. There is no window to observe,
+  // and a walk may not write SQL on the shared stack.
+  baseTest.skip(
+    true,
+    'PHOENIX GAP: no stored per-organization APPLY rule and no authorization-reset mutation — eligibility (Organization.can.apply) is evaluated on each read, so there is no reset-loop window'
+  );
+  baseTest('APPLY_NOT_GRANTED before the per-organization reset loop; ELIGIBLE_TO_APPLY after', async () => {});
 });

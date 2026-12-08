@@ -2,23 +2,23 @@
 //
 // ENVIRONMENT NOTE (verified 2026-07-23):
 //   The SPA under test is the feature worktree build served same-origin through
-//   Traefik at http://localhost:3000. Reaching it at the raw vite dev origin
+//   Traefik at http://localhost:3400. Reaching it at the raw vite dev origin
 //   http://localhost:3001 fails CORS for every GraphQL + Kratos call
 //   (apollo-require-preflight header rejected; whoami wildcard-vs-credentials),
 //   so ConfigProvider never resolves and — by design (resolveOfferLanguage
 //   suspends until config loads, R-10) — no banner can ever appear there.
-//   All walks therefore target :3000. The spec.md/repos.yaml `:3001` URLs are
-//   the dev origin; :3000 is the running-app origin.
+//   All walks therefore target the gateway (:3400 on the Phoenix local stack).
 //
 // DETECTION LEVER: browser language is driven per-file via
 //   test.use({ locale: 'nl-NL' })  -> sets navigator.languages, which is exactly
 //   what detectBrowserLanguage() (navigator.languages[0], primary-subtag) reads.
 
 import { Page, expect, Locator, BrowserContext } from '@playwright/test';
-import { readPlatformLanguageConfiguration } from '@alkemio/tests-lib';
+import { readPlatformConfig } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { acceptAllCookiesButton, CONSENT_COOKIE_NAME } from '../helpers/cookies.helper';
 
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
  * The platform's eligible language set + default, straight from the Config query
@@ -30,25 +30,20 @@ export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
 export async function languageConfig(
   pageOrContext: Page | BrowserContext
 ): Promise<{ eligible: string[]; default: string }> {
-  const data = must(
-    await readPlatformLanguageConfiguration(await sessionActor(pageOrContext)),
-    'read the platform language configuration'
-  );
-  return data.platform.configuration.language;
+  // Phoenix serves the platform's language set on `config` (`languages`, `defaultLanguage`).
+  const data = must(await readPlatformConfig(await sessionActor(pageOrContext)), 'read the platform language configuration');
+  return { eligible: data.config.languages, default: data.config.defaultLanguage };
 }
 
 // --- Selectors (from the real implementation) ---
 // LanguageOfferBanner.tsx: <header data-testid="language-offer-banner" data-language="nl">
 export const languageOfferBanner = (page: Page): Locator => page.getByTestId('language-offer-banner');
 
-// CookieConsentBanner.tsx (crd-layout `cookies.acceptAll`). The label IS
-// localised, so the locator lists every supported rendering and the landing wait
-// stays locale-independent. (In practice an unanswered anonymous visitor sees the
-// platform default — English — per the FR-004/SC-005 invariant the walks assert.)
-export const cookieConsentAcceptAll = (page: Page): Locator =>
-  page.getByRole('button', {
-    name: /Accept All Cookies|Accepteer Alle Cookies|Alle Cookies akzeptieren|Accepter tous les Cookies|Aceptar todas las cookies|Приеми всички бисквитки/i,
-  });
+// CookieConsentBanner.tsx. The label IS localised; the shared locator lists every
+// supported rendering, so the landing wait stays locale-independent. (In practice
+// an unanswered anonymous visitor sees the platform default — English — per the
+// FR-004/SC-005 invariant the walks assert.)
+export const cookieConsentAcceptAll = acceptAllCookiesButton;
 // NOTE (2026-07-28): the `preference`/functional cookie category was removed. The
 // anonymous language choice is session-only (in-memory), never written to the
 // browser, so there is no per-category consent to grant. The cookie banner keeps
@@ -68,7 +63,7 @@ export const dutchDeclineButton = (page: Page): Locator =>
 // localStorage keys the feature governs.
 export const LANGUAGE_OFFER_STORAGE_KEY = 'alkemio.languageOffer';
 export const LEGACY_I18N_KEY = 'i18nextLng';
-export const CONSENT_COOKIE_NAME = 'accepted_cookies';
+export { CONSENT_COOKIE_NAME };
 
 // The footer renders the ACTIVE display language as its endonym ("English" /
 // "Nederlands") in every locale file — this is the app's own ground truth for

@@ -1,51 +1,33 @@
+import { PostKind, TestUser, UniqueIDGenerator, updatePost } from '@alkemio/tests-lib';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 import {
-  createCalloutOnCalloutsSet,
-  deleteCallout,
-  updateCallout,
-  updateCalloutVisibility,
-} from '../callouts.request.params';
-import {
-  createPostOnCallout,
-  getDataPerSpaceCallout,
-} from '../post/post.request.params';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestSetupUtils,
-  TestUser,
-} from '@alkemio/tests-lib';
-import { sendMessageToRoom } from '@functional-api/communications/communication.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  CalloutAllowedActors,
-  CalloutFramingType,
-  CalloutVisibility,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+  codeOf,
+  commentRoomOf,
+  createCallout,
+  createResponse,
+  must,
+  readPostAs,
+  responsesOf,
+  sendCommentRaw,
+} from '../phoenix-posts.helpers';
+import { createPost, deletePost } from '@alkemio/tests-lib';
 
+/**
+ * Phoenix: a callout's contribution settings are the post's `responsePolicy`: closing it is `accept_new: false`
+ * (legacy `contribution.enabled: false`), admins-only is `who: 'admins'` (legacy `canAddContributions: ADMINS`).
+ * Comments are the response post's Matrix room. Refusals are Phoenix codes (FORBIDDEN, or NOT_FOUND for a target the
+ * caller may not see, FC-D36); there is no CALLOUT_CLOSED code.
+ */
 const uniqueId = UniqueIDGenerator.getID();
 
-let calloutId = '';
-let postNameID = '';
-
-const getIdentifier = (
-  entity: string,
-  spaceCalloutId: string,
-  subspaceCalloutId: string,
-  subsubspaceCalloutId: string
-) => {
-  let id = '';
-  if (entity === 'space') {
-    id = spaceCalloutId;
-    return id;
-  } else if (entity === 'subspace') {
-    id = subspaceCalloutId;
-    return id;
-  } else {
-    id = subsubspaceCalloutId;
-    return id;
-  }
+const expectRefused = (res: any) => {
+  expect(['FORBIDDEN', 'NOT_FOUND', 'VALIDATION']).toContain(codeOf(res));
 };
+
+let calloutId = '';
+
+const getIdentifier = (entity: string, spaceId: string, subspaceId: string, subsubspaceId: string) =>
+  entity === 'space' ? spaceId : entity === 'subspace' ? subspaceId : subsubspaceId;
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -109,78 +91,47 @@ afterAll(async () => {
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
-beforeEach(async () => {
-  postNameID = `post-name-id-${uniqueId}`;
-});
-
 describe('Callouts - Close State', () => {
   afterEach(async () => {
-    await deleteCallout(calloutId);
+    await deletePost(calloutId, TestUser.GLOBAL_ADMIN);
   });
+
   test('Close callout that has not been published', async () => {
-    // Act
-    const res = await createCalloutOnCalloutsSet(
-      baseScenario.space.collaboration.calloutsSetId,
-      {
-        framing: { profile: { displayName: 'check' } },
-      }
-    );
-    calloutId = res.data?.createCalloutOnCalloutsSet.id ?? '';
+    calloutId = (
+      await createCallout(
+        baseScenario.space.id,
+        { displayName: `check-${uniqueId}`, responseKind: PostKind.TEXT, publish: false },
+        TestUser.GLOBAL_ADMIN
+      )
+    ).id;
+    must(await updatePost(calloutId, { responsePolicy: { accept_new: false } }, TestUser.GLOBAL_ADMIN), 'close');
 
-    await updateCallout(calloutId, TestUser.GLOBAL_ADMIN, {
-      settings: { contribution: { enabled: false } },
-    });
-
-    await createPostOnCallout(
-      calloutId,
-      { displayName: 'postDisplayName' },
-      postNameID,
+    const res = await createPost(
+      { parent: calloutId, displayName: 'postDisplayName', kind: PostKind.TEXT, publish: true },
       TestUser.SPACE_MEMBER
     );
 
-    const postsData = await getDataPerSpaceCallout(
-      baseScenario.space.id,
-      calloutId
-    );
-    const data =
-      postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0];
-
     // Assert
-    expect(data?.contributions).toEqual([]);
-    expect(data?.settings?.visibility).toEqual(CalloutVisibility.Draft);
+    expectRefused(res);
+    expect(await responsesOf(calloutId, TestUser.GLOBAL_ADMIN)).toEqual([]);
+    expect((await readPostAs(calloutId, TestUser.GLOBAL_ADMIN))?.status).toEqual('DRAFT');
   });
 
   test('Close callout that has been published', async () => {
-    // Act
-    const res = await createCalloutOnCalloutsSet(
-      baseScenario.space.collaboration.calloutsSetId
-    );
-    calloutId = res.data?.createCalloutOnCalloutsSet.id ?? '';
+    calloutId = (
+      await createCallout(baseScenario.space.id, { displayName: `check-pub-${uniqueId}`, responseKind: PostKind.TEXT }, TestUser.GLOBAL_ADMIN)
+    ).id;
+    must(await updatePost(calloutId, { responsePolicy: { accept_new: false } }, TestUser.GLOBAL_ADMIN), 'close');
 
-    await updateCalloutVisibility(calloutId, CalloutVisibility.Published);
-
-    await updateCallout(calloutId, TestUser.GLOBAL_ADMIN, {
-      settings: { contribution: { enabled: false } },
-    });
-
-    const resPostonSpace = await createPostOnCallout(
-      calloutId,
-      { displayName: 'postDisplayName' },
-      postNameID,
+    const res = await createPost(
+      { parent: calloutId, displayName: 'postDisplayName', kind: PostKind.TEXT, publish: true },
       TestUser.SPACE_MEMBER
     );
 
-    const postsData = await getDataPerSpaceCallout(
-      baseScenario.space.id,
-      calloutId
-    );
-    const data =
-      postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0];
-
-    // Assert
-    expect(resPostonSpace.error?.errors[0].code).toContain('CALLOUT_CLOSED');
-    expect(data?.contributions).toEqual([]);
-    expect(data?.settings?.visibility).toEqual(CalloutVisibility.Published);
+    // Assert: legacy CALLOUT_CLOSED → a Phoenix refusal.
+    expectRefused(res);
+    expect(await responsesOf(calloutId, TestUser.GLOBAL_ADMIN)).toEqual([]);
+    expect((await readPostAs(calloutId, TestUser.GLOBAL_ADMIN))?.status).toEqual('PUBLISHED');
   });
 });
 
@@ -195,61 +146,24 @@ describe('Callout - Close State - User Privileges Posts', () => {
 
   beforeAll(async () => {
     const preconditions = async (calloutId: string) => {
-      const resPostonSpace = await createPostOnCallout(calloutId, {
-        displayName: 'postDisplayName',
-      });
-      const postDataCreate =
-        resPostonSpace.data?.createContributionOnCallout.post;
-      const postCommentsId = postDataCreate?.comments.id ?? '';
-
-      await updateCallout(calloutId, TestUser.GLOBAL_ADMIN, {
-        settings: {
-          framing: {
-            commentsEnabled: true,
-          },
-          contribution: {
-            enabled: true,
-            canAddContributions: CalloutAllowedActors.Admins,
-            commentsEnabled: true,
-          },
-        },
-      });
-
-      return postCommentsId;
+      const response = await createResponse(calloutId, { displayName: 'postDisplayName' }, TestUser.GLOBAL_ADMIN);
+      must(
+        await updatePost(calloutId, { commentsEnabled: true, responsePolicy: { who: 'admins', accept_new: true } }, TestUser.GLOBAL_ADMIN),
+        'admins only'
+      );
+      return (await commentRoomOf(response.id, TestUser.GLOBAL_ADMIN)) ?? '';
     };
 
-    const spaceCallout = await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-      baseScenario.space.collaboration.calloutsSetId,
-      baseScenario.space.collaboration.calloutPostCollectionId
-    );
-    spaceCalloutId = spaceCallout?.data?.lookup?.callout?.id ?? '';
+    spaceCalloutId = baseScenario.space.collaboration.calloutPostCollectionId;
     postCommentsIdSpace = await preconditions(spaceCalloutId);
-
-    const subspaceCallout = await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-      baseScenario.subspace.collaboration.calloutsSetId,
-      baseScenario.subspace.collaboration.calloutPostCollectionId
-    );
-    subspaceCalloutId = subspaceCallout?.data?.lookup?.callout?.id ?? '';
+    subspaceCalloutId = baseScenario.subspace.collaboration.calloutPostCollectionId;
     postCommentsIdSubspace = await preconditions(subspaceCalloutId);
-
-    const subsubspaceCallout =
-      await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-        baseScenario.subsubspace.collaboration.calloutsSetId,
-        baseScenario.subsubspace.collaboration.calloutPostCollectionId
-      );
-    subsubspaceCalloutId = subsubspaceCallout?.data?.lookup.callout?.id ?? '';
+    subsubspaceCalloutId = baseScenario.subsubspace.collaboration.calloutPostCollectionId;
     postCommentsIdSubsubspace = await preconditions(subsubspaceCalloutId);
-  });
-
-  afterAll(async () => {
-    await deleteCallout(subsubspaceCalloutId);
-    await deleteCallout(subspaceCalloutId);
-    await deleteCallout(spaceCalloutId);
   });
 
   describe('Send Comment to Post - Callout Close State ', () => {
     describe('DDT Users sending messages to closed callout post', () => {
-      // Arrange
       test.each`
         userRole                       | message          | entity
         ${TestUser.SPACE_ADMIN}        | ${'sendComment'} | ${'space'}
@@ -261,51 +175,24 @@ describe('Callout - Close State - User Privileges Posts', () => {
       `(
         'User: "$userRole" can send message to closed "$entity" callout post',
         async ({ userRole, message, entity }) => {
-          const id = getIdentifier(
-            entity,
-            postCommentsIdSpace,
-            postCommentsIdSubspace,
-            postCommentsIdSubsubspace
-          );
-
-          const messageRes = await sendMessageToRoom(
-            id,
-            'sendComment',
-            userRole
-          );
-
-          // Assert
-          expect(
-            JSON.stringify(messageRes.data?.sendMessageToRoom.message)
-          ).toContain(message);
+          const id = getIdentifier(entity, postCommentsIdSpace, postCommentsIdSubspace, postCommentsIdSubsubspace);
+          const res = await sendCommentRaw(id, message, userRole);
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          expect(res.body.event_id).toMatch(/^\$/);
         }
       );
 
       test.each`
-        userRole                     | message                                                                                 | entity
-        ${TestUser.NON_SPACE_MEMBER} | ${"Authorization: unable to grant 'create-message' privilege: room message operation:"} | ${'space'}
-        ${TestUser.NON_SPACE_MEMBER} | ${"Authorization: unable to grant 'create-message' privilege: room message operation:"} | ${'subspace'}
-        ${TestUser.NON_SPACE_MEMBER} | ${"Authorization: unable to grant 'create-message' privilege: room message operation:"} | ${'subsubspace'}
+        userRole                     | entity
+        ${TestUser.NON_SPACE_MEMBER} | ${'space'}
+        ${TestUser.NON_SPACE_MEMBER} | ${'subspace'}
+        ${TestUser.NON_SPACE_MEMBER} | ${'subsubspace'}
       `(
         'User: "$userRole" cannot send message to closed "$entity" callout post',
-        async ({ userRole, message, entity }) => {
-          const id = getIdentifier(
-            entity,
-            postCommentsIdSpace,
-            postCommentsIdSubspace,
-            postCommentsIdSubsubspace
-          );
-
-          const messageRes = await sendMessageToRoom(
-            id,
-            'sendComment',
-            userRole
-          );
-
-          // Assert
-          expect(JSON.stringify(messageRes.error?.errors[0].message)).toContain(
-            message
-          );
+        async ({ userRole, entity }) => {
+          const id = getIdentifier(entity, postCommentsIdSpace, postCommentsIdSubspace, postCommentsIdSubsubspace);
+          const res = await sendCommentRaw(id, 'sendComment', userRole);
+          expect(res.status).toBe(403);
         }
       );
     });
@@ -313,105 +200,42 @@ describe('Callout - Close State - User Privileges Posts', () => {
 
   describe('Create Post - Callout Close State ', () => {
     describe('DDT Users create post to closed callout', () => {
-      // Arrange
+      // A null message marks a refusal. Phoenix: the admins-only refusal of a member is FORBIDDEN (legacy message
+      // 'Only admins are allowed to contribute to this Callout').
       test.each`
-        userRole                       | message                                                                                    | entity
-        ${TestUser.SPACE_ADMIN}        | ${'"data":{"createContributionOnCallout"'}                                                 | ${'space'}
-        ${TestUser.SPACE_MEMBER}       | ${'Only admins are allowed to contribute to this Callout'}                                 | ${'space'}
-        ${TestUser.NON_SPACE_MEMBER}   | ${"Authorization: unable to grant 'contribute' privilege: create contribution on callout"} | ${'space'}
-        ${TestUser.SUBSPACE_ADMIN}     | ${'"data":{"createContributionOnCallout"'}                                                 | ${'subspace'}
-        ${TestUser.SUBSPACE_MEMBER}    | ${'Only admins are allowed to contribute to this Callout'}                                 | ${'subspace'}
-        ${TestUser.NON_SPACE_MEMBER}   | ${"Authorization: unable to grant 'contribute' privilege: create contribution on callout"} | ${'subspace'}
-        ${TestUser.SUBSUBSPACE_ADMIN}  | ${'"data":{"createContributionOnCallout"'}                                                 | ${'subsubspace'}
-        ${TestUser.SUBSUBSPACE_MEMBER} | ${'Only admins are allowed to contribute to this Callout'}                                 | ${'subsubspace'}
-        ${TestUser.NON_SPACE_MEMBER}   | ${"Authorization: unable to grant 'contribute' privilege: create contribution on callout"} | ${'subsubspace'}
+        userRole                       | message                                                    | entity
+        ${TestUser.SPACE_ADMIN}        | ${'"data":{"createContributionOnCallout"'}                 | ${'space'}
+        ${TestUser.SPACE_MEMBER}       | ${'Only admins are allowed to contribute to this Callout'} | ${'space'}
+        ${TestUser.NON_SPACE_MEMBER}   | ${null}                                                    | ${'space'}
+        ${TestUser.SUBSPACE_ADMIN}     | ${'"data":{"createContributionOnCallout"'}                 | ${'subspace'}
+        ${TestUser.SUBSPACE_MEMBER}    | ${'Only admins are allowed to contribute to this Callout'} | ${'subspace'}
+        ${TestUser.NON_SPACE_MEMBER}   | ${null}                                                    | ${'subspace'}
+        ${TestUser.SUBSUBSPACE_ADMIN}  | ${'"data":{"createContributionOnCallout"'}                 | ${'subsubspace'}
+        ${TestUser.SUBSUBSPACE_MEMBER} | ${'Only admins are allowed to contribute to this Callout'} | ${'subsubspace'}
+        ${TestUser.NON_SPACE_MEMBER}   | ${null}                                                    | ${'subsubspace'}
       `(
         'User: "$userRole" get error when create post to closed "$entity" callout',
         async ({ userRole, message, entity }) => {
-          const id = getIdentifier(
-            entity,
-            spaceCalloutId,
-            subspaceCalloutId,
-            subsubspaceCalloutId
-          );
+          const id = getIdentifier(entity, spaceCalloutId, subspaceCalloutId, subsubspaceCalloutId);
+          const res = await createPost({ parent: id, displayName: 'postDisplayName', kind: PostKind.TEXT, publish: true }, userRole);
 
-          const res = await createPostOnCallout(
-            id,
-            {
-              displayName: 'postDisplayName',
-            },
-            postNameID,
-            userRole
-          );
-
-          // Assert
-          expect(JSON.stringify(res)).toContain(message);
+          if (message === null) {
+            expectRefused(res);
+          } else if (message.startsWith('"data"')) {
+            expect(codeOf(res), JSON.stringify(res)).toBeUndefined();
+          } else {
+            expect(codeOf(res)).toBe('FORBIDDEN');
+          }
         }
       );
     });
   });
 });
 
-// ToDo
-
+// ToDo (legacy: never enabled) — a discussion callout with comments disabled refuses new comments with CALLOUT_CLOSED.
 describe.skip('Callout - Close State - User Privileges Discussions', () => {
-  let spaceCalloutCommentsId = '';
-  let subspaceCalloutCommentsId = '';
-  let subsubspaceCalloutCommentsId = '';
-
-  beforeAll(async () => {
-    const preconditions = async (calloutId: string) => {
-      await updateCallout(calloutId, TestUser.GLOBAL_ADMIN, {
-        framing: { type: CalloutFramingType.None },
-        settings: {
-          framing: {
-            commentsEnabled: false,
-          },
-          contribution: {
-            enabled: true,
-            canAddContributions: CalloutAllowedActors.Admins,
-            commentsEnabled: true,
-          },
-        },
-      });
-    };
-
-    const spaceCallout = await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-      baseScenario.space.collaboration.calloutsSetId,
-      baseScenario.space.collaboration.calloutPostCommentsId
-    );
-
-    spaceCalloutCommentsId =
-      spaceCallout?.data?.lookup?.callout?.comments?.id ?? '';
-    await preconditions(baseScenario.space.collaboration.calloutPostId);
-
-    const subspaceCallout = await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-      baseScenario.subspace.collaboration.calloutsSetId,
-      baseScenario.subspace.collaboration.calloutPostCommentsId
-    );
-    subspaceCalloutCommentsId =
-      subspaceCallout?.data?.lookup?.callout?.comments?.id ?? '';
-    await preconditions(baseScenario.subspace.collaboration.calloutPostId);
-
-    const subsubspaceCallout =
-      await TestSetupUtils.getDefaultSpaceCalloutByNameId(
-        baseScenario.subsubspace.collaboration.calloutsSetId,
-        baseScenario.subsubspace.collaboration.calloutPostCommentsId
-      );
-    subsubspaceCalloutCommentsId =
-      subsubspaceCallout?.data?.lookup.callout?.comments?.id ?? '';
-    await preconditions(baseScenario.subsubspace.collaboration.calloutPostId);
-  });
-
-  afterAll(async () => {
-    await deleteCallout(baseScenario.subsubspace.collaboration.calloutPostId);
-    await deleteCallout(baseScenario.subspace.collaboration.calloutPostId);
-    await deleteCallout(baseScenario.space.collaboration.calloutPostId);
-  });
-
   describe('Discussion Callout - Close State ', () => {
     describe('DDT Users sending messages to closed discussion callout', () => {
-      // Arrange
       test.each`
         userRole                       | code                  | entity
         ${TestUser.SPACE_ADMIN}        | ${'CALLOUT_CLOSED'}   | ${'space'}
@@ -423,26 +247,7 @@ describe.skip('Callout - Close State - User Privileges Discussions', () => {
         ${TestUser.SUBSUBSPACE_ADMIN}  | ${'CALLOUT_CLOSED'}   | ${'subsubspace'}
         ${TestUser.SUBSUBSPACE_MEMBER} | ${'CALLOUT_CLOSED'}   | ${'subsubspace'}
         ${TestUser.NON_SPACE_MEMBER}   | ${'FORBIDDEN_POLICY'} | ${'subsubspace'}
-      `(
-        'User: "$userRole" get error when send code to closed "$entity" callout',
-        async ({ userRole, code, entity }) => {
-          const commentsId = getIdentifier(
-            entity,
-            spaceCalloutCommentsId,
-            subspaceCalloutCommentsId,
-            subsubspaceCalloutCommentsId
-          );
-          // Act
-          const res = await sendMessageToRoom(
-            commentsId,
-            'comment on discussion callout',
-            userRole
-          );
-
-          // Assert
-          expect(res.error?.errors[0].code).toContain(code);
-        }
-      );
+      `('User: "$userRole" get error when send code to closed "$entity" callout', () => {});
     });
   });
 });

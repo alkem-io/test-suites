@@ -9,32 +9,31 @@
 //     the rest of the page `aria-hidden`, so the panel locator stops matching.
 //     Interactions with those dialogs are therefore scoped to `page`, not to
 //     the panel.
-//   - The lib's Kratos registration helpers cannot be used here: KRATOS_ENDPOINT
-//     is not routed to Kratos on this environment (every self-service path
-//     answers with the SPA's HTML), so the sign-up FORM is driven instead. See
-//     `completeSignUp`. Only the users a walk actually drives are then signed
-//     in — see `registerAccount` vs `registerAndSignIn`.
+//   - Phoenix: accounts are registered through the lib (`registerTestUser`:
+//     Kratos self-service + Swarmail verification link) and signed in by
+//     planting the BFF session cookie as storage state; chat is native Matrix
+//     served by core (no Synapse).
 //   - The 64×64 PNG fixture below is a thin wrapper around the shared,
 //     parameterised `createPngFixture` in `@alkemio/tests-lib` (lifted out for
 //     the 10178 space-banner suite, which needs non-square sizes). This keeps
 //     the pre-existing `createPngFixture(variant)` call sites in this file
 //     unchanged.
 
-import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
-  createPngFixture as createSizedPngFixture,
-  getGraphqlClient,
-  getMails,
-  getUserToken,
-  registerInAlkemioOrFail,
-} from '@alkemio/tests-lib';
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Response,
+} from '@playwright/test';
+import { createPngFixture as createSizedPngFixture, deleteIdentity, registerTestUser } from '@alkemio/tests-lib';
+import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
 
-import { fillSecret } from '../helpers/login.helper';
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 export const PASSWORD = process.env.AUTH_TEST_HARNESS_PASSWORD || 'ChatAvatars!Test2026';
 
-/** Platform admin used only for post-run cleanup (never for the walks themselves). */
-const ADMIN_EMAIL = 'admin@alkem.io';
 
 // ─────────────────────── accounts and sessions ───────────────────────
 
@@ -61,42 +60,6 @@ export type TestPerson = TestAccount & {
 
 export type PersonSpec = { email: string; firstName: string; lastName: string };
 
-const VERIFICATION_SUBJECT = '[Alkemio] Please verify your email address!';
-
-/**
- * The newest verification mail addressed to `email`.
- *
- * Scoped by recipient and sorted by send date because the package's
- * `getVerificationLink()` takes no address — it returns the first
- * "verify"-subject mail in the whole mailbox, which is wrong the moment two
- * registrations are in flight, and this suite registers concurrently. Nothing
- * here deletes mail: MailSlurper is shared with every other suite on the
- * environment, so wiping it (as `deleteMailSlurperMails()` does) would break
- * anything running alongside.
- */
-export async function getVerificationLinkFor(email: string): Promise<string | undefined> {
-  const response = await getMails();
-  const items = (response.body.mailItems ?? []) as Array<{
-    subject: string;
-    body: string;
-    toAddresses?: string[];
-    dateSent: string;
-  }>;
-  const mail = items
-    .filter(
-      item =>
-        item.subject === VERIFICATION_SUBJECT &&
-        item.toAddresses?.some(address => address.toLowerCase() === email.toLowerCase())
-    )
-    .sort((a, b) => new Date(b.dateSent).getTime() - new Date(a.dateSent).getTime())[0];
-
-  if (!mail) return undefined;
-  const link = mail.body.match(/https?:\/\/[^\s"<]+self-service\/verification[^\s"<]*/);
-  return link ? link[0].replace(/&amp;/g, '&') : undefined;
-}
-
-const CONSENT_COOKIE_NAME = 'accepted_cookies';
-
 /**
  * Answers the cookie banner, waiting for it to appear the first time.
  *
@@ -107,75 +70,49 @@ const CONSENT_COOKIE_NAME = 'accepted_cookies';
  * already answered pay nothing.
  */
 export async function acceptCookiesIfPresent(page: Page): Promise<void> {
-  const answered = (await page.context().cookies()).some(cookie => cookie.name === CONSENT_COOKIE_NAME);
-  if (answered) return;
-
-  const accept = page.getByRole('button', { name: 'Accept All Cookies', exact: true });
-  await accept.waitFor({ state: 'visible', timeout: 15000 }).catch(() => undefined);
-  if (await accept.isVisible()) {
-    await accept.click();
-    await expect(accept).toHaveCount(0, { timeout: 10000 });
-  }
+  await acceptCookiesIfVisible(page);
 }
 
 /**
- * Drives the real two-step sign-up form and follows the verification link.
- *
- * WHY THE FORM and not `@alkemio/tests-lib`'s `registerInKratosOrFail` /
- * `verifyInKratosOrFail`: those talk to Kratos directly at
- * `KRATOS_ENDPOINT` (`/ory/kratos/public`), and on this environment that path
- * is not routed to Kratos at all — every self-service endpoint returns the
- * SPA's HTML, so `createNativeRegistrationFlow()` yields no flow id. (Verified
- * 2026-08-07: both `/self-service/registration/api` and `.../browser` answer
- * `200 text/html`.) The harness's own persona seeding does not hit this because
- * `SKIP_USER_REGISTRATION=true` on this environment. If Kratos is ever exposed
- * here, swap this function for the lib's pair and delete the form driving.
- *
- * Note the accept-terms checkbox is ticked on BOTH steps — the second one gates
- * the submit button and does not inherit the first.
+ * Every account is a disposable Phoenix user: Kratos self-service registration + mailed verification through the lib
+ * (`registerTestUser`), signed in by planting the BFF session cookie as the context's storage state
+ * (`ensurePersonaState`) — no sign-up or login form; the authentication suite covers those.
  */
-async function completeSignUp(page: Page, { email, firstName, lastName }: PersonSpec): Promise<void> {
-  await page.goto(`${BASE_URL}/sign_up`);
-  await acceptCookiesIfPresent(page);
-  await page.getByRole('checkbox').click();
-  await page.getByLabel('E-Mail *').fill(email);
-  await page.getByLabel('First Name *').fill(firstName);
-  await page.getByLabel('Last Name *').fill(lastName);
-  await page.getByRole('button', { name: 'Next' }).click();
-
-  await expect(page).toHaveURL(/\/registration/, { timeout: 30000 });
-  await page.getByRole('checkbox').click();
-  await fillSecret(page.getByLabel('Password *'), PASSWORD);
-  const next = page.getByRole('button', { name: 'Next', exact: true });
-  await expect(next).toBeEnabled({ timeout: 15000 });
-  await next.click();
-  await expect(page).toHaveURL(/registration\/success/, { timeout: 30000 });
-
-  let verificationLink: string | undefined;
-  await expect
-    .poll(
-      async () => {
-        verificationLink = await getVerificationLinkFor(email);
-        return verificationLink;
-      },
-      { timeout: 60000, intervals: [1000, 1000, 2000] }
-    )
-    .toBeTruthy();
-
-  await page.goto(verificationLink as string);
-  await expect(page.getByText('You successfully verified your email address.')).toBeVisible({ timeout: 20000 });
+async function createAccount(spec: PersonSpec): Promise<TestAccount & { identityId: string }> {
+  const created = await registerTestUser({
+    email: spec.email,
+    name: { first: spec.firstName, last: spec.lastName },
+    password: PASSWORD,
+  });
+  const account = {
+    email: spec.email,
+    displayName: `${spec.firstName} ${spec.lastName}`,
+    id: created.id,
+    identityId: created.identityId,
+  };
+  createdAccounts.push(account);
+  return account;
 }
 
-/** Signs in through the login form. */
-async function signInThroughUi(page: Page, email: string): Promise<void> {
-  await page.goto(BASE_URL);
-  await acceptCookiesIfPresent(page);
-  await page.getByRole('link', { name: /log in/i }).click();
-  await expect(page).toHaveURL(/\/login/, { timeout: 30000 });
-  await page.getByLabel('E-Mail *').fill(email);
-  await fillSecret(page.getByLabel('Password *'), PASSWORD);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(`${BASE_URL}/home`, { timeout: 40000 });
+/**
+ * Waits until the signed-in page's chat session is up: the first successful Matrix sync, which is when it can send
+ * and receive messages.
+ */
+async function waitForChatSession(page: Page, email: string): Promise<void> {
+  let synced = false;
+  const onResponse = (response: Response) => {
+    if (response.ok() && /\/_matrix\/client\/v3\/sync/.test(response.url())) synced = true;
+  };
+  page.on('response', onResponse);
+  try {
+    await page.goto(`${BASE_URL}/home`);
+    await acceptCookiesIfPresent(page);
+    await expect
+      .poll(() => synced, { message: `no successful Matrix sync for ${email}`, timeout: 90000 })
+      .toBe(true);
+  } finally {
+    page.off('response', onResponse);
+  }
 }
 
 /** Reads the signed-in user's URL slug from the dashboard's "My Account" link. */
@@ -189,70 +126,34 @@ async function readSettingsSlug(page: Page): Promise<string> {
 }
 
 /**
- * Everything this file creates is recorded the moment it exists.
- *
- * Setup failures are exactly when leaks happen: a batch registration that
- * rejects part-way leaves the caller with no reference to the accounts that DID
- * get created, so a teardown driven by the caller's variables silently skips
- * them. The registry makes teardown independent of what the caller managed to
- * receive.
+ * Everything this file creates is recorded the moment it exists, so teardown does not depend on what the caller
+ * managed to receive.
  */
-const createdAccounts: TestAccount[] = [];
+const createdAccounts: Array<TestAccount & { identityId: string }> = [];
 const openContexts = new Set<BrowserContext>();
-
-async function trackedContext(browser: Browser): Promise<BrowserContext> {
-  const context = await browser.newContext();
-  openContexts.add(context);
-  return context;
-}
 
 async function closeTracked(context: BrowserContext): Promise<void> {
   openContexts.delete(context);
   await context.close().catch(() => undefined);
 }
 
-/**
- * Creates a verified account and throws its browser away again.
- *
- * For participants a walk never drives — people who only need to be findable in
- * the picker and to appear in an avatar composite. Skipping the sign-in leaves
- * no long-lived context and no session round trip per such user.
- */
-export async function registerAccount(browser: Browser, spec: PersonSpec): Promise<TestAccount> {
-  const context = await trackedContext(browser);
-  try {
-    await completeSignUp(await context.newPage(), spec);
-    const account: TestAccount = {
-      email: spec.email,
-      displayName: `${spec.firstName} ${spec.lastName}`,
-      // Authenticating once materialises the Alkemio user server-side and hands
-      // back the id, so cleanup can delete by id instead of searching.
-      id: await registerInAlkemioOrFail(spec.firstName, spec.lastName, spec.email),
-    };
-    createdAccounts.push(account);
-    return account;
-  } finally {
-    await closeTracked(context);
-  }
+/** Creates a verified account without a browser session (people who only need to exist in the picker). */
+export async function registerAccount(_browser: Browser, spec: PersonSpec): Promise<TestAccount> {
+  const { identityId: _identityId, ...account } = await createAccount(spec);
+  return account;
 }
 
 /** Creates a verified account and keeps it signed in, for a walk that drives it. */
 export async function registerAndSignIn(browser: Browser, spec: PersonSpec): Promise<TestPerson> {
-  const context = await trackedContext(browser);
+  const { identityId: _identityId, ...account } = await createAccount(spec);
+  const context = await browser.newContext({
+    storageState: await ensurePersonaState(browser, spec.email, PASSWORD),
+    locale: 'en-US',
+  });
+  openContexts.add(context);
   try {
     const page = await context.newPage();
-    await completeSignUp(page, spec);
-    await signInThroughUi(page, spec.email);
-
-    // Record the account BEFORE the last fallible step: once the server has
-    // materialised the user it must be deletable even if reading the slug fails.
-    const account: TestAccount = {
-      email: spec.email,
-      displayName: `${spec.firstName} ${spec.lastName}`,
-      id: await registerInAlkemioOrFail(spec.firstName, spec.lastName, spec.email),
-    };
-    createdAccounts.push(account);
-
+    await waitForChatSession(page, spec.email);
     return { ...account, context, page, slug: await readSettingsSlug(page) };
   } catch (error) {
     await closeTracked(context);
@@ -260,17 +161,12 @@ export async function registerAndSignIn(browser: Browser, spec: PersonSpec): Pro
   }
 }
 
-/**
- * Creates accounts concurrently — nothing in setup depends on their order, and
- * each registration is an independent browser context with its own mailbox
- * lookup (scoped by recipient, so concurrent flows cannot steal each other's
- * verification link).
- */
+/** Creates accounts concurrently. */
 export async function registerAccounts(browser: Browser, specs: PersonSpec[]): Promise<TestAccount[]> {
   return Promise.all(specs.map(spec => registerAccount(browser, spec)));
 }
 
-/** Creates accounts AND signs each one in, all concurrently. */
+/** Creates accounts concurrently and signs each one in. */
 export async function registerAndSignInAll(browser: Browser, specs: PersonSpec[]): Promise<TestPerson[]> {
   return Promise.all(specs.map(spec => registerAndSignIn(browser, spec)));
 }
@@ -278,7 +174,7 @@ export async function registerAndSignInAll(browser: Browser, specs: PersonSpec[]
 // ─────────────────────────── image fixtures ───────────────────────────
 
 /**
- * Writes a small, valid, distinctly-striped 64×64 PNG and returns its path.
+ * Writes a small, valid, distinctly-striped 512×512 PNG and returns its path.
  * `variant` shifts the palette so two successive uploads are distinguishable.
  *
  * Thin wrapper preserving this file's original call shape — the actual PNG
@@ -287,7 +183,9 @@ export async function registerAndSignInAll(browser: Browser, specs: PersonSpec[]
  * with the 10178 space-banner suite, which needs non-square sizes.
  */
 export function createPngFixture(variant: 'a' | 'b' = 'a'): string {
-  return createSizedPngFixture({ width: 64, height: 64, variant });
+  // The Phoenix client's crop dialog refuses a selection under 190×190 px ("Selected area is 64×64px. At least
+  // 190×190px is required"), so the fixture is large enough for the 15–85 % drag in `completeCrop`.
+  return createSizedPngFixture({ width: 512, height: 512, variant });
 }
 
 /**
@@ -348,6 +246,27 @@ export async function uploadProfileAvatar(person: TestPerson, variant: 'a' | 'b'
   await page.goto(`${BASE_URL}/home`);
   return src as string;
 }
+
+/**
+ * Why no chat surface shows a profile picture a user uploaded, as reproduced on 2026-12-07 against phoenix `78226a9`
+ * and client-web `60a2f211f`. The upload itself works again: `uploadProfileAvatar` goes through Settings › Profile
+ * (`requestUpload` destination `avatar` + PUT) and the picture is on the user's profile for everyone
+ * (`about.avatar` facet → `{ file_id }`, served as `/api/files/<id>`).
+ *
+ * PHOENIX DEFECT: that picture never reaches Phoenix's Matrix surface. For a user who just uploaded one,
+ * `GET /_matrix/client/v3/profile/@<user>:<server>` answers `{ "displayname": … }` with no `avatar_url`, and the
+ * user's `m.room.member` content in a room created afterwards is `{ "displayname": …, "membership": "join" }`
+ * (same 35 s later). The chat list row and the thread header take a direct chat's picture from that Matrix member
+ * (`useUnifiedConversations` › `member.getMxcAvatarUrl()`), so both show initials. In the source, Matrix serves an
+ * avatar only through an `mxc_avatar` link on the actor (`native_projection.sql`), and only the importer
+ * (`cmd/importer/files/profile_avatar_locators.sql`) and a room's own photo create one; the native avatar upload
+ * does not.
+ *
+ * When it is fixed: the chat renders Matrix media as `blob:` object URLs (`useNativeAvatarUrls`), so "the same picture"
+ * can no longer be an equal `src` with the settings page (`/api/files/<id>?size=small`); compare the image instead.
+ */
+export const PROFILE_AVATAR_GAP =
+  'PHOENIX DEFECT: a profile picture uploaded in Settings is on the profile (about.avatar) but not on the Matrix member or profile (no avatar_url), so the chat list row and thread header show initials';
 
 /** Sets (or replaces) the open group conversation's custom photo via Group settings. */
 export async function setGroupPhoto(page: Page, variant: 'a' | 'b' = 'a'): Promise<void> {
@@ -565,12 +484,17 @@ export async function probeMatrixSendPath(browser: Browser): Promise<MatrixSendP
 
 // ─────────────────────── message-bubble selectors ───────────────────────
 // These map 1:1 onto ChatMessageBubble.tsx:
-//   <div class="flex items-start gap-2">           ← gutter row (group, incoming)
-//     <div class="flex w-8 ...">[Avatar?]</div>    ← avatar gutter cell
-//     <div class="group flex flex-col ...">        ← message column
-//       <span ...><span class="truncate">name</span></span>   ← run-head name
-//       <span class="sr-only">name</span>                     ← continuation attribution
-//       ...bubble, reactions, timestamp
+//   <div data-chat-message>                         ← message row (ChatThreadView)
+//     <span class="sr-only">exact time</span>       ← the time, for screen readers
+//     <div class="flex items-start gap-2">          ← gutter row (group, incoming)
+//       <div class="flex w-8 ...">[Avatar?]</div>   ← avatar gutter cell
+//       <div class="group flex flex-col ...">       ← message column
+//         <span ...><span class="truncate">name</span></span>  ← run-head name
+//         <span class="sr-only">name</span>                    ← continuation attribution
+//         <div tabindex="0">text</div>              ← bubble, the time tooltip's trigger
+//         ...reactions
+// Since client-web#10442 the time is not a line in the column; since #10583 it
+// is a tooltip opened from the bubble itself.
 
 /** The message column for `text`. One per message. */
 export function messageColumn(page: Page, text: string): Locator {
@@ -605,6 +529,16 @@ export function srOnlyAuthorName(column: Locator): Locator {
   return column.locator('span.sr-only');
 }
 
+/** The message's bubble: the box that opens its time tooltip on hover or focus. */
+export function messageBubble(column: Locator, text: string): Locator {
+  return column.locator('div[tabindex="0"]').filter({ hasText: text });
+}
+
+/** The message's exact time as its own row announces it to screen readers. */
+export function messageExactTime(page: Page, text: string): Locator {
+  return chatPanel(page).locator('[data-chat-message]').filter({ hasText: text }).locator(':scope > span.sr-only');
+}
+
 /** A reaction count pill inside this message's own column. */
 export function reactionPills(column: Locator): Locator {
   return column.locator('button[aria-pressed]');
@@ -625,19 +559,19 @@ export async function expectVisuallyHidden(locator: Locator): Promise<void> {
   expect((box as { height: number }).height).toBeLessThanOrEqual(1);
 }
 
-/** Adds the first emoji from the picker as a reaction to `column`'s message. */
+/** Adds the first emoji of the quick bar as a reaction to `column`'s message. */
 export async function addReaction(page: Page, column: Locator): Promise<void> {
   await column.hover();
   await column.getByRole('button', { name: 'Add reaction' }).click();
-  // The picker is portaled to the body, outside the chat panel.
-  const picker = page.locator('.epr-main');
-  await expect(picker).toBeVisible({ timeout: 15000 });
-  // emojiStyle=NATIVE renders text emoji in `button.epr-emoji` — there is no
-  // `.epr-emoji-img` in this configuration.
-  const emoji = picker.locator('button.epr-emoji').first();
-  await expect(emoji).toBeVisible({ timeout: 15000 });
-  await emoji.click();
-  await expect(picker).toHaveCount(0, { timeout: 15000 });
+  // Reacting opens a short bar of emoji ending in a "More emojis" button
+  // (client-web#10624); the full picker only mounts behind that button. The
+  // bar is portaled to the body, outside the chat panel.
+  const quickBar = page
+    .locator('[data-slot="popover-content"]')
+    .filter({ has: page.getByRole('button', { name: 'More emojis' }) });
+  await expect(quickBar).toBeVisible({ timeout: 15000 });
+  await quickBar.getByRole('button').first().click();
+  await expect(quickBar).toHaveCount(0, { timeout: 15000 });
 }
 
 // ───────────────────── conversation-identity avatars ─────────────────────
@@ -711,53 +645,21 @@ export async function overflowCountText(scope: Locator): Promise<string> {
 // ────────────────────────────── cleanup ──────────────────────────────
 
 /**
- * Removes every account this suite created, as platform admin.
- *
- * Deletes by the id captured at registration — no lookup, so cleanup cannot
- * miss a user because a search filter behaved unexpectedly. `deleteIdentity`
- * takes the Kratos identity with it.
- *
- * Failures are NOT swallowed: an account left behind is environment drift the
- * next run inherits, so the suite fails loudly instead (same policy as the 029
- * language walks).
- */
-export async function deleteTestUsers(accounts: TestAccount[]): Promise<void> {
-  const targets = accounts.filter(account => account?.id);
-  if (targets.length === 0) return;
-
-  const token = await getUserToken(ADMIN_EMAIL);
-  const auth = { authorization: `Bearer ${token}` };
-  const sdk = getGraphqlClient() as unknown as {
-    deleteUser: (variables: unknown, headers: unknown) => Promise<unknown>;
-  };
-
-  const results = await Promise.allSettled(
-    targets.map(account => sdk.deleteUser({ deleteData: { ID: account.id, deleteIdentity: true } }, auth))
-  );
-
-  const failures = results
-    .map((result, index) => ({ result, account: targets[index] }))
-    .filter(entry => entry.result.status === 'rejected')
-    .map(entry => `${entry.account.email}: ${(entry.result as PromiseRejectedResult).reason?.message}`);
-
-  if (failures.length > 0) {
-    throw new Error(`chat-avatars cleanup failed for ${failures.length} account(s):\n${failures.join('\n')}`);
-  }
-}
-
-/**
- * Closes every browser session this file opened and deletes every account it
- * created.
- *
- * Takes no arguments on purpose — see the registry above: cleanup must not
- * depend on which objects the caller managed to receive. Contexts are closed
- * with `allSettled` so one failing close cannot skip the deletion that follows;
- * a leftover account is environment drift, a leftover context is not.
+ * Removes the Kratos identity of every account this file created. PHOENIX GAP: there is no user deletion mutation,
+ * so the Alkemio user stays (run-unique names keep runs apart).
  */
 export async function teardownAccounts(): Promise<void> {
   const contexts = [...openContexts];
   openContexts.clear();
   await Promise.allSettled(contexts.map(context => context.close()));
 
-  await deleteTestUsers(createdAccounts.splice(0));
+  const targets = createdAccounts.splice(0);
+  const results = await Promise.allSettled(targets.map(account => deleteIdentity(account.identityId)));
+  const failures = results
+    .map((result, index) => ({ result, account: targets[index] }))
+    .filter(entry => entry.result.status === 'rejected')
+    .map(entry => `${entry.account.email}: ${(entry.result as PromiseRejectedResult).reason?.message}`);
+  if (failures.length > 0) {
+    throw new Error(`chat-avatars cleanup failed for ${failures.length} account(s):\n${failures.join('\n')}`);
+  }
 }

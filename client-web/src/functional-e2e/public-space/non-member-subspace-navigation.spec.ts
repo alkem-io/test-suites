@@ -1,17 +1,12 @@
 // spec: client-web/src/functional-e2e/public-space/public-space-non-member-navigation-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { TestUser } from '@alkemio/tests-lib';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 import { TestUserManager } from '@alkemio/tests-lib';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -69,6 +64,8 @@ const scenarioConfig: TestScenarioConfig = {
         membership: {
           policy: CommunityMembershipPolicy.Applications,
         },
+        // Phoenix creates a space with member video calls off (the legacy default was on); 5.4 expects the link.
+        collaboration: { allowMembersToVideoCall: true },
       },
       subspace: {
         community: {
@@ -86,7 +83,7 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let baseScenario: OrganizationWithSpaceModel;
 
 test.describe.configure({ mode: 'serial' });
@@ -95,6 +92,9 @@ test.describe('Subspace Navigation for Non-Members', () => {
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(60_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+    // PHOENIX DEFECT: a new subspace gets no sidebar (see the helper). 5.2 to 5.4 walk on through the L1 sidebar
+    // (its Subspaces list, Community and About entries), so the L1 is given the list an imported one has.
+    await seedSubspaceSidebar(baseScenario.subspace.id);
     await setupAuthentication(
       browser,
       TestUserManager.users.nonSpaceMember.email

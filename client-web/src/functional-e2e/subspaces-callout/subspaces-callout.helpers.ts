@@ -1,4 +1,186 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import {
+  Audience,
+  PostKind,
+  TestUser,
+  createPost,
+  createSpace,
+  readViewer,
+  setReferences,
+  setRoles,
+  setSpaceAudience,
+  unwrap,
+  updateSpace,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
+import { readSpacesPost } from '@alkemio/tests-lib/domain/subspaces-post';
+
+/**
+ * Phoenix fixture builders for the subspaces-callout walks (the legacy
+ * createSpaceOnAccount / createSubspaceWithData / createCalloutWithData calls).
+ *
+ * - The fixture is hosted on the admin persona's own account (admin@alkem.io).
+ * - A subspace's Why / Who are the `core.purpose` About facet ({ why, who }), as
+ *   the phoenix client's About settings write them; What is the description.
+ * - A "Subspaces" callout is a post of kind `spaces`; its settings are
+ *   `{ card_variant: 'compact' | 'expanded', selection: { mode: 'auto' | 'custom' } }`
+ *   and a custom selection's targets are the post's `item` references.
+ */
+export const FIXTURE_ADMIN: GraphqlActor = TestUser.GLOBAL_ADMIN;
+
+export async function adminIdentity(): Promise<{ userId: string; accountId: string }> {
+  const viewer = unwrap(await readViewer(FIXTURE_ADMIN), 'viewer').viewer;
+  return { userId: viewer.actor!.id, accountId: viewer.account!.id };
+}
+
+export type FixtureSpaceInit = {
+  handle: string;
+  displayName: string;
+  tagline?: string;
+  /** The About "What". */
+  description?: string;
+  why?: string;
+  who?: string;
+  tags?: string[];
+  privacy?: 'PUBLIC' | 'PRIVATE';
+  /** Drop the creator's `lead` role (Phoenix makes the creator admin, lead and member). */
+  noLeads?: boolean;
+};
+
+/** Creates a top-level space (account) or a subspace (parent); returns its id and handle. */
+export async function createFixtureSpace(
+  where: { account?: string; parent?: string },
+  init: FixtureSpaceInit,
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<{ id: string; handle: string }> {
+  const created = unwrap(
+    await createSpace(
+      {
+        ...where,
+        handle: init.handle,
+        displayName: init.displayName,
+        tagline: init.tagline,
+        description: init.description,
+        tags: init.tags,
+      },
+      actor
+    ),
+    `createSpace(${init.displayName})`
+  ).createSpace.node as { id: string; handle: string };
+  if (init.why !== undefined || init.who !== undefined) {
+    unwrap(
+      await updateSpace(
+        created.id,
+        {
+          about: {
+            facets: [
+              {
+                namespace: 'core',
+                name: 'purpose',
+                value: { why: init.why ?? '', who: init.who ?? '' },
+              },
+            ],
+          },
+        },
+        actor
+      ),
+      `purpose of ${init.displayName}`
+    );
+  }
+  unwrap(
+    await setSpaceAudience(
+      created.id,
+      init.privacy === 'PRIVATE' ? Audience.Restricted : Audience.Public,
+      actor
+    ),
+    `audience of ${init.displayName}`
+  );
+  if (init.noLeads) {
+    const { userId } = await adminIdentity();
+    unwrap(await setRoles(created.id, userId, ['admin', 'member'], actor), `drop lead on ${init.displayName}`);
+  }
+  return created;
+}
+
+/** Creates a published "Subspaces" post (kind `spaces`) on a space; returns its id. */
+export async function createSpacesPost(
+  spaceId: string,
+  title: string,
+  opts: {
+    cardVariant?: 'COMPACT' | 'EXPANDED';
+    selection?: { mode: 'AUTO' | 'CUSTOM'; selectedIds?: string[] };
+  } = {},
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<string> {
+  const settings: Record<string, unknown> = {};
+  if (opts.cardVariant) settings.card_variant = opts.cardVariant.toLowerCase();
+  if (opts.selection) settings.selection = { mode: opts.selection.mode.toLowerCase() };
+  const post = unwrap(
+    await createPost(
+      { parent: spaceId, kind: PostKind.SPACES, displayName: title, settings, publish: true },
+      actor
+    ),
+    `createSpacesPost(${title})`
+  ).createPost.node as { id: string };
+  if (opts.selection?.selectedIds?.length) {
+    unwrap(
+      await setReferences(post.id, 'item', opts.selection.selectedIds, actor),
+      `select spaces of ${title}`
+    );
+  }
+  return post.id;
+}
+
+export type SpacesPostSettings = {
+  /** `settings.card_variant`, upper-cased; null when the post stores none. */
+  cardVariant: 'COMPACT' | 'EXPANDED' | null;
+  selection: { mode: 'AUTO' | 'CUSTOM'; selectedIds: string[] };
+  /** True when a selected space was withheld from `actor` for lack of READ. */
+  hasHiddenSpaces: boolean;
+  /** The spaces the post serves `actor`, in served order. */
+  servedIds: string[];
+};
+
+/**
+ * A Subspaces post's stored settings as `actor` reads them. On Phoenix they are
+ * `SpacesContent.settings` ({ card_variant, selection: { mode } }); a custom
+ * selection's targets are the post's `item` references, which are served only
+ * as the spaces `actor` may read. `selectedIds` is therefore the whole stored
+ * selection only for an actor who reads every target and when
+ * `hasHiddenSpaces` is false (the fixture admin on its own tree).
+ */
+export async function readSpacesPostSettings(
+  postId: string,
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<SpacesPostSettings> {
+  const content = unwrap(await readSpacesPost(postId, actor), `spaces post ${postId}`).node?.content;
+  if (!content) throw new Error(`post ${postId} serves no SpacesContent`);
+  const custom = content.settings?.selection?.mode === 'custom';
+  const variant = content.settings?.card_variant;
+  const servedIds = content.spaces.map(s => s.id);
+  return {
+    cardVariant: variant ? (variant.toUpperCase() as 'COMPACT' | 'EXPANDED') : null,
+    selection: { mode: custom ? 'CUSTOM' : 'AUTO', selectedIds: custom ? servedIds : [] },
+    hasHiddenSpaces: content.hasHiddenSpaces,
+    servedIds,
+  };
+}
+
+/**
+ * CLIENT DEFECT (client-web develop 60a2f211f against phoenix 78226a92; three runs on 2026-12-07, the last with the
+ * cases alone): an Expanded Subspaces post never shows a What / Why / Who excerpt. The variant itself takes effect
+ * (one card per row, three cards then "Show N more"), but every card is the compact fallback and no
+ * `[data-testid="excerpt-*"]` exists on the page, for the admin and for an anonymous visitor alike.
+ *
+ * Not the server: the post's `SpacesContent` serves `settings.card_variant: "expanded"` and, per space,
+ * `about.description` (What) and the `core.purpose` facet `{ why, who }` to the admin, a signed-in non-member and
+ * the anonymous reader (readSpacesPost). The client drops them: its post query selects no `core.purpose` facet under
+ * `SpacesContent.spaces.about` (client-web src/domain/space/queries/SpacePage.v2.graphql) and `nativeSpaceCard` /
+ * `nativeSubspaceCard` (src/main/crdPages/space/dataMappers/subspaceCardDataMapper.ts) set no `what` / `why` /
+ * `who`, so `SpaceSubspacesList` takes its all-empty branch for every subspace.
+ */
+export const EXPANDED_EXCERPTS_DEFECT =
+  'CLIENT DEFECT: an Expanded Subspaces post renders no What / Why / Who excerpt on the Phoenix client — the server serves all three, the client query and card mapper drop them (re-run alone 2026-12-07)';
 
 /**
  * Shared DOM helpers for the subspaces-callout walks. They encode the two facts
@@ -38,8 +220,11 @@ export function newFixtureTree(): FixtureTree {
  */
 export async function deleteFixtureTree(
   tree: FixtureTree,
-  deleteSpace: (id: string) => Promise<unknown>
+  deleteSpace?: (id: string) => Promise<unknown>
 ): Promise<void> {
+  // PHOENIX GAP: spaces cannot be deleted (no deleteSpace mutation); every
+  // fixture handle is run-unique, so the tree is left on the stack.
+  if (!deleteSpace) return;
   const failures: string[] = [];
   const attempt = async (id: string) => {
     try {

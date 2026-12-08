@@ -14,7 +14,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openSettingsSection, settingsSectionTrigger } from '../helpers/settings-section.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 // The Location fields (City + Country) are the same CRD component on the user,
 // organisation and Space settings tabs, so they are exported as functions too:

@@ -4,10 +4,16 @@
 //
 // W2 Tier 0 item 3: subjects are provisioned and read back through named
 // `@alkemio/tests-lib` functions only — public Kratos registration with the
-// subject's own verification mail, then `readMyUser` / `readUserAccount`. No
-// SQL, so everything here runs on the shared test cluster. The audit-row
-// reader (`getAuditRowsFor`) is the one exception and is used only by
-// `@local-stack` cases.
+// subject's own verification mail (`registerTestUser`), then `node(id)` and the
+// admin's actor directory. No SQL, so everything here runs on the shared test
+// cluster. The audit-row reader (`getAuditRowsFor`) is the one exception and is
+// used only by `@local-stack` cases.
+//
+// Phoenix: a user is deleted by `parkActor(id, mode: SCRUB)` — by the user
+// (self) or by a platform admin. It ends every session, removes the sign-in
+// identity and makes `node(id)` answer nothing (probed 2026-12-07). A user
+// that still hosts a Space is refused with CONFLICT, and Spaces cannot be
+// deleted yet, so such a subject is left behind by the teardown.
 //
 // Since client-web#10437 (054 FR-001 amended 2026-10-23) the Delete-account
 // card lives in the collapsed "Danger Zone" section at the end of the user
@@ -15,22 +21,28 @@
 
 import { expect, type Page } from '@playwright/test';
 import {
-  deleteUser,
-  getUserToken,
+  errorCode,
+  listActors,
+  PhoenixErrorCode,
   queryHarnessDb,
-  readMyUser,
-  readUserAccount,
-  registerVerifiedUser,
+  readNode,
+  readViewer,
+  registerTestUser,
+  TestUser,
   UniqueIDGenerator,
+  type GraphqlActor,
 } from '@alkemio/tests-lib';
+import { parkActor } from '@alkemio/tests-lib/domain/organizations';
+// PHOENIX GAP: legacy-only call, stubbed (see legacy-gap.ts); only the `@local-stack` us3 walk reaches it.
+import { getUserToken } from './legacy-gap';
 import { testConfiguration } from '@src/config/test.configuration';
 import { userMenuAvatar } from '../authentication/common-authentication-page-elements';
-import { must } from '../helpers/lib-actor.helper';
+import { answeredNothing, must } from '../helpers/lib-actor.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
 import { signIn } from './account-deletion.helpers';
 
 export const baseUrl = (
-  process.env.ALKEMIO_BASE_URL || 'http://localhost:3000'
+  process.env.ALKEMIO_BASE_URL || 'http://localhost:3400'
 ).replace(/\/$/, '');
 
 // `registerInKratosOrFail` stores the harness admin password for every
@@ -59,25 +71,22 @@ export const provisionSubject = async (
   label: string
 ): Promise<DisposableSubject> => {
   const uniqueId = UniqueIDGenerator.getID();
-  const email = `del-${label}-${uniqueId}@test.alkem.io`;
-  const userId = await registerVerifiedUser(
-    email,
-    `Del${uniqueId}`,
-    `${label}Fixture`
-  );
-  const { me } = must(
-    await readMyUser({ bearerToken: await getUserToken(email) }),
-    `read the new subject ${label}`
-  );
-  const user = me.user;
-  if (!user || user.id !== userId || !user.account?.id || !user.profile) {
+  const first = `Del${uniqueId}`;
+  const last = `${label}Fixture`;
+  const account = await registerTestUser({
+    email: `del-${label}-${uniqueId}@test.alkem.io`,
+    name: { first, last },
+  });
+  const viewer = must(await readViewer({ session: account.session }), `read the new subject ${label}`).viewer;
+  const displayName = viewer.actor?.about?.displayName;
+  if (viewer.id !== account.id || !account.accountId || !displayName) {
     throw new Error(`provisionSubject(${label}): incomplete user read back`);
   }
   return {
-    email,
-    displayName: user.profile.displayName,
-    userId,
-    accountId: user.account.id,
+    email: account.email,
+    displayName,
+    userId: account.id,
+    accountId: account.accountId,
   };
 };
 
@@ -128,16 +137,16 @@ export const getAdminToken = (): Promise<string> => {
 
 /**
  * Whether the platform still holds this user, read by the platform admin:
- * `lookup.user` resolves it (true) or answers ENTITY_NOT_FOUND (false). Any
- * other answer is an error, never a silent "gone".
+ * `node(id)` resolves it (true) or answers nothing (false: a null node, or
+ * only NOT_FOUND / FORBIDDEN). Any other answer is an error, never a silent
+ * "gone". The server answers a missing user and one the reader may not see
+ * alike, so `false` proves a deletion only after a `true` from this same read
+ * and beside `userListed` turning false.
  */
 export const userExists = async (userId: string): Promise<boolean> => {
-  const result = await readUserAccount(userId, {
-    bearerToken: await getAdminToken(),
-  });
-  if (result.data?.lookup?.user?.id === userId) return true;
-  const codes = (result.error?.errors ?? []).map(e => e.code);
-  if (codes.length > 0 && codes.every(code => code === 'ENTITY_NOT_FOUND')) {
+  const result = await readNode(userId, TestUser.GLOBAL_ADMIN);
+  if (result.data?.node?.id === userId) return true;
+  if (answeredNothing(result, data => data.node)) {
     return false;
   }
   throw new Error(
@@ -145,23 +154,40 @@ export const userExists = async (userId: string): Promise<boolean> => {
   );
 };
 
+/** Whether the platform admin's user search by email still lists the subject. */
+export const userListed = async (
+  subject: Pick<DisposableSubject, 'email' | 'userId'>
+): Promise<boolean> =>
+  must(
+    await listActors({ email: subject.email }, TestUser.GLOBAL_ADMIN, 10),
+    'search users by email'
+  ).actors.edges.some(edge => edge.node.id === subject.userId);
+
+/**
+ * Deletes a user the way Phoenix does it: `parkActor` in SCRUB mode, as
+ * `actor` (the user itself, or a platform admin). Returns the raw result so a
+ * walk can assert a refusal.
+ */
+export const parkUser = (userId: string, actor: GraphqlActor) => parkActor(userId, actor);
+
 /**
  * Teardown: delete the subject with its sign-in identity unless the walk
- * already did. ENTITY_NOT_FOUND (deleted by the walk) is the expected outcome
- * after a green run; anything else fails the hook — a leaked user is a leaked
- * fixture on a shared environment.
+ * already did (the node then answers nothing — the expected outcome after a
+ * green deletion walk). A subject that still hosts a Space cannot be deleted
+ * (CONFLICT) and Spaces cannot be deleted on Phoenix yet, so that subject is
+ * left behind under its run-unique address. Anything else fails the hook.
  */
 export const deleteSubjectIfPresent = async (
   userId?: string
 ): Promise<void> => {
   if (!userId) return;
-  const result = await deleteUser(
-    userId,
-    { bearerToken: await getAdminToken() },
-    true
-  );
+  if (!(await userExists(userId))) return;
+  const result = await parkUser(userId, TestUser.GLOBAL_ADMIN);
   if (!result.error) return;
-  if (result.error.errors.every(e => e.code === 'ENTITY_NOT_FOUND')) return;
+  if (errorCode(result) === PhoenixErrorCode.CONFLICT) {
+    console.info(`[teardown] subject ${userId} still hosts a Space (PHOENIX GAP: no space deletion) — left in place`);
+    return;
+  }
   throw new Error(
     `teardown: deleting subject ${userId} failed: ${JSON.stringify(result.error.errors)}`
   );

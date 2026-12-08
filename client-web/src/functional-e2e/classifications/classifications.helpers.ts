@@ -92,11 +92,25 @@ export async function waitForGraphQLBody(
  * the triggering click and await before any navigation: the selection UI renders
  * optimistically, so a DOM assertion alone can pass while the write is still in flight.
  */
+/**
+ * The operation the phoenix client sends for a legacy classification operation name (client-web
+ * SpaceSettingsAbout.v2.graphql; the template delete is in ManagedTemplates.v2.graphql). Display, selection and
+ * label all go through one `updateClassification`.
+ */
+const PHOENIX_OPERATIONS: Record<string, string> = {
+  AddClassificationEntryFromTemplate: 'SpaceSettingsAddClassification',
+  UpdateClassificationEntrySelection: 'SpaceSettingsUpdateClassification',
+  UpdateClassificationEntryDisplay: 'SpaceSettingsUpdateClassification',
+  DeleteClassificationEntry: 'SpaceSettingsRemoveClassification',
+  DeleteTemplate: 'NativeDeleteManagedTemplate',
+};
+
 export function operationResponse(page: Page, operationName: string) {
+  const name = PHOENIX_OPERATIONS[operationName] ?? operationName;
   return page.waitForResponse(response => {
     if (!response.url().includes('graphql') || !response.ok()) return false;
     try {
-      return response.request().postDataJSON()?.operationName === operationName;
+      return response.request().postDataJSON()?.operationName === name;
     } catch {
       return false;
     }
@@ -457,7 +471,7 @@ export function classificationSection(page: Page): Locator {
 /**
  * Opens the classification section's "Add new ▾" menu and waits for both
  * entries. The templates page renders its section list only while
- * `AllTemplatesInTemplatesSet` is not loading, so a reload after the first
+ * `ManagedTemplates` is not loading, so a reload after the first
  * paint unmounts the list together with an open Radix menu (the 2026-10-12
  * nightly: "element was detached from the DOM", then no menu at all).
  * Retrying the click through `toPass` rides out such a remount instead of

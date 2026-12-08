@@ -1,11 +1,8 @@
-import {
-  getUserToken,
-  provisionTestIdentities,
-  registerTestUser,
-  testConfiguration,
-} from '@alkemio/tests-lib';
+import { registerTestUser } from '@alkemio/tests-lib';
+import { getUserToken, provisionTestIdentities, testConfiguration } from '../legacy';
 import { rawRead, rawRequest } from '../raw-request';
 import type { RunContext } from '../types';
+import { deleteResidue } from '../still-present';
 
 /**
  * An organization whose ACCOUNT owns content — shared by A7 and A8.
@@ -40,7 +37,7 @@ export const organizationAdminOf = (): Promise<{ token: string; id: string }> =>
     if (testConfiguration.endPoints.kratos.admin) {
       await provisionTestIdentities([ORGANIZATION_ADMIN_USER]);
     } else if (testConfiguration.registerUsers) {
-      await registerTestUser(ORGANIZATION_ADMIN_USER);
+      await registerTestUser({ email: `${ORGANIZATION_ADMIN_USER}@alkem.io` });
     }
     const token = await getUserToken(`${ORGANIZATION_ADMIN_USER}@alkem.io`);
     const me = await rawRead<{
@@ -298,7 +295,9 @@ const REMOVE = {
 /**
  * Removes the content, then the organization (the server refuses to delete an
  * organization whose account still holds resources). Something a positive
- * already deleted answers ENTITY_NOT_FOUND — expected; anything else is
+ * already deleted answers the generic FORBIDDEN_POLICY code — expected. A
+ * refusal carries the same code, so that answer counts as gone only when the
+ * global admin can no longer read the entity; a refusal or any other error is
  * collected and thrown, so residue is reported.
  */
 export const removeOwnedOrganization = async (
@@ -322,8 +321,12 @@ export const removeOwnedOrganization = async (
   const residue: string[] = [];
   for (const [kind, token, id] of steps) {
     const { errors } = await rawRequest(token, REMOVE[kind], { id });
-    const real = errors.filter(e => e.extensions?.code !== 'ENTITY_NOT_FOUND');
-    if (real.length > 0) residue.push(`${kind} ${id}: ${real[0].message}`);
+    // A failed presence read is residue too; the remaining steps still run.
+    const left = await deleteResidue(kind, id, errors).catch(
+      (error: unknown) =>
+        `presence check failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+    if (left) residue.push(`${kind} ${id}: ${left}`);
   }
   if (residue.length > 0) throw new Error(residue.join(' | '));
 };

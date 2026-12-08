@@ -3,37 +3,42 @@
 //
 // A signed-in reader opens a memo in the CRD memo dialog, clicks "Download PDF"
 // and the browser saves `<title-slug>-<YYYY-MM-DD UTC>.pdf` whose text is the
-// memo's CURRENT content. Walked through the gateway (:3000) with the real
-// cookie session — never via :3001, never via the non-interactive REST path.
+// memo's CURRENT content. Walked through the gateway with the real cookie
+// session.
 //
-// Not reproduced here (verified in the live forge walk instead):
+// On Phoenix the download is `GET /api/private/rest/document/<memoId>/pdf`,
+// served by the file service from the collaboration service's HTML of the
+// memo's current content (phoenix cmd/file/document_pdf.go, memo_pdf.go). The
+// memos are seeded the way the client's create dialog does it (`createMemoPost`:
+// a RICHTEXT draft with `initialMarkdown`, adopted by the post).
+//
+// Not reproduced here:
 //  - US1-AS7 (document / signing_attempt counts unchanged) needs loopback DB
 //    access, which the nightly harness does not have.
-//  - the uploaded-image half of US1-AS3 needs a file upload through the
-//    storage bucket; the external-image half is asserted.
+//  - the uploaded-image half of US1-AS3 needs a file upload into the memo;
+//    the external-image half is asserted.
 //  - a standalone memo outside any space: no UI route opens one.
 import { expect, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import {
-  getGraphqlClient,
+  assignPlan,
+  readPlans,
+  readSpace,
+  revokePlan,
   TestUser,
+  TestUserManager,
   UniqueIDGenerator,
 } from '@alkemio/tests-lib';
-import { graphqlErrorWrapper } from '@alkemio/tests-lib';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import {
-  CalloutFramingType,
-  CalloutVisibility,
-  LicenseEntitlementType,
-} from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { grantCookieConsent } from '../helpers/cookies.helper';
-import { loginViaCrd } from '../helpers/login.helper';
+import { appendMemoParagraph } from '../content-editing/content-editing.helpers';
+import { createMemoPost, memoDialog } from '../content-editing/memo.helpers';
+import { must } from '../helpers/lib-actor.helper';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
+import { openPersonaPage } from '../helpers/space-access.helper';
 
 const SIGNING_PLAN_NAME = 'SPACE_FEATURE_MEMO_SIGNING';
+const SIGNING_ENTITLEMENT = 'space-flag-memo-signing';
 const uniqueId = UniqueIDGenerator.getID();
 // Provisioning and a PDF render per walk need more than the long tier's 180 s.
 const WALK_TIMEOUT_MS = 300_000;
@@ -52,11 +57,9 @@ const scenarioConfig: TestScenarioConfig = {
 
 let baseScenario: OrganizationWithSpaceModel;
 let planId = '';
-let planAssigned = false;
+/** The id of the plan assignment US1-AS6 made on the Space, revoked in afterAll. */
+let planAssignmentId = '';
 const test = createPersonaTest('space.member@alkem.io');
-
-const admin = async (fn: (token: string | undefined) => Promise<any>): Promise<any> =>
-  graphqlErrorWrapper(fn as any, TestUser.GLOBAL_ADMIN);
 
 type Seeded = { calloutUrl: string; calloutName: string; title: string };
 const seeded: Record<string, Seeded> = {};
@@ -67,26 +70,8 @@ const createMemoCallout = async (
   markdown: string
 ): Promise<void> => {
   const calloutName = `${key} ${uniqueId}`;
-  const client = getGraphqlClient();
-  const created = await admin(token =>
-    client.CreateCalloutOnCalloutsSet(
-      {
-        calloutData: {
-          calloutsSetID: baseScenario.space.collaboration.calloutsSetId,
-          framing: {
-            profile: { displayName: calloutName },
-            type: CalloutFramingType.Memo,
-            memo: { markdown, profile: { displayName: title } },
-          },
-          settings: { visibility: CalloutVisibility.Published },
-        },
-      },
-      { authorization: `Bearer ${token}` }
-    )
-  );
-  const calloutUrl = created.data?.createCalloutOnCalloutsSet?.framing?.profile?.url ?? '';
-  if (!calloutUrl) throw new Error(`memo callout ${key} not created: ${JSON.stringify(created.error)}`);
-  seeded[key] = { calloutUrl, calloutName, title };
+  const memo = await createMemoPost(baseScenario.space.id, calloutName, title, markdown, TestUser.GLOBAL_ADMIN);
+  seeded[key] = { calloutUrl: memo.url, calloutName, title };
 };
 
 test.beforeAll(async () => {
@@ -107,32 +92,19 @@ test.beforeAll(async () => {
   // longest seedable title is 128; 120 is still well past the 80-character slug cap.
   await createMemoCallout('long', 'A'.repeat(120), 'Very long title memo body.');
   await createMemoCallout('live', `Live memo ${uniqueId}`, 'Initial paragraph.');
-  const client = getGraphqlClient();
-  const plans = await admin(token => client.GetPlatformLicensePlans({}, { authorization: `Bearer ${token}` }));
-  planId = plans.data?.platform?.licensingFramework?.plans?.find((p: { name: string }) => p.name === SIGNING_PLAN_NAME)?.id ?? '';
+  const plans = must(await readPlans(TestUser.GLOBAL_ADMIN), 'readPlans').plans;
+  planId = plans.find(plan => plan.name === SIGNING_PLAN_NAME)?.id ?? '';
 });
 
 test.afterAll(async () => {
   test.setTimeout(WALK_TIMEOUT_MS);
-  // The revocation is checked, but the Space is deleted either way; a failed
-  // revocation is raised only after the house cleanup has run.
+  // The revocation is checked, but the house cleanup runs either way; a failed
+  // revocation is raised only after it.
   let revokeFailure = '';
   try {
-    if (planAssigned && baseScenario?.space?.id) {
-      const client = getGraphqlClient();
-      const plans = await admin(token => client.GetPlatformLicensePlans({}, { authorization: `Bearer ${token}` }));
-      const licensingID = plans.data?.platform?.licensingFramework?.id ?? '';
-      if (!licensingID) {
-        revokeFailure = `licensing framework not found: ${JSON.stringify(plans.error)}`;
-      } else {
-        const revoked = await admin(token =>
-          client.RevokeLicensePlanFromSpace(
-            { planData: { spaceID: baseScenario.space.id, licensePlanID: planId, licensingID } },
-            { authorization: `Bearer ${token}` }
-          )
-        );
-        if (revoked.error) revokeFailure = JSON.stringify(revoked.error);
-      }
+    if (planAssignmentId) {
+      const revoked = await revokePlan(planAssignmentId, TestUser.GLOBAL_ADMIN);
+      if (revoked.error) revokeFailure = JSON.stringify(revoked.error.errors);
     }
   } finally {
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
@@ -154,24 +126,46 @@ const openMemo = async (page: Page, key: string) => {
   const calloutDialog = page.getByRole('dialog', { name: seeded[key].calloutName, exact: true });
   await expect(calloutDialog).toBeVisible();
   await calloutDialog.getByRole('button', { name: 'Open Memo' }).click();
-  const dialog = page.getByRole('dialog', { name: seeded[key].title, exact: true });
+  // The memo dialog has no name on Phoenix today (CLIENT DEFECT, see `memoDialog`): the legacy walk located it by
+  // the memo's own title, `getByRole('dialog', { name: seeded[key].title, exact: true })`.
+  const dialog = memoDialog(page);
   await expect(dialog).toBeVisible();
   return dialog;
 };
 
+/** The memo download as the client requests it (client-web useMemoPdfDownload › memoPdfDownloadPath). */
+const PDF_REQUEST = /\/api\/private\/rest\/document\/[^/]+\/pdf$/;
+
 const download = async (page: Page, savePath: string) => {
   const button = page.getByRole('button', { name: /download pdf/i });
   await expect(button).toBeEnabled();
-  const downloadPromise = page.waitForEvent('download');
-  await button.click();
-  // Busy = announced AND inert, so a second click cannot start a second render.
-  await expect(button).toHaveAttribute('aria-busy', 'true');
-  await expect(button).toBeDisabled();
-  const file = await downloadPromise;
-  await file.saveAs(savePath);
-  await expect(button).toHaveAttribute('aria-busy', 'false');
-  await expect(button).toBeEnabled();
-  return { name: file.suggestedFilename(), bytes: fs.readFileSync(savePath) };
+  // Phoenix answers the render in tens of milliseconds, less than one poll of the busy state (seen 2026-12-07: the
+  // button was back to idle before its first read). The request is therefore held at the browser until the busy state
+  // has been read, then let through unchanged: "busy until it arrives" is asserted on a request that is still out.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(PDF_REQUEST, async route => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const downloadPromise = page.waitForEvent('download');
+    await button.click();
+    // Busy = announced AND inert, so a second click cannot start a second render.
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await expect(button).toBeDisabled();
+    release();
+    const file = await downloadPromise;
+    await file.saveAs(savePath);
+    await expect(button).toHaveAttribute('aria-busy', 'false');
+    await expect(button).toBeEnabled();
+    return { name: file.suggestedFilename(), bytes: fs.readFileSync(savePath) };
+  } finally {
+    release();
+    await page.unroute(PDF_REQUEST);
+  }
 };
 
 /**
@@ -261,44 +255,30 @@ test.describe('US1 — a reader downloads a memo as PDF', () => {
   });
 
   test('US1-AS4 @forge-acceptance — a paragraph typed by another collaborator is in the PDF (live read)', async ({ page, browser }, testInfo) => {
-    // A scenario Space has no SPACE_FLAG_MEMO_MULTI_USER, so only the FIRST
-    // connection to the memo may edit (server memo.service.ts › isMultiUser);
-    // everyone after it is a read-only viewer told "You don't have permission
-    // to edit this memo" (the wrong reason — alkem-io/client-web#10455). The
-    // collaborator therefore opens the memo first and types; the reader joins
-    // the same live room afterwards and downloads.
+    // A scenario Space has no memo multi-user entitlement, so only the FIRST
+    // connection to the memo may edit; everyone after it is a read-only viewer.
+    // The collaborator therefore opens the memo first and types; the reader
+    // joins the same live room afterwards and downloads.
     //
-    // The persona fixture overrides the storageState option, and a bare
-    // browser.newContext() inherits it, so the collaborator would start signed
-    // in as the reader. An explicit empty session makes it start logged out.
-    const collabContext = await browser.newContext({
-      acceptDownloads: true,
-      storageState: { cookies: [], origins: [] },
-    });
-    expect(await collabContext.cookies()).toHaveLength(0);
-    await grantCookieConsent(collabContext);
-    const collab = await collabContext.newPage();
+    // The collaborator is the Space admin in its own browser context (own cookie jar).
+    const collab = await openPersonaPage(browser, TestUserManager.users.spaceAdmin.email);
     try {
-      await loginViaCrd(collab, 'space.admin@alkem.io');
-      await openMemo(collab, 'live');
+      const collabDialog = await openMemo(collab.page, 'live');
       const marker = `LIVE-${Date.now().toString(36)}`;
-      const editor = collab.locator('.ProseMirror').first();
+      const editor = collabDialog.locator('.ProseMirror').first();
       await expect(editor).toHaveAttribute('contenteditable', 'true');
-      await editor.click();
-      await collab.keyboard.press('Control+End');
-      await collab.keyboard.press('Enter');
-      await collab.keyboard.type(`New paragraph ${marker}.`);
+      await appendMemoParagraph(collab.page, editor, `New paragraph ${marker}.`);
       // Precondition: the collaborator really edited the memo.
       await expect(editor).toContainText(marker);
 
       // The reader joins while the collaborator is still in the room.
-      await openMemo(page, 'live');
-      await expect(page.locator('.ProseMirror').first()).toContainText(marker, { timeout: 15_000 });
+      const dialog = await openMemo(page, 'live');
+      await expect(dialog.locator('.ProseMirror').first()).toContainText(marker, { timeout: 15_000 });
       const path = testInfo.outputPath('as4.pdf');
       await download(page, path);
       expect(pdfText(path)).toContain(marker);
     } finally {
-      await collabContext.close();
+      await collab.close();
     }
   });
 
@@ -321,16 +301,11 @@ test.describe('US1 — a reader downloads a memo as PDF', () => {
 
   test('US1-AS6 @forge-acceptance — Download PDF is present with and without the signing entitlement', async ({ page }, testInfo) => {
     expect(planId, `license plan ${SIGNING_PLAN_NAME} exists on this stack`).not.toBe('');
-    const client = getGraphqlClient();
     const signingEnabled = async (): Promise<boolean> => {
-      const license = await admin(token =>
-        client.GetSpaceLicenseEntitlements({ spaceID: baseScenario.space.id }, { authorization: `Bearer ${token}` })
-      );
-      return (
-        license.data?.lookup?.space?.license?.entitlements?.find(
-          (e: { type: LicenseEntitlementType }) => e.type === LicenseEntitlementType.SpaceFlagMemoSigning
-        )?.enabled ?? false
-      );
+      const space = must(await readSpace(baseScenario.space.id, TestUser.GLOBAL_ADMIN), 'readSpace').node as {
+        entitlements?: { name: string }[] | null;
+      } | null;
+      return (space?.entitlements ?? []).some(entitlement => entitlement.name === SIGNING_ENTITLEMENT);
     };
     // Precondition: the "without" half really runs without the entitlement.
     expect(await signingEnabled()).toBe(false);
@@ -339,13 +314,8 @@ test.describe('US1 — a reader downloads a memo as PDF', () => {
     const noEntitlement = await download(page, testInfo.outputPath('as6-off.pdf'));
     expect(noEntitlement.bytes.subarray(0, 5).toString()).toBe('%PDF-');
 
-    const assigned = await admin(token =>
-      client.AssignLicensePlanToSpace(
-        { planData: { spaceID: baseScenario.space.id, licensePlanID: planId } },
-        { authorization: `Bearer ${token}` }
-      )
-    );
-    if (!assigned.error) planAssigned = true;
+    const assigned = await assignPlan({ plan: planId, target: baseScenario.space.id }, TestUser.GLOBAL_ADMIN);
+    if (!assigned.error) planAssignmentId = assigned.data?.assignPlan.id ?? '';
     expect(assigned.error).toBeUndefined();
     await expect.poll(signingEnabled, { timeout: 30_000 }).toBe(true);
     const entitledDialog = await openMemo(page, 'board');

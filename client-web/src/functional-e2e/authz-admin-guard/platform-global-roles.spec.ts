@@ -15,15 +15,16 @@
 // Roles Admin to the QA persona. So every test first proves the page is showing
 // the role it asked for (`expectRoleSelected`) and touches nothing otherwise.
 import { expect, type Page } from '@playwright/test';
-import { getGraphqlClient, TestUserManager } from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib';
+import { PlatformRole, readViewer, setPlatformRoles, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { DENIED_TOAST } from './authz-admin-guard.helpers';
+import { must } from '../helpers/lib-actor.helper';
+import { clickAndAwaitWrite, DENIED_TOAST } from './authz-admin-guard.helpers';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 // A Feature role: low-risk by design (grants access to a feature, administers
 // nothing), and it is removed again in this file — even when a test fails.
-const ROLE = 'FEATURE_VIRTUAL_ASSISTANT';
+// Phoenix's client routes the page by the Phoenix role name.
+const ROLE = PlatformRole.FEATURE_VIRTUAL_ASSISTANT;
 const ROLE_LABEL = 'Feature Virtual Assistant';
 const rolePageUrl = `${baseUrl}/admin/authorization/roles/${ROLE}`;
 const subject = () => TestUserManager.users.qaUser.displayName;
@@ -33,7 +34,7 @@ assignerTest.describe.configure({ mode: 'serial' });
 
 // No scenario is created in this file, so populate the persona map explicitly.
 assignerTest.beforeAll(async () => {
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
 });
 
 /** The role tabs are toggle buttons; exactly the requested one must be pressed. */
@@ -62,7 +63,7 @@ const removeSubject = async (page: Page) => {
   await memberRow(page).getByRole('button', { name: 'Remove', exact: true }).click();
   const confirm = page.getByRole('alertdialog').filter({ hasText: `Remove ${subject()}?` });
   await expect(confirm).toBeVisible();
-  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await clickAndAwaitWrite(page, confirm.getByRole('button', { name: 'Remove', exact: true }), 'setPlatformRole');
   await expect(confirm).toBeHidden();
 };
 
@@ -71,19 +72,13 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
   // suite uses it as an unprivileged user. Done through the API so it works
   // even when the page is what broke.
   assignerTest.afterAll(async () => {
-    const { qaUser, globalAdmin } = TestUserManager.users;
-    const asAssigner = { authorization: `Bearer ${globalAdmin.authToken}` };
-    const holders = await getGraphqlClient().platformRoleSetUsersInRole(
-      { role: RoleName.FeatureVirtualAssistant },
-      asAssigner
-    );
-    const stillHolds = holders.data.platform.roleSet.usersInRole.some(
-      user => user.id === qaUser.id
-    );
-    if (stillHolds) {
-      await getGraphqlClient().PlatformRolesRemoveRoleFromUser(
-        { roleData: { actorID: qaUser.id, role: RoleName.FeatureVirtualAssistant } },
-        asAssigner
+    const { qaUser } = TestUserManager.users;
+    const held = must(await readViewer({ email: qaUser.email }), 'read QA persona platform roles').viewer.platformRoles;
+    if (held.includes(ROLE)) {
+      // Granted by the admin (a roles-admin; Phoenix forbids self-assignment, and this is not the admin itself).
+      must(
+        await setPlatformRoles(qaUser.id, held.filter(role => role !== ROLE), TestUser.GLOBAL_ADMIN),
+        'remove the role from the QA persona'
       );
     }
   });
@@ -97,7 +92,10 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await page.getByPlaceholder('Search users…').first().fill(subject());
     const add = candidateRow(page).getByRole('button', { name: 'Add', exact: true });
     await expect(add).toBeEnabled({ timeout: 15_000 });
-    await add.click();
+    // The reload below proves persistence, so it waits for the write's answer (see clickAndAwaitWrite), then for
+    // the page's own re-read to list the subject.
+    await clickAndAwaitWrite(page, add, 'setPlatformRole');
+    await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
     await expectRoleSelected(page);
@@ -108,7 +106,10 @@ assignerTest.describe('Platform Global Roles — an assigner (P4)', () => {
     await page.goto(rolePageUrl);
     await expectRoleSelected(page);
     await expect(memberRow(page)).toBeVisible({ timeout: 15_000 });
+    // removeSubject returns once the removal is answered. The row check before the reload is the page's own
+    // re-read; on its own it would not do (it also holds while the closing dialog hides the page).
     await removeSubject(page);
+    await expect(memberRow(page)).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByText(DENIED_TOAST)).toHaveCount(0);
     await page.reload();
     await expectRoleSelected(page);

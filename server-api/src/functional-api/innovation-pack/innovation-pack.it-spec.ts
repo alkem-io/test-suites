@@ -1,47 +1,16 @@
-import { createOrganization } from '@functional-api/contributor-management/organization/organization.request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';;
-const uniqueId = UniqueIDGenerator.getID();
-import { createInnovationPack } from './innovation_pack.request.params';
-import { createWhiteboardTemplate } from '@functional-api/templates/whiteboard/whiteboard-templates.request.params';
-import { authorizationPolicyResetOnPlatform } from '@functional-api/platform/authorization-platform-mutation';
-
+/**
+ * Innovation pack library.
+ *
+ * PHOENIX GAP: the legacy case creates an organization, an innovation pack on it and six whiteboard templates in the
+ * pack. Phoenix serves none of these writes: no createOrganization, no createInnovationPack (the schema serves only
+ * the pack face `InnovationPack { id, entityType, about }`, boot.graphql:96-97) and `createTemplate(kind: DOCUMENT)`
+ * answers UNAVAILABLE ("this template kind needs a structural body"). The pack listing is not served either:
+ * `library(filter: { itemType: INNOVATION_PACK })` answers UNAVAILABLE (probed 2026-12-03 as the admin persona).
+ * Title kept so the rule survives.
+ */
 describe('Organization', () => {
-  const organizationName = 'Organization with many whiteboardes' + uniqueId;
-  const hostNameId = 'org-whiteboardes' + uniqueId;
-  const packName = `Default Innovation Pack Name ${uniqueId}`;
-  const packNameId = `pack-nameid-${uniqueId}`;
-  let orgId = '';
-  beforeAll(async () => {
-    await authorizationPolicyResetOnPlatform();
-
-    const res = await createOrganization(organizationName, hostNameId);
-    orgId = res?.data?.createOrganization.id ?? '';
-  });
-  // afterAll(async () => await deleteOrganization(orgId));
-
   describe('Innovation pack library', () => {
-    test('Create', async () => {
-      const packData = await createInnovationPack(
-        packName,
-        packNameId,
-        orgId
-      );
-      const templateSetId =
-        packData?.data?.createInnovationPack?.templatesSet?.id ?? '';
-
-      await createWhiteboardTemplate(templateSetId);
-
-      await createWhiteboardTemplate(templateSetId);
-
-      await createWhiteboardTemplate(templateSetId);
-
-      await createWhiteboardTemplate(templateSetId);
-
-      await createWhiteboardTemplate(templateSetId);
-
-      await createWhiteboardTemplate(templateSetId);
-
-      expect(200).toBe(200);
-    });
+    // PHOENIX GAP: no organization / innovation-pack / DOCUMENT-template creation (see above).
+    test.skip('Create', async () => {});
   });
 });

@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { TemplateType } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { TemplateType } from '../legacy';
 import { allowedRoles, CAPABILITIES } from '../../capabilities.data';
 import type { PlatformRole } from '../../capabilities.data';
 import { rawRead } from '../raw-request';

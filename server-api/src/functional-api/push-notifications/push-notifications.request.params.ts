@@ -1,181 +1,57 @@
-import { TestUser } from '@alkemio/tests-lib';
-import { graphqlRequestAuth } from '@alkemio/tests-lib/utils/graphql.request';
+import {
+  execute,
+  readUserSettings,
+  setSetting,
+  subscribePush,
+  unsubscribePush,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Push on Phoenix (phoenix schema notifications.graphql): `subscribePush(transport, endpoint, keys, userAgent)`,
+ * `unsubscribePush(id)`, `enablePush(id)`, `viewer.pushSubscriptions`, and the VAPID key on `config.vapidPublicKey`.
+ * Notification channel choices are one JSON per user: `setSetting(id, 'core', 'notification_prefs', value)` writes the
+ * whole map purpose → { email, inapp, push } (the user's unlocked channels), read back as `node.notificationPrefs`.
+ */
 
-// Inline fragment that includes push (the generated SDK fragment doesn't include it yet)
-const USER_SETTINGS_WITH_PUSH_FRAGMENT = `
-  fragment userSettingsWithPush on UserSettings {
-    id
-    notification {
-      platform {
-        admin {
-          userProfileRemoved { email inApp push }
-          userProfileCreated { email inApp push }
-          spaceCreated { email inApp push }
-          userGlobalRoleChanged { email inApp push }
-        }
-        forumDiscussionComment { email inApp push }
-        forumDiscussionCreated { email inApp push }
-      }
-      organization {
-        adminMentioned { email inApp push }
-        adminMessageReceived { email inApp push }
-      }
-      space {
-        admin {
-          communityApplicationReceived { email inApp push }
-          collaborationCalloutContributionCreated { email inApp push }
-          communityNewMember { email inApp push }
-          communicationMessageReceived { email inApp push }
-        }
-        collaborationCalloutContributionCreated { email inApp push }
-        communicationUpdates { email inApp push }
-        collaborationCalloutPublished { email inApp push }
-        collaborationCalloutComment { email inApp push }
-        collaborationCalloutPostContributionComment { email inApp push }
-        communityCalendarEvents { email inApp push }
-        collaborationPollVoteCastOnOwnPoll { email inApp push }
-        collaborationPollVoteCastOnPollIVotedOn { email inApp push }
-        collaborationPollModifiedOnPollIVotedOn { email inApp push }
-        collaborationPollVoteAffectedByOptionChange { email inApp push }
-      }
-      user {
-        membership {
-          spaceCommunityInvitationReceived { email inApp push }
-          spaceCommunityJoined { email inApp push }
-        }
-        mentioned { email inApp push }
-        commentReply { email inApp push }
-        messageReceived { email inApp push }
-      }
-      virtualContributor {
-        adminSpaceCommunityInvitation { email inApp push }
-      }
-    }
-  }
-`;
+export const WEBPUSH = 'webpush';
 
-export const updateUserSettingsWithPush = async (
-  userID: string,
-  settings: any,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const requestParams = {
-    operationName: 'UpdateUserSettingsWithPush',
-    query: `
-      ${USER_SETTINGS_WITH_PUSH_FRAGMENT}
-      mutation UpdateUserSettingsWithPush($settingsData: UpdateUserSettingsInput!) {
-        updateUserSettings(settingsData: $settingsData) {
-          id
-          settings {
-            ...userSettingsWithPush
-          }
-        }
-      }
-    `,
-    variables: {
-      settingsData: {
-        userID,
-        settings,
-      },
-    },
-  };
-  return graphqlRequestAuth(requestParams, userRole);
-};
-
-export const subscribeToPushNotifications = async (
+export const subscribeToPushNotifications = (
   endpoint: string,
   p256dh: string,
   auth: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN,
+  actor: GraphqlActor,
   userAgent?: string
-) => {
-  const requestParams = {
-    operationName: 'SubscribeToPushNotifications',
-    query: `
-      mutation SubscribeToPushNotifications($subscriptionData: SubscribeToPushNotificationsInput!) {
-        subscribeToPushNotifications(subscriptionData: $subscriptionData) {
-          id
-          createdDate
-          status
-          userAgent
-          lastActiveDate
-        }
-      }
-    `,
-    variables: {
-      subscriptionData: {
-        endpoint,
-        p256dh,
-        auth,
-        ...(userAgent && { userAgent }),
-      },
-    },
-  };
-  return graphqlRequestAuth(requestParams, userRole);
+) => subscribePush({ transport: WEBPUSH, endpoint, keys: { p256dh, auth }, userAgent }, actor);
+
+export const unsubscribeFromPushNotifications = (id: string, actor: GraphqlActor) => unsubscribePush(id, actor);
+
+export const getVapidPublicKey = async (actor: GraphqlActor) => {
+  const res = await execute<{ config: { vapidPublicKey: string | null } }>(
+    'query VapidPublicKey { config { vapidPublicKey } }',
+    {},
+    actor
+  );
+  return { error: res.error, vapidPublicKey: res.data?.config.vapidPublicKey ?? undefined };
 };
 
-export const unsubscribeFromPushNotifications = async (
-  subscriptionID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const requestParams = {
-    operationName: 'UnsubscribeFromPushNotifications',
-    query: `
-      mutation UnsubscribeFromPushNotifications($subscriptionData: UnsubscribeFromPushNotificationsInput!) {
-        unsubscribeFromPushNotifications(subscriptionData: $subscriptionData) {
-          id
-          status
-        }
-      }
-    `,
-    variables: {
-      subscriptionData: {
-        subscriptionID,
-      },
-    },
-  };
-  return graphqlRequestAuth(requestParams, userRole);
-};
+export type PushSubscriptionRow = { id: string; transport: string; status: string; userAgent: string | null };
 
-export const getVapidPublicKey = async (
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const requestParams = {
-    operationName: 'VapidPublicKey',
-    query: `
-      query VapidPublicKey {
-        vapidPublicKey
-      }
-    `,
-    variables: {},
-  };
-  return graphqlRequestAuth(requestParams, userRole);
-};
+export const getMyPushSubscriptions = async (actor: GraphqlActor) =>
+  execute<{ viewer: { pushSubscriptions: PushSubscriptionRow[] } }>(
+    'query MyPushSubscriptions { viewer { pushSubscriptions { id transport status userAgent } } }',
+    {},
+    actor
+  );
 
-export const getMyPushSubscriptions = async (
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  const requestParams = {
-    operationName: 'MyPushSubscriptions',
-    query: `
-      query MyPushSubscriptions {
-        myPushSubscriptions {
-          id
-          createdDate
-          status
-          userAgent
-          lastActiveDate
-        }
-      }
-    `,
-    variables: {},
-  };
-  return graphqlRequestAuth(requestParams, userRole);
-};
+/** The raw list query, for checks on what a subscription row does NOT expose. */
+export const pushSubscriptionTypeFields = async (actor: GraphqlActor) =>
+  execute<{ __type: { fields: { name: string }[] } | null }>(
+    'query { __type(name: "PushSubscription") { fields { name } } }',
+    {},
+    actor
+  );
 
-// Helper to generate unique fake push subscription data for tests
 let pushEndpointCounter = 0;
 export const generateFakePushSubscription = (prefix = 'test') => {
   pushEndpointCounter++;
@@ -185,4 +61,57 @@ export const generateFakePushSubscription = (prefix = 'test') => {
     p256dh: `BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8p8REfXPQ-${uniqueId}`,
     auth: `tBHItJI5svbpC7htN-${uniqueId.slice(0, 8)}`,
   };
+};
+
+// ── notification channel preferences ───────────────────────────────────────────────────────────────────────
+
+export type Channels = { email?: boolean; inapp?: boolean; push?: boolean };
+export type NotificationPrefs = Record<string, Channels>;
+
+/** Legacy `UserSettings.notification.*` row → Phoenix notification purpose (config.notificationKinds). */
+export const LegacySettingPurpose: Record<string, string> = {
+  'platform.forumDiscussionCreated': 'forum_discussion',
+  'platform.forumDiscussionComment': 'platform_forum_discussion_comment',
+  'platform.admin.userProfileCreated': 'platform_admin_user_profile_created',
+  'platform.admin.userProfileRemoved': 'platform_admin_user_profile_removed',
+  'platform.admin.spaceCreated': 'platform_admin_space_created',
+  'platform.admin.userGlobalRoleChanged': 'platform_admin_user_global_role_changed',
+  'organization.adminMessageReceived': 'organization_message',
+  'organization.adminMentioned': 'organization_mention',
+  'space.admin.communityApplicationReceived': 'membership_requested',
+  'space.admin.communityNewMember': 'member_joined',
+  'space.admin.communicationMessageReceived': 'space_admin_communication_message_received',
+  'space.admin.collaborationCalloutContributionCreated': 'space_admin_collaboration_callout_contribution_created',
+  'space.communicationUpdates': 'space_communication_updates',
+  'space.collaborationCalloutContributionCreated': 'response_received',
+  'space.collaborationCalloutPostContributionComment': 'space_collaboration_callout_post_contribution_comment',
+  'space.collaborationCalloutComment': 'space_collaboration_callout_comment',
+  'space.collaborationCalloutPublished': 'post_published',
+  'space.communityCalendarEvents': 'space_community_calendar_events',
+  'space.collaborationPollVoteCastOnOwnPoll': 'space_collaboration_poll_vote_cast_on_own_poll',
+  'space.collaborationPollVoteCastOnPollIVotedOn': 'space_collaboration_poll_vote_cast_on_poll_i_voted_on',
+  'space.collaborationPollModifiedOnPollIVotedOn': 'space_collaboration_poll_modified_on_poll_i_voted_on',
+  'space.collaborationPollVoteAffectedByOptionChange': 'space_collaboration_poll_vote_affected_by_option_change',
+  'user.mentioned': 'mention',
+  'user.commentReply': 'comment_reply',
+  'user.messageReceived': 'message_received',
+  'user.membership.spaceCommunityInvitationReceived': 'invitation_received',
+  'user.membership.spaceCommunityJoined': 'user_membership_space_community_joined',
+  'virtualContributor.adminSpaceCommunityInvitation': 'vc_invited',
+};
+
+export const readNotificationPrefs = async (userId: string, actor: GraphqlActor): Promise<NotificationPrefs> => {
+  const res = await readUserSettings(userId, actor);
+  if (res.error) throw new Error(`read notification prefs: ${JSON.stringify(res.error)}`);
+  return (res.data.user?.notificationPrefs ?? {}) as NotificationPrefs;
+};
+
+/** Read, merge `changes`, write the whole map (the write REPLACES all choices). Returns the stored map. */
+export const updateNotificationPrefs = async (userId: string, changes: NotificationPrefs, actor: GraphqlActor) => {
+  const current = await readNotificationPrefs(userId, actor);
+  const value: NotificationPrefs = { ...current };
+  for (const [purpose, channels] of Object.entries(changes)) value[purpose] = { ...current[purpose], ...channels };
+  const res = await setSetting(userId, 'core', 'notification_prefs', value, actor);
+  if (res.error) throw new Error(`write notification prefs: ${JSON.stringify(res.error)}`);
+  return readNotificationPrefs(userId, actor);
 };

@@ -33,45 +33,58 @@ import {
   type Page,
 } from '@playwright/test';
 import {
-  TestScenarioFactory,
+  HARNESS_ACCOUNT_PLAN,
+  addToSpaceByInvitation,
+  addToSubspace,
+  assignPlan,
+  readPlans,
+  SpaceRole,
   TestUser,
+  TestUserManager,
   UniqueIDGenerator,
-  assignRoleToUser,
-  createCalloutWithData,
-  createSpaceOnAccount,
-  createSubspaceWithData,
-  deleteSpace,
-  findUsersPaginated,
-  getUserToken,
-  readCalloutFramingSettings,
-  readCalloutSubspaceIds,
-  readMyUser,
-  readSpaceAccountSpaces,
-  readUserIdByNameId,
-  transferSpaceToAccount,
-  updateBaselineLicensePlanOnAccount,
+  updateSpaceSettings,
+  type GraphqlActor,
 } from '@alkemio/tests-lib';
+import { readOrganization } from '@alkemio/tests-lib/domain/organizations';
 import {
-  CalloutFramingType,
-  CalloutSelectionMode,
-  RoleName,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must } from '../helpers/lib-actor.helper';
+  readAccountSpaceCandidates,
+  readSpacesPost,
+  transferToAccount,
+} from '@alkemio/tests-lib/domain/subspaces-post';
 import {
   createPersonaTest,
   ensurePersonaState,
 } from '../fixtures/authenticated-session.fixture';
 import { grantCookieConsent } from '../helpers/cookies.helper';
+import { must } from '../helpers/lib-actor.helper';
+import { createTestOrganization } from '../helpers/organization.helper';
 import {
-  deleteFixtureTree,
+  FIXTURE_ADMIN,
+  createFixtureSpace,
+  createSpacesPost as createSpacesPostOn,
   findArticleByName,
-  newFixtureTree,
+  readSpacesPostSettings,
 } from './subspaces-callout.helpers';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+
+/*
+ * Phoenix port (2026-12-07). Same walk, new carriers:
+ * - the account is a run-owned organisation's (created through the API, given the harness account plan so it can
+ *   host four top-level spaces); every space and post is created by the platform admin;
+ * - a Subspaces post is a post of kind `spaces`: its selection mode is `SpacesContent.settings.selection.mode` and
+ *   the selected spaces are the post's `item` references, which Phoenix serves only as the spaces the reader may
+ *   READ plus `hasHiddenSpaces`. So "the stored selection" is read as the platform admin, who reads every space of
+ *   the fixture (`selectionOf`), and a viewer's cards are that viewer's own read (`renderedIdsFor`);
+ * - the picker's candidate set is `spaces(filter: { accountOf: <host> })`, the query the client sends;
+ * - a top-level space admits a member by invitation + accept, a subspace by a direct grant to a member of its
+ *   parent; an account transfer is `transfer(id, account)`;
+ * - nothing can be deleted, so the fixture stays on the stack under run-unique names.
+ */
+const SpacePrivacyMode = { Public: 'PUBLIC', Private: 'PRIVATE' } as const;
+type SpacePrivacyMode = (typeof SpacePrivacyMode)[keyof typeof SpacePrivacyMode];
+const GLOBAL: GraphqlActor = FIXTURE_ADMIN;
+
 const ADMIN = 'space.admin@alkem.io';
 const MEMBER = 'space.member@alkem.io';
 const test = createPersonaTest(ADMIN);
@@ -110,12 +123,11 @@ const COPY = {
   },
 } as const;
 
-// A, A1 and A1a are read back from the scenario after creation: the factory
-// names the L0 itself. B1 reuses A1's name on purpose (US3-AS4).
+// B1 reuses A1's name on purpose (US3-AS4).
 const NAMES = {
-  A: '',
-  A1: '',
-  A1a: '',
+  A: `Acct host A ${uid}`,
+  A1: `Community of practice ${uid}`,
+  A1a: `Deep A1a ${uid}`,
   B: `Acct sibling B ${uid}`,
   B1: `Community of practice ${uid}`,
   C: `Acct closed C ${uid}`,
@@ -131,48 +143,8 @@ const NAMES = {
   departing: `Portfolio departing ${uid}`,
 };
 
-const scenarioConfig: TestScenarioConfig = {
-  name: 'acct-scope-ui',
-  space: {
-    settings: {
-      privacy: { mode: SpacePrivacyMode.Public },
-      // US5-AS9's precondition: a member may create posts on A, so the
-      // create dialog is reachable for them and the SPACES chip's absence is
-      // the gate, not a closed door.
-      collaboration: { allowMembersToCreateCallouts: true },
-    },
-    collaboration: {
-      addTutorialCallouts: false,
-      addPostCollectionCallout: false,
-      addWhiteboardCallout: false,
-    },
-    community: {
-      admins: [TestUser.SPACE_ADMIN],
-      members: [TestUser.SPACE_ADMIN, TestUser.SPACE_MEMBER],
-    },
-    subspace: {
-      about: { profile: { displayName: `Community of practice ${uid}` } },
-      settings: { privacy: { mode: SpacePrivacyMode.Public } },
-      collaboration: { addTutorialCallouts: false },
-      community: {
-        admins: [TestUser.SPACE_ADMIN],
-        members: [TestUser.SPACE_ADMIN],
-      },
-      subspace: {
-        about: { profile: { displayName: `Deep A1a ${uid}` } },
-        settings: { privacy: { mode: SpacePrivacyMode.Public } },
-        collaboration: { addTutorialCallouts: false },
-        community: {
-          admins: [TestUser.SPACE_ADMIN],
-          members: [TestUser.SPACE_ADMIN],
-        },
-      },
-    },
-  },
-};
-
-let scenario: OrganizationWithSpaceModel | undefined;
-const extra = newFixtureTree(); // B, B1, B2, C, D — removed leaves-first in afterAll
+let accountId = '';
+let hostHandle = '';
 const ids = {
   A: '',
   A1: '',
@@ -184,7 +156,6 @@ const ids = {
   C: '',
   D: '',
 };
-const roleSets = { B: '', B2: '' };
 const callouts = {
   pick: '',
   mixed: '',
@@ -198,6 +169,14 @@ const callouts = {
 const BOTH_ADMIN = 'subspace.admin@alkem.io';
 const B_MEMBER = 'subspace.member@alkem.io';
 const NON_MEMBER = 'non.space@alkem.io';
+// The browser legs sign in by e-mail; the API legs act as the same persona.
+const PERSONA: Record<string, TestUser> = {
+  [ADMIN]: TestUser.SPACE_ADMIN,
+  [MEMBER]: TestUser.SPACE_MEMBER,
+  [BOTH_ADMIN]: TestUser.SUBSPACE_ADMIN,
+  [B_MEMBER]: TestUser.SUBSPACE_MEMBER,
+  [NON_MEMBER]: TestUser.NON_SPACE_MEMBER,
+};
 let spaceAdminId = '';
 
 // ---------------------------------------------------------------------------
@@ -205,112 +184,75 @@ let spaceAdminId = '';
 // ---------------------------------------------------------------------------
 const createL0 = async (
   displayName: string,
-  nameID: string,
+  handle: string,
   privacy: SpacePrivacyMode
-): Promise<{ id: string; roleSetId: string }> => {
-  const data = must(
-    await createSpaceOnAccount({
-      accountID: scenario!.organization.accountId,
-      nameID,
-      about: { profileData: { displayName } },
-      collaborationData: { calloutsSetData: {}, addTutorialCallouts: false },
-      settings: { privacy: { mode: privacy } },
-    }),
-    `createL0(${displayName})`
-  );
-  return {
-    id: data.createSpace.id,
-    roleSetId: data.createSpace.community.roleSet.id,
-  };
-};
+): Promise<{ id: string }> =>
+  createFixtureSpace({ account: accountId }, { handle, displayName, privacy });
 
 const createL1 = async (
   parentId: string,
   displayName: string,
-  nameID: string,
+  handle: string,
   privacy: SpacePrivacyMode
-): Promise<{ id: string; roleSetId: string }> => {
-  const data = must(
-    await createSubspaceWithData({
-      spaceID: parentId,
-      nameID,
-      about: { profileData: { displayName } },
-      collaborationData: { calloutsSetData: {}, addTutorialCallouts: false },
-      settings: { privacy: { mode: privacy } },
-    }),
-    `createL1(${displayName})`
-  );
-  return {
-    id: data.createSubspace.id,
-    roleSetId: data.createSubspace.community.roleSet.id,
-  };
-};
+): Promise<{ id: string }> =>
+  createFixtureSpace({ parent: parentId }, { handle, displayName, privacy });
 
 const createSpacesPost = async (
   displayName: string,
   selection?: { mode: 'AUTO' | 'CUSTOM'; selectedIds: string[] }
-): Promise<string> => {
-  const data = must(
-    await createCalloutWithData({
-      calloutsSetID: scenario!.space.collaboration.calloutsSetId,
-      framing: { type: CalloutFramingType.Spaces, profile: { displayName } },
-      ...(selection
-        ? {
-            settings: {
-              framing: {
-                selection: {
-                  mode: selection.mode as CalloutSelectionMode,
-                  selectedIds: selection.selectedIds,
-                },
-              },
-            },
-          }
-        : {}),
-    }),
-    `createSpacesPost(${displayName})`
-  );
-  return data.createCalloutOnCalloutsSet.id;
-};
+): Promise<string> => createSpacesPostOn(ids.A, displayName, { selection });
 
+/** The stored selection, read as the platform admin, who reads every space of the fixture. */
 const selectionOf = async (
   calloutId: string
-): Promise<{ mode: string; selectedIds: string[] }> =>
-  must(
-    await readCalloutFramingSettings(calloutId),
-    `selection of ${calloutId}`
-  ).lookup.callout!.settings.framing.selection!;
+): Promise<{ mode: string; selectedIds: string[] }> => {
+  const read = await readSpacesPostSettings(calloutId, GLOBAL);
+  expect(
+    read.hasHiddenSpaces,
+    'the platform admin must read every selected space, or this is not the whole selection'
+  ).toBe(false);
+  return read.selection;
+};
 
-const userIdByEmail = async (email: string): Promise<string> =>
-  must(await findUsersPaginated({ email }, 1), `user ${email}`).usersPaginated
-    .users[0].id;
-
-const grantRole = async (
+/** Top-level space: invitation + accept (Phoenix admits no direct grant there); roles merge with those held. */
+const grantL0Roles = async (
   email: string,
-  roleSetId: string,
-  role: RoleName
+  spaceId: string,
+  roles: SpaceRole[]
 ): Promise<void> => {
-  const res = await assignRoleToUser(
-    await userIdByEmail(email),
-    roleSetId,
-    role
+  const persona = PERSONA[email];
+  const user = await TestUserManager.user(persona);
+  await addToSpaceByInvitation(
+    spaceId,
+    { id: user.id, actor: persona },
+    roles,
+    GLOBAL
   );
-  if (res.error)
-    throw new Error(`${role} for ${email}: ${JSON.stringify(res.error)}`);
 };
 
 const renderedIdsFor = async (
   calloutId: string,
-  as: TestUser
+  as: GraphqlActor
 ): Promise<{ ids: string[]; hidden: boolean }> => {
-  const res = must(
-    await readCalloutSubspaceIds(calloutId, as),
-    `subspaces of ${calloutId} as ${as}`
-  );
-  const c = res.lookup.callout!;
-  return {
-    ids: c.framing.subspaces.map(s => s.id),
-    hidden: c.hasHiddenSpaces,
-  };
+  const read = await readSpacesPostSettings(calloutId, as);
+  return { ids: read.servedIds, hidden: read.hasHiddenSpaces };
+};
+
+/** The picker's candidate set for a post on A, as `actor` (every page; an error fails the walk). */
+const candidateIds = async (actor: GraphqlActor): Promise<string[]> => {
+  const out: string[] = [];
+  let after: string | undefined;
+  do {
+    const page = must(
+      await readAccountSpaceCandidates(ids.A, actor, after),
+      'account space candidates'
+    ).spaces;
+    out.push(...page.edges.map(e => e.node.id));
+    after = page.pageInfo.hasNextPage
+      ? (page.pageInfo.endCursor ?? undefined)
+      : undefined;
+  } while (after);
+  return out;
 };
 
 // ---------------------------------------------------------------------------
@@ -422,7 +364,7 @@ const revealPost = async (page: Page, title: string): Promise<Locator> => {
 };
 
 const openSpace = async (page: Page, title: string): Promise<Locator> => {
-  await page.goto(`${baseUrl}/${scenario!.space.nameId}`);
+  await page.goto(`${baseUrl}/${hostHandle}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({
     timeout: 30_000,
   });
@@ -433,41 +375,60 @@ test.describe
   .serial('US5 — Spaces from the whole account in Manual selection (client-web#10344)', () => {
   test.beforeAll(async () => {
     test.setTimeout(240_000);
-    scenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-    ids.A = scenario.space.id;
-    ids.A1 = scenario.subspace.id;
-    ids.A1a = scenario.subsubspace.id;
-    NAMES.A = scenario.space.about.profile.displayName;
-    NAMES.A1 = scenario.subspace.about.profile.displayName;
-    NAMES.A1a = scenario.subsubspace.about.profile.displayName;
-    expect(NAMES.A1, "B1 must share A1's name").toBe(
-      `Community of practice ${uid}`
+    // The account: a run-owned organisation's, so "the whole account" is exactly this fixture.
+    const organization = await createTestOrganization({
+      displayName: `acct-scope-ui-${uid}`,
+    });
+    accountId =
+      must(await readOrganization(organization.id, GLOBAL), 'organization')
+        .node?.account?.id ?? '';
+    expect(accountId, 'the organisation has an account').not.toBe('');
+    // A new account has no space slots (createSpace answers ENTITLEMENT); the
+    // harness plan gives it room for the four top-level spaces of this walk.
+    const plan = must(await readPlans(GLOBAL), 'plans').plans.find(
+      p => p.name === HARNESS_ACCOUNT_PLAN
+    );
+    expect(plan, `plan ${HARNESS_ACCOUNT_PLAN}`).toBeDefined();
+    must(
+      await assignPlan({ plan: plan!.id, target: accountId }, GLOBAL),
+      'assign the harness plan'
     );
 
-    // Every extra space is registered for the teardown the moment it exists,
-    // leaves first (each child is created after its parent, so `unshift`
-    // keeps that order), so a failure later in this hook leaks nothing.
-    const b = await createL0(
-      NAMES.B,
-      shortId('acctb'),
-      SpacePrivacyMode.Private
+    hostHandle = shortId('accta');
+    ids.A = (await createL0(NAMES.A, hostHandle, SpacePrivacyMode.Public)).id;
+    // US5-AS9's precondition: a member may create posts on A, so the create
+    // dialog is reachable for them and the Subspaces chip's absence is the
+    // gate, not a closed door.
+    must(
+      await updateSpaceSettings(ids.A, { allow_callouts: true }, GLOBAL),
+      'members may create posts on A'
     );
-    ids.B = b.id;
-    roleSets.B = b.roleSetId;
-    extra.subspaceIds.unshift(ids.B);
-    const adminId =
-      (await readUserIdByNameId('space-admin')).data?.lookupByName.user ?? '';
-    spaceAdminId =
-      adminId ||
-      must(await findUsersPaginated({ email: ADMIN }, 1), `user ${ADMIN}`)
-        .usersPaginated.users[0].id;
-    const member = await assignRoleToUser(
-      spaceAdminId,
-      b.roleSetId,
-      RoleName.Member
-    );
-    if (member.error)
-      throw new Error(`admin member of B: ${JSON.stringify(member.error)}`);
+    await grantL0Roles(ADMIN, ids.A, [SpaceRole.MEMBER, SpaceRole.ADMIN]);
+    await grantL0Roles(MEMBER, ids.A, [SpaceRole.MEMBER]);
+    spaceAdminId = (await TestUserManager.user(TestUser.SPACE_ADMIN)).id;
+    ids.A1 = (
+      await createL1(
+        ids.A,
+        NAMES.A1,
+        shortId('accta1'),
+        SpacePrivacyMode.Public
+      )
+    ).id;
+    ids.A1a = (
+      await createL1(
+        ids.A1,
+        NAMES.A1a,
+        shortId('accta1a'),
+        SpacePrivacyMode.Public
+      )
+    ).id;
+    for (const sub of [ids.A1, ids.A1a])
+      await addToSubspace(sub, spaceAdminId, [SpaceRole.ADMIN], GLOBAL);
+
+    ids.B = (
+      await createL0(NAMES.B, shortId('acctb'), SpacePrivacyMode.Private)
+    ).id;
+    await grantL0Roles(ADMIN, ids.B, [SpaceRole.MEMBER]);
     ids.B1 = (
       await createL1(
         ids.B,
@@ -476,41 +437,23 @@ test.describe
         SpacePrivacyMode.Public
       )
     ).id;
-    extra.subspaceIds.unshift(ids.B1);
     // B2: private under private B. The admin is a member of B, NOT of B2, so
     // B2 is the one row of B's tree the admin cannot read (until US5-AS6).
-    const b2 = await createL1(
-      ids.B,
-      NAMES.B2,
-      shortId('acctb2'),
-      SpacePrivacyMode.Private
-    );
-    ids.B2 = b2.id;
-    roleSets.B2 = b2.roleSetId;
-    extra.subspaceIds.unshift(ids.B2);
-    const c = await createL0(
-      NAMES.C,
-      shortId('acctc'),
-      SpacePrivacyMode.Private
-    );
-    ids.C = c.id;
-    extra.subspaceIds.unshift(ids.C);
-    // D is the account's FOURTH L0. ACCOUNT_LICENSE_PLUS (the factory's grant)
-    // allows three and is the only account plan the platform seeds, so the
-    // baseline plan is raised instead (ACCOUNT_LICENSE_MANAGE, held by the
-    // global admin). Surfaced, not swallowed: without it `createL0` throws on
-    // the entitlement.
-    must(
-      await updateBaselineLicensePlanOnAccount({
-        accountID: scenario.organization.accountId,
-        spaceFree: 4,
-      }),
-      'raise the baseline plan'
-    );
+    ids.B2 = (
+      await createL1(
+        ids.B,
+        NAMES.B2,
+        shortId('acctb2'),
+        SpacePrivacyMode.Private
+      )
+    ).id;
+    ids.C = (
+      await createL0(NAMES.C, shortId('acctc'), SpacePrivacyMode.Private)
+    ).id;
+    // D is the account's FOURTH top-level space (the one US5-AS8 transfers away).
     ids.D = (
       await createL0(NAMES.D, shortId('acctd'), SpacePrivacyMode.Public)
     ).id;
-    extra.subspaceIds.unshift(ids.D);
 
     callouts.pick = await createSpacesPost(NAMES.pick);
     callouts.mixed = await createSpacesPost(NAMES.mixed, {
@@ -546,18 +489,7 @@ test.describe
     ).not.toContain(ids.B2);
   });
 
-  test.afterAll(async () => {
-    test.setTimeout(180_000);
-    // `deleteFixtureTree` throws by design when any delete fails; the host
-    // space and the scenario organisation must still go.
-    try {
-      await deleteFixtureTree(extra, async id =>
-        must(await deleteSpace(id), `deleteSpace(${id})`)
-      );
-    } finally {
-      if (scenario) await TestScenarioFactory.cleanUpBaseScenario(scenario);
-    }
-  });
+  // PHOENIX GAP: spaces and organisations cannot be deleted; the run-unique fixture stays on the stack.
 
   test('US5-AS1 — the picker lists the whole account with level + path, badges the host and its tree, withholds C, searches, clears with Escape; the saved pick renders exactly B, B1 and A1a', async ({
     page,
@@ -663,6 +595,9 @@ test.describe
     // KNOWN DEFECT, product: the host row carries the badge but stays enabled;
     // a click selects the host itself (chip + "4 spaces selected", save
     // succeeds). Observed 2026-10-19 on develop (client-web 17c1aa6d3).
+    // Re-checked 2026-12-07 on the Phoenix client (develop 60a2f211f), skip
+    // off, case alone: unchanged. The click presses the row, adds the chip
+    // "Remove <host>" and the count reads "4 spaces selected".
     test.skip(
       true,
       'alkem-io/client-web#10439: the host row in the Spaces picker is not disabled and can be picked (084 US1-AS4)'
@@ -687,6 +622,9 @@ test.describe
     // KNOWN DEFECT, product: with the editor opened from the post's detail
     // dialog, Escape closes the Edit Post dialog (or raises "Discard your
     // changes?") instead of clearing the query. Observed 2026-10-19 on develop.
+    // Re-checked 2026-12-07 on the Phoenix client (develop 60a2f211f), skip
+    // off, case alone: unchanged. Escape closed the Edit Post dialog (no
+    // prompt this time) and only the post's detail dialog was left.
     test.skip(
       true,
       'alkem-io/client-web#10440: Escape in the Spaces picker search closes the Edit Post dialog instead of clearing the query (084 US3-AS6)'
@@ -709,15 +647,12 @@ test.describe
     page,
   }) => {
     test.setTimeout(120_000);
-    const newId = (
-      await createL1(
-        ids.B,
-        `Late arrival ${uid}`,
-        shortId('acctlate'),
-        SpacePrivacyMode.Public
-      )
-    ).id;
-    extra.subspaceIds.unshift(newId);
+    await createL1(
+      ids.B,
+      `Late arrival ${uid}`,
+      shortId('acctlate'),
+      SpacePrivacyMode.Public
+    );
 
     const pick = await openSpace(page, NAMES.pick);
     await findArticleByName(pick, NAMES.B);
@@ -754,20 +689,20 @@ test.describe
       ).toHaveCount(0);
     });
     // SEC-084-CW-01: a viewer without UPDATE cannot diff selectedIds against the cards.
-    const token = await getUserToken(MEMBER);
-    const res = await readCalloutFramingSettings(callouts.mixed, {
-      bearerToken: token,
-    });
-    // The server redacts the LIST only (`selectedIds: []`) and keeps `mode`, so
-    // the mode is the positive anchor: a failed or empty read cannot pass.
-    expect(
-      res.error,
-      `member API read: ${JSON.stringify(res).slice(0, 300)}`
-    ).toBeUndefined();
-    expect(res.data!.lookup.callout!.settings.framing.selection).toEqual({
-      mode: 'CUSTOM',
-      selectedIds: [],
-    });
+    // Phoenix port: the legacy server redacted `selectedIds` for this reader;
+    // Phoenix has no selectedIds field at all, so the claim is on the whole
+    // answer the member gets for the post: the mode (the positive anchor — a
+    // failed or empty read cannot pass), A1a, and nowhere B's or B1's id.
+    const asMember = must(
+      await readSpacesPost(callouts.mixed, TestUser.SPACE_MEMBER),
+      'member API read'
+    );
+    const content = asMember.node?.content;
+    expect(content?.settings?.selection?.mode).toBe('custom');
+    expect(content?.spaces.map(sp => sp.id)).toEqual([ids.A1a]);
+    const raw = JSON.stringify(asMember);
+    expect(raw).not.toContain(ids.B);
+    expect(raw).not.toContain(ids.B1);
   });
 
   test('US5-AS5 — an anonymous visitor on the withheld-only post gets no cards, the empty state and the notice (US2-AS3)', async ({
@@ -776,20 +711,10 @@ test.describe
     test.setTimeout(120_000);
     // Server half first, as the anonymous actor: the flag must be raised and
     // the list empty, so a missing notice is the client's and not the server's.
-    const anon = await readCalloutSubspaceIds(callouts.withheld, {
-      anonymous: 'public',
-    });
-    const anonCallout = anon.data?.lookup?.callout;
     expect(
-      anonCallout && {
-        hasHiddenSpaces: anonCallout.hasHiddenSpaces,
-        framing: anonCallout.framing,
-      },
-      `anonymous API read: ${JSON.stringify(anon).slice(0, 300)}`
-    ).toEqual({
-      hasHiddenSpaces: true,
-      framing: { subspaces: [] },
-    });
+      await renderedIdsFor(callouts.withheld, 'anonymous'),
+      'anonymous API read'
+    ).toEqual({ ids: [], hidden: true });
     await viewAs(browser, null, async page => {
       const block = await openSpace(page, NAMES.withheld);
       // Positive control that this context really is anonymous.
@@ -810,15 +735,8 @@ test.describe
   }) => {
     test.setTimeout(240_000);
     // Server half first: the picker's candidate query, as the admin, before the membership change.
-    const candidates = async (): Promise<string[]> => {
-      const token = await getUserToken(ADMIN);
-      const res = await readSpaceAccountSpaces(ids.A, { bearerToken: token });
-      expect(
-        res.error,
-        `accountSpaces as the admin: ${JSON.stringify(res.error?.errors ?? '').slice(0, 300)}`
-      ).toBeUndefined();
-      return res.data!.lookup.space!.accountSpaces.map(s => s.id);
-    };
+    const candidates = (): Promise<string[]> =>
+      candidateIds(TestUser.SPACE_ADMIN);
     const before = await candidates();
     expect(before, 'member of B → B and public B1 are candidates').toEqual(
       expect.arrayContaining([ids.B, ids.B1])
@@ -845,14 +763,8 @@ test.describe
     await expect(row(page, NAMES.B, COPY.level.space)).toHaveCount(0);
     await expect(dialog(page).getByText(NAMES.B2)).toHaveCount(0);
 
-    // The admin joins B2 (global admin assigns the role) → READ on B2.
-    const joined = await assignRoleToUser(
-      spaceAdminId,
-      roleSets.B2,
-      RoleName.Member
-    );
-    if (joined.error)
-      throw new Error(`admin member of B2: ${JSON.stringify(joined.error)}`);
+    // The admin joins B2 (the platform admin grants the role) → READ on B2.
+    await addToSubspace(ids.B2, spaceAdminId, [], GLOBAL);
     expect(await candidates(), 'member of B2 → B2 is a candidate').toContain(
       ids.B2
     );
@@ -919,14 +831,11 @@ test.describe
         SpacePrivacyMode.Private
       )
     ).id;
-    extra.subspaceIds.unshift(ids.A2);
     // Roles: BOTH_ADMIN administers A and B (admin of an L0 reads its private
     // subspaces through the cascading admin rule); B_MEMBER is a member of B only.
-    for (const rs of [scenario!.space.community.roleSetId, roleSets.B]) {
-      await grantRole(BOTH_ADMIN, rs, RoleName.Member);
-      await grantRole(BOTH_ADMIN, rs, RoleName.Admin);
-    }
-    await grantRole(B_MEMBER, roleSets.B, RoleName.Member);
+    for (const space of [ids.A, ids.B])
+      await grantL0Roles(BOTH_ADMIN, space, [SpaceRole.MEMBER, SpaceRole.ADMIN]);
+    await grantL0Roles(B_MEMBER, ids.B, [SpaceRole.MEMBER]);
     const all = [ids.A1, ids.A2, ids.B, ids.B1, ids.B2];
     callouts.matrix = await createSpacesPost(NAMES.matrix, {
       mode: 'CUSTOM',
@@ -942,7 +851,7 @@ test.describe
     const rows: {
       label: string;
       email: string | null;
-      as?: TestUser;
+      as: GraphqlActor;
       ids: string[];
       hidden: boolean;
     }[] = [
@@ -974,7 +883,13 @@ test.describe
         ids: [ids.A1],
         hidden: true,
       },
-      { label: 'anonymous', email: null, ids: [ids.A1], hidden: true },
+      {
+        label: 'anonymous',
+        email: null,
+        as: 'anonymous',
+        ids: [ids.A1],
+        hidden: true,
+      },
     ];
     const nameOf = new Map<string, string>([
       [ids.A1, NAMES.A1],
@@ -985,31 +900,14 @@ test.describe
     ]);
 
     for (const r of rows) {
-      // Server half: the per-viewer list and flag, with no GraphQL error.
-      if (r.as) {
-        expect(await renderedIdsFor(callouts.matrix, r.as), r.label).toEqual({
-          ids: expect.arrayContaining(r.ids),
-          hidden: r.hidden,
-        });
-        expect(
-          (await renderedIdsFor(callouts.matrix, r.as)).ids,
-          r.label
-        ).toHaveLength(r.ids.length);
-      } else {
-        const anon = await readCalloutSubspaceIds(callouts.matrix, {
-          anonymous: 'public',
-        });
-        expect(
-          anon.error,
-          `${r.label}: ${JSON.stringify(anon.error?.errors ?? '').slice(0, 300)}`
-        ).toBeUndefined();
-        const anonCallout = anon.data!.lookup.callout!;
-        expect(anonCallout.hasHiddenSpaces, r.label).toBe(r.hidden);
-        expect(
-          anonCallout.framing.subspaces.map(x => x.id),
-          r.label
-        ).toEqual(r.ids);
-      }
+      // Server half: the per-viewer list and flag, with no GraphQL error
+      // (`renderedIdsFor` throws on one).
+      const served = await renderedIdsFor(callouts.matrix, r.as);
+      expect(served, r.label).toEqual({
+        ids: expect.arrayContaining(r.ids),
+        hidden: r.hidden,
+      });
+      expect(served.ids, r.label).toHaveLength(r.ids.length);
 
       // Browser half: exactly the readable cards, the notice iff something is withheld, no error surface.
       await viewAs(browser, r.email, async page => {
@@ -1068,24 +966,23 @@ test.describe
 
     // (b) D leaves the account: transferred to the host admin's OWN account,
     // where they keep READ on it — so READ cannot be what drops it below.
-    const target = must(await readMyUser(TestUser.SPACE_ADMIN), 'me as the host admin');
-    const targetAccountId: string = target.me.user!.account!.id;
-    expect(targetAccountId).not.toBe(scenario!.organization.accountId);
+    const targetAccountId = (await TestUserManager.user(TestUser.SPACE_ADMIN))
+      .accountId;
+    expect(targetAccountId).not.toBe(accountId);
     const moved = must(
-      await transferSpaceToAccount({
-        spaceID: ids.D,
-        targetAccountID: targetAccountId,
-      }),
+      await transferToAccount(ids.D, targetAccountId, GLOBAL),
       `transfer ${ids.D}`
     );
-    expect(moved.transferSpaceToAccount.account.id).toBe(targetAccountId);
+    expect(moved.transfer.id).toBe(ids.D);
+    // Phoenix's `transfer` answers the node only; that D left the account is
+    // read from the account itself: it is no longer among A's account spaces.
+    const inAccount = await candidateIds(GLOBAL);
+    expect(inAccount).toContain(ids.A1a);
+    expect(inAccount).not.toContain(ids.D);
     expect(
       await renderedIdsFor(callouts.departing, TestUser.SPACE_ADMIN),
       'the stored id is kept; the read path drops it and does not call it hidden'
     ).toEqual({ ids: [ids.A1a], hidden: false });
-    expect((await selectionOf(callouts.departing)).selectedIds.sort()).toEqual(
-      [ids.A1a, ids.D].sort()
-    );
 
     // (c) The card is gone, the sibling stays, no notice, D named nowhere.
     const after = await openSpace(page, NAMES.departing);
@@ -1093,6 +990,23 @@ test.describe
     await expect(after.locator('article')).toHaveCount(1);
     await expect(after.getByText(COPY.notice, { exact: true })).toHaveCount(0);
     await expect(after.getByText(NAMES.D, { exact: true })).toHaveCount(0);
+
+    // PHOENIX GAP: the rest of the walk needs the STORED selection, and Phoenix
+    // has no read of it. A Subspaces post serves only the selected spaces the
+    // reader may READ in the post's own account (schema posts.graphql:
+    // `hasHiddenSpaces` is "never stale/deleted/out-of-account"), so once D has
+    // left, nothing tells the client that an entry is stale. Seen 2026-12-07
+    // with this skip off: the editor lists the one chip "Remove <A1a>" and
+    // "1 space selected", no "No longer available". Everything above this
+    // line runs and must hold; (d), (e) and the read of the kept id do not run.
+    test.skip(
+      true,
+      'PHOENIX GAP: a Subspaces post\'s stored selection has no read — only the selected spaces the reader may READ in the post\'s account are served, so the editor cannot mark a space that left the account "No longer available" (084 US4 / AC7); the transfer and the dropped card above did run'
+    );
+    // The stored id is kept: the read path drops it, the selection does not.
+    expect((await selectionOf(callouts.departing)).selectedIds.sort()).toEqual(
+      [ids.A1a, ids.D].sort()
+    );
 
     // (d) The editor shows A1a by name and the departed entry as "No longer
     // available", removable, never as a raw id; the count still says two.
@@ -1142,7 +1056,7 @@ test.describe
   }) => {
     test.setTimeout(180_000);
     const openCreate = async (p: Page): Promise<Locator> => {
-      await p.goto(`${baseUrl}/${scenario!.space.nameId}`);
+      await p.goto(`${baseUrl}/${hostHandle}`);
       await p
         .getByRole('button', { name: COPY.addPost, exact: true })
         .first()

@@ -4,18 +4,8 @@
 // MC-2 the author is not offered the move.
 
 import { test, expect } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  CalloutContributionType,
-  createContributionOnCallout,
-  readCalloutContributions,
-  readMyUser,
-  readPost,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readPost, readViewer, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createCalloutPost, readCalloutResponses } from '../callouts/callout-posts.helper';
 import { must } from '../helpers/lib-actor.helper';
 import {
   baseUrl,
@@ -30,8 +20,10 @@ import {
   postCard,
   renderFeed,
   seedPlacementSpace,
+  ResponseKind,
   seedPost,
 } from './callout-placement.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
  * A response (a post-type contribution) belongs to one post. The admin's Edit
@@ -64,25 +56,16 @@ const target = `J6 target ${uid}`;
 const movedReply = `J6 moved reply ${uid}`;
 const keptReply = `J6 kept reply ${uid}`;
 
-/** Seeds a response as the member; returns the contribution id and its post id. */
+/** Seeds a response (a post under the post) as the member; returns its id twice (legacy contribution id, post id). */
 const reply = async (
-  calloutID: string,
+  parentPostId: string,
   displayName: string
 ): Promise<{ id: string; postId: string }> => {
-  const created = must(
-    await createContributionOnCallout(
-      {
-        calloutID,
-        type: CalloutContributionType.Post,
-        post: { profileData: { displayName, description: 'J6 reply' } },
-      },
-      TestUser.SPACE_MEMBER
-    ),
-    `createContributionOnCallout(${displayName})`
-  ).createContributionOnCallout;
-  if (!created.post?.id)
-    throw new Error(`response ${displayName} was created without a post`);
-  return { id: created.id, postId: created.post.id };
+  const created = await createCalloutPost(
+    { parent: parentPostId, displayName, description: 'J6 reply' },
+    TestUser.SPACE_MEMBER
+  );
+  return { id: created.id, postId: created.id };
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -92,17 +75,14 @@ test.beforeAll(async ({ browser }) => {
   firstPhase = first.displayName;
   const set = scenario.space.collaboration.calloutsSetId;
   ids.S = await seedPost(set, source, first.displayName);
-  ids.L = await seedPost(set, links, first.displayName, [
-    CalloutContributionType.Link,
-  ]);
+  ids.L = await seedPost(set, links, first.displayName, ResponseKind.Link);
   ids.T = await seedPost(set, target, last.displayName);
   ids.R = (await reply(ids.S, movedReply)).id;
   const kept = await reply(ids.S, keptReply);
   ids.R2 = kept.id;
   keptPostId = kept.postId;
-  const me = must(await readMyUser(TestUser.SPACE_MEMBER), 'readMyUser').me
-    .user;
-  memberName = me?.profile?.displayName ?? '';
+  const me = must(await readViewer(TestUser.SPACE_MEMBER), 'readViewer').viewer;
+  memberName = me?.actor?.about?.displayName ?? '';
   if (!memberName)
     throw new Error('the member has no display name to look for');
   admin = await openPersonaPage(
@@ -131,14 +111,9 @@ const space = () => scenario!.space;
 
 /** The display names of the responses a post holds, as `actor` reads them. */
 const responsesOf = async (calloutId: string, actor: TestUser) =>
-  must(
-    await readCalloutContributions(calloutId, actor),
-    `readCalloutContributions(${calloutId})`
-  ).lookup.callout?.contributions.map(c => ({
-    id: c.id,
-    name: c.post?.profile.displayName,
-  })) ?? [];
+  (await readCalloutResponses(calloutId, actor)).map(c => ({ id: c.id, name: c.displayName }));
 
+// The Edit Post dialog moves a response with `movePost(id, parent)` (phoenix client CrdPostContributionDialog.tsx).
 test("MC-1 — admin moves the member's response to a post in another phase", async () => {
   const { last } = await phases(space().id);
   const [S, T, R] = [ids.S!, ids.T!, ids.R!];
@@ -230,13 +205,12 @@ test('MC-2 — the author is not offered the move on their own response', async 
 
   // The gate the dialog reads: the author may edit the response, not move it.
   // Read first, because the page alone cannot prove the absence (see below).
-  const privileges =
-    must(
-      await readPost(keptPostId, TestUser.SPACE_MEMBER),
-      `readPost(${keptPostId})`
-    ).lookup.post?.authorization?.myPrivileges ?? [];
-  expect(privileges).toContain(AuthorizationPrivilege.Update);
-  expect(privileges).not.toContain(AuthorizationPrivilege.MovePost);
+  const can = must(
+    await readPost(keptPostId, TestUser.SPACE_MEMBER),
+    `readPost(${keptPostId})`
+  ).post?.can;
+  expect(can?.update).toBe(true);
+  expect(can?.move).toBe(false);
 
   await page.goto(`${baseUrl}/${space().nameId}`);
   await openPhaseTab(page, firstPhase);
@@ -251,10 +225,9 @@ test('MC-2 — the author is not offered the move on their own response', async 
     .click();
 
   const dialog = page.getByRole('dialog', { name: 'Edit Post' });
-  // The pre-fill comes from the same `PostSettings` query that carries MOVE_POST,
-  // but "Post location" also waits for a second query (the sibling posts), so it
-  // can appear after the title. These absence checks back the read-back above;
-  // on their own they could pass before the section would have rendered.
+  // The title is pre-filled from the same read that carries `can.move`; "Post location" also waits for the sibling
+  // posts, so it can appear after the title. These absence checks back the read-back above; on their own they
+  // could pass before the section would have rendered.
   await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue(
     keptReply
   );

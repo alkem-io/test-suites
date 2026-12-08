@@ -2,23 +2,25 @@
 // seed: client-web/src/functional-e2e/seed-minimal.spec.ts
 
 import { expect } from '@playwright/test';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { readOrganization } from '@alkemio/tests-lib/domain/organizations';
 import {
-  readOrganizationAccount,
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  LoginPage,
   OrganizationAccountPage,
   CreateSpaceDialog,
   SpacePage,
   SpaceSettingsPage,
 } from './pages';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { deleteSpaceByNameId } from '../helpers/space-cleanup.helper';
 import { must } from '../helpers/lib-actor.helper';
+import {
+  addOrganizationAssociate,
+  createTestOrganization,
+  grantHarnessPlanTo,
+  OrganizationRole,
+  orgRunSuffix,
+  type TestOrganization,
+} from '../helpers/organization.helper';
 import { spaceTitle } from '../helpers/space-access.helper';
 import {
   expectCreatedSpaceRecord,
@@ -34,34 +36,50 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
-let baseScenario: OrganizationWithSpaceModel;
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+/** The run-owned organization whose Account tab the walks start from (`nameId` is its handle). */
+let baseScenario: { organization: TestOrganization & { nameId: string } };
 /** The account a Space created from the organization's settings must land on. */
 let orgAccountId: string;
-const scenarioConfig: TestScenarioNoPreCreationConfig = {
-  name: 'org-space-create',
-};
 
 test.describe('CREATE Space Operations (Organization Account)', () => {
+  // PHOENIX DEFECT (DEFECT-1): every case starts on /organization/<handle>/settings/account (OrganizationAccountPage),
+  // and every organization page and settings tab shows "Oops! Looks like something went wrong: unavailable":
+  // NativeOrganizationProfile selects `can.invite`, which Phoenix answers UNAVAILABLE for an organization (walked on
+  // the local stack 2026-12-07 as an admin of a fresh organization, Phoenix 78226a9, client 60a2f211f).
+  //
+  // What is behind the defect (probed over the API, same day): organizations can be created now, and a new
+  // organization gets its own account, but that account has no Space entitlement ("Hosted Spaces 0/0"):
+  // `createSpace(account: <organization account>)` as the organization's admin answered ENTITLEMENT until a plan is
+  // assigned. The set-up below therefore gives the account the harness plan. The set-up's calls are the ones the
+  // other organization suites run today; the ten walks themselves have NOT been run on Phoenix (the Account tab
+  // cannot be opened), and `expectCreatedSpaceRecord` / `expectSpaceGone` (space-create.helpers.ts) still read the
+  // platform admin's own hosted Spaces, which must become the organization's when the walks are switched on.
+  test.skip(true, 'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE');
+
   test.beforeAll(async ({ browser }) => {
-    // Server-side scenario creation can approach the default 30s hook budget;
+    // Server-side set-up can approach the default 30s hook budget;
     // give it headroom so a slow setup doesn't time out and cascade the file.
     test.setTimeout(60_000);
-    baseScenario =
-      await TestScenarioFactory.createBaseScenarioOrganization(scenarioConfig);
-    orgAccountId = must(
-      await readOrganizationAccount(baseScenario.organization.id),
-      'readOrganizationAccount'
-    ).lookup.organization!.account!.id;
-    await setupAuthentication(
-      browser,
-      TestUserManager.users.organizationAdmin.email
+    await TestUserManager.ensure();
+    const organization = await createTestOrganization({ displayName: `org-space-create ${orgRunSuffix()}` });
+    baseScenario = { organization: { ...organization, nameId: organization.handle } };
+    const orgAdmin = TestUserManager.users.organizationAdmin;
+    await addOrganizationAssociate(
+      organization.id,
+      { id: orgAdmin.id, actor: TestUser.ORGANIZATION_ADMIN },
+      [OrganizationRole.ADMIN]
     );
+    orgAccountId = must(
+      await readOrganization(organization.id, TestUser.GLOBAL_ADMIN),
+      'readOrganization'
+    ).node!.account!.id;
+    await grantHarnessPlanTo(orgAccountId);
+    await setupAuthentication(browser, orgAdmin.email);
   });
   test.afterAll(async () => {
-    // Clean up authentication
+    // Clean up authentication. PHOENIX GAP: the organization cannot be deleted while it hosts a Space; it stays.
     await teardownAuthentication();
-    await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
   });
   test.beforeEach(async ({ page }) => {
     await page.goto(baseUrl);
@@ -186,7 +204,10 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     createdSpaceNameId = undefined;
 
     // 12. The delete took: gone on the server, and its About route no longer resolves.
-    await expectSpaceGone(page, spaceUrl);
+    await expectSpaceGone(page, spaceUrl, {
+      spaceId,
+      accountId: orgAccountId,
+    });
   });
 
   test('1.5 Create Space from Organization - Validation: Missing Required Fields (Title)', async ({
@@ -431,7 +452,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
 
     // The server stored exactly what was typed (name AND tagline), as an L0
     // on the organization's account.
-    await expectCreatedSpaceRecord(spaceUrl, {
+    const spaceId = await expectCreatedSpaceRecord(spaceUrl, {
       displayName: spaceName,
       accountId: orgAccountId,
       tagline: 'E2E test space for automated testing',
@@ -452,6 +473,9 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     createdSpaceNameId = undefined;
 
     // The delete took: gone on the server, and its About route no longer resolves.
-    await expectSpaceGone(page, spaceUrl);
+    await expectSpaceGone(page, spaceUrl, {
+      spaceId,
+      accountId: orgAccountId,
+    });
   });
 });

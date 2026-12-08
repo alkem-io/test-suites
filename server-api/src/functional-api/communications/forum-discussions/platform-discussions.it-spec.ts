@@ -1,297 +1,142 @@
+/**
+ * Platform forum discussions on Phoenix (plan: ./forum-discussions-test-plan.md).
+ *
+ * Mapping: the forum is `config.pointers.forumSpace`, a read-only `Forum` node whose `categories` are fixed nodes
+ * with a handle (releases, newsletter, tips-and-tricks, help, platform-functionalities, community-building,
+ * challenge-centric, other). A discussion is a post in a category (`createPost(parent: <category>)`), updated by
+ * `updatePost`, deleted by `deletePost`, recategorised by `movePost(parent: <other category>)`; its comments are the
+ * post's Matrix room (communication.params.ts). The legacy enum `RELEASES` is the handle `releases`, etc.
+ * Refusals are GraphQL code FORBIDDEN (legacy FORBIDDEN_POLICY / neutral refusal) and Matrix 403 M_FORBIDDEN.
+ * A discussion title must be unique in the forum, so every title here is run-unique.
+ */
+import { movePost, TestUser, UniqueIDGenerator, unwrap, updatePost, readPost } from '@alkemio/tests-lib';
 import {
-  TestScenarioFactory,
-  TestScenarioNoPreCreationConfig,
-  TestUser,
-  TestUserManager,
-  localStack,
-  registerTestUser,
-  getUserToken,
-  postGraphqlRaw,
-} from '@alkemio/tests-lib';
-import { RoleName } from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  assignPlatformRole,
-  removePlatformRole,
-} from '@functional-api/platform/authorization-platform-mutation';
-import {
-  getPlatformDiscussionsDataById,
-  deleteDiscussion,
-  getPlatformDiscussionsDataByTitle,
-  getPlatformDiscussionsData,
-  getPlatformForumData,
+  categoryDiscussions,
+  categoryId,
   createDiscussion,
-  updateDiscussion,
-  sendMessageToRoom,
-  removeMessageOnRoom,
-  getPlatformForumDiscussionCategories,
-  adminRemoveForumDiscussionCategory,
-  getDiscussionIdentity,
+  deleteDiscussion,
+  forumCategories,
+  removeMessage,
+  roomOfPost,
+  sendMessage,
+  visibleMessages,
 } from '../communication.params';
-import { delay } from '@alkemio/tests-lib';
-import { ForumDiscussionCategory } from '@alkemio/client-lib/dist/types/alkemio-schema';
-import {
-  harnessPostgresConfigured,
-  queryHarnessDb,
-} from '@alkemio/tests-lib';
 
-/** Narrow a raw GraphQL error's `extensions.code` without an `unknown`
- * member-access error — `postGraphqlRaw`'s `errors` are typed as
- * `Record<string, unknown>`, matching the convention in
- * `account-deletion-portable.it-spec.ts`. */
-const errorCode = (
-  errors: Array<Record<string, unknown>> | undefined
-): string | undefined =>
-  (errors?.[0]?.extensions as { code?: string } | undefined)?.code;
+const run = UniqueIDGenerator.getID();
+const title = (name: string) => `${name}-${run}-${Math.random().toString(36).slice(2, 7)}`;
 
-type AuditRow = {
-  initiatorUserId: string | null;
-  outcome: string;
-  details: {
-    action?: string;
-    target?: Record<string, unknown>;
-    error?: string;
-  } | null;
-};
-
-const auditRowsSince = async (
-  action: string,
-  t0: Date,
-  initiatorUserId?: string
-): Promise<AuditRow[]> => {
-  const params: unknown[] = [action, t0.toISOString()];
-  let sql = `SELECT "initiatorUserId", outcome, details
-             FROM platform_audit_entry
-             WHERE category = 'platform_operations'
-               AND details->>'action' = $1
-               AND "createdDate" >= $2`;
-  if (initiatorUserId) {
-    params.push(initiatorUserId);
-    sql += ' AND "initiatorUserId" = $3';
-  }
-  return queryHarnessDb<AuditRow>(sql, params);
-};
-
-let platformDiscussionId = '';
-let discussionId = '';
-let discussionCommentsId = '';
-let messageId = '';
-// 027-platform-role-redesign (A15, T049): forum discussion update/delete are
-// gated on PLATFORM_FORUM_MANAGE, not on ordinary UPDATE/DELETE. The privilege
-// has to be its own non-CRUD one, otherwise the root content cascade would let
-// `platform-content-full-access` reach the forum — a role the spec explicitly
-// denies it to. The DENIAL these cases assert is unchanged; only the privilege
-// named in the message moved.
-const errorAuthDiscussionUpdate =
-  "Authorization: unable to grant 'platform-forum-manage' privilege: Update discussion: ";
-const errorAuthDiscussionDelete =
-  "Authorization: unable to grant 'platform-forum-manage' privilege: delete discussion: ";
-const errorAuthDiscussionMessageDelete =
-  "Authorization: unable to grant 'delete' privilege: room remove message: ";
-
-// The two categories below are not yet in the checked-in generated SDK enum
-// (it predates this delivery's server change), but GraphQL enums travel by
-// wire name, so a plain string cast round-trips correctly against a server
-// that has them. See the note beside the helpers in communication.params.ts.
-// Declared at file scope (moved from the bottom, U-4) so every describe
-// block below — including the canonical-order and forum-manage-gate cases —
-// can reference the full vocabulary.
-const NEWSLETTER = 'NEWSLETTER' as ForumDiscussionCategory;
-const TIPS_AND_TRICKS = 'TIPS_AND_TRICKS' as ForumDiscussionCategory;
-// Declaration order (D-09) is the platform's canonical display order — see
-// server `common/enums/forum.discussion.category.ts`. Do not alphabetise.
-const CANONICAL: ForumDiscussionCategory[] = [
-  ForumDiscussionCategory.Releases,
-  NEWSLETTER,
-  TIPS_AND_TRICKS,
-  ForumDiscussionCategory.Help,
-  ForumDiscussionCategory.PlatformFunctionalities,
-  ForumDiscussionCategory.CommunityBuilding,
-  ForumDiscussionCategory.ChallengeCentric,
-  ForumDiscussionCategory.Other,
+/** The canonical display order (legacy D-09), as category handles. */
+const CANONICAL = [
+  'releases',
+  'newsletter',
+  'tips-and-tricks',
+  'help',
+  'platform-functionalities',
+  'community-building',
+  'challenge-centric',
+  'other',
 ];
 
-// U-3: this file's beforeAll used to delete EVERY platform discussion,
-// including other files' fixtures (e.g. the 061 reconcile file's persistent
-// `qa-forum-reconcile-fixture`) and, on a shared/ACC environment, real
-// curated posts (R2, H-1, H-6, H-9). Scope cleanup to titles this file
-// itself ever creates.
-const OWNED_TITLE_PATTERNS: RegExp[] = [
-  /^test$/,
-  /^Updated$/,
-  /^Updated\d$/,
-  /^category-reorg-/,
-];
-const isOwnedTitle = (title: string): boolean =>
-  OWNED_TITLE_PATTERNS.some(pattern => pattern.test(title));
-
-const scenarioConfig: TestScenarioNoPreCreationConfig = {
-  name: 'platform-discussions',
+const created: string[] = [];
+const create = async (name: string, actor: TestUser = TestUser.GLOBAL_ADMIN, category = 'help') => {
+  const res = await createDiscussion(title(name), actor, category);
+  const id = res.error ? undefined : res.data.createPost.node.id;
+  if (id) created.push(id);
+  return { res, id: id ?? '' };
 };
-beforeAll(async () => {
-  await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-  const res = await getPlatformForumData();
-  platformDiscussionId = res?.data?.platform.forum.id ?? '';
-
-  // Clean up any leftover discussions this file itself may have left behind
-  // from a previous run, to avoid "displayName is already taken" conflicts.
-  // Scoped to this file's own titles only (U-3) — never a blanket sweep.
-  const existingDiscs = await getPlatformDiscussionsData();
-  const discussions = existingDiscs?.data?.platform.forum.discussions ?? [];
-  for (const disc of discussions) {
-    if (isOwnedTitle(disc.profile?.displayName ?? '')) {
-      await deleteDiscussion(disc.id);
-    }
+const categoryOf = async (postId: string) => {
+  for (const handle of CANONICAL) {
+    if ((await categoryDiscussions(handle)).some(p => p.id === postId)) return handle;
   }
+  return undefined;
+};
+const allDiscussionIds = async () => (await Promise.all(CANONICAL.map(h => categoryDiscussions(h)))).flat().map(p => p.id);
+type About = { about: { displayName: string; description?: string | null } };
+const aboutOf = (node: unknown) => (node as About).about;
+const expectRefused = (res: { error?: { errors: { code?: string }[] } }) => {
+  expect(res.error?.errors?.[0]?.code).toBe('FORBIDDEN');
+};
+
+afterAll(async () => {
+  for (const id of created) await deleteDiscussion(id);
 });
 
 describe('Platform discussions - CRUD operations', () => {
-  afterEach(async () => {
-    await deleteDiscussion(discussionId);
-  });
-
   test('Create discussion', async () => {
-    // Act
-    const discB = await getPlatformDiscussionsData();
-    const countDiscsBefore = discB?.data?.platform.forum.discussions ?? '';
-    const res = await createDiscussion(platformDiscussionId, 'test');
-    const discussionData = res?.data?.createDiscussion;
-    discussionId = discussionData?.id ?? '';
-    discussionCommentsId = discussionData?.comments.id ?? '';
+    const before = await allDiscussionIds();
+    const { id } = await create('test');
+    const after = await allDiscussionIds();
 
-    const discA = await getPlatformDiscussionsData();
-    const countDiscsAfter = discA?.data?.platform.forum.discussions ?? [];
-
-    // Assert
-    expect(countDiscsBefore.length).toEqual(countDiscsAfter.length - 1);
+    expect(after.length).toEqual(before.length + 1);
+    expect(after).toContain(id);
   });
 
   test('Delete discussion', async () => {
-    // Act
-    const discB = await getPlatformDiscussionsData();
-    const countDiscsBefore = discB?.data?.platform.forum.discussions ?? '';
-    const res = await createDiscussion(platformDiscussionId, 'test');
-    const discussionData = res?.data?.createDiscussion;
-    discussionId = discussionData?.id ?? '';
-    discussionCommentsId = discussionData?.comments.id ?? '';
+    const before = await allDiscussionIds();
+    const { id } = await create('test');
 
-    const resDel = await deleteDiscussion(discussionId);
-    const deletedDiscussionId = resDel?.data?.deleteDiscussion.id;
-    const discA = await getPlatformDiscussionsData();
-    const countDiscsAfter = discA?.data?.platform.forum.discussions ?? [];
+    const del = await deleteDiscussion(id);
+    const after = await allDiscussionIds();
 
-    // Assert
-    expect(discussionId).toEqual(deletedDiscussionId);
-    expect(countDiscsBefore.length).toEqual(countDiscsAfter.length);
+    expect(unwrap(del, 'delete').deletePost.deletedId).toEqual(id);
+    expect(after.length).toEqual(before.length);
+    expect(after).not.toContain(id);
   });
 
   test('Update discussion', async () => {
-    // Arrange
-    const res = await createDiscussion(platformDiscussionId, 'test');
-    const discussionData = res?.data?.createDiscussion;
+    const { id } = await create('test', TestUser.GLOBAL_ADMIN, 'other');
+    const updated = title('Updated');
 
-    discussionId = discussionData?.id ?? '';
-    discussionCommentsId = discussionData?.comments.id ?? '';
+    const update = await updatePost(id, { about: { displayName: updated, description: 'Test' } }, TestUser.GLOBAL_ADMIN);
+    unwrap(await movePost(id, { parent: await categoryId('help') }, TestUser.GLOBAL_ADMIN), 'recategorise');
 
-    // Act
-    const update = await updateDiscussion(discussionId, TestUser.GLOBAL_ADMIN, {
-      profileData: {
-        displayName: 'Updated',
-        description: 'Test',
-      },
-      category: ForumDiscussionCategory.Help,
-    });
-
-    const discA = await getPlatformDiscussionsDataByTitle('Updated');
-
-    // Assert
-    expect(discA).toEqual([update?.data?.updateDiscussion]);
+    expect(aboutOf(unwrap(update, 'update').updatePost.node).displayName).toBe(updated);
+    const read = aboutOf(unwrap(await readPost(id, TestUser.QA_USER), 'read').post);
+    expect(read.displayName).toBe(updated);
+    expect(read.description).toBe('Test');
+    expect(await categoryOf(id)).toBe('help');
   });
 });
 
 describe('Discussion messages', () => {
+  let room = '';
   beforeAll(async () => {
-    const res = await createDiscussion(platformDiscussionId, 'test');
-    const discussionData = res?.data?.createDiscussion;
-
-    discussionId = discussionData?.id ?? '';
-    discussionCommentsId = discussionData?.comments.id ?? '';
-  });
-
-  afterAll(async () => {
-    await deleteDiscussion(discussionId);
-  });
-
-  afterEach(async () => {
-    await removeMessageOnRoom(discussionCommentsId, messageId);
+    room = await roomOfPost((await create('test')).id);
   });
 
   test('Send message to discussion', async () => {
-    // Act
-    const res = await sendMessageToRoom(discussionCommentsId);
-    messageId = res?.data?.sendMessageToRoom.id;
+    const messageId = await sendMessage(TestUser.GLOBAL_ADMIN, room, 'Test message');
 
-    const discussionRes = await getPlatformDiscussionsDataById(discussionId);
-    const getDiscussionData =
-      discussionRes?.data?.platform?.forum?.discussion?.comments.messages[0];
-
-    // Assert
-    expect(res?.data?.sendMessageToRoom).toEqual(getDiscussionData);
+    const messages = await visibleMessages(TestUser.QA_USER, room);
+    expect(messages.find(m => m.eventId === messageId)?.body).toBe('Test message');
+    await removeMessage(TestUser.GLOBAL_ADMIN, room, messageId);
   });
 
   test('Create multiple messages in one discussion', async () => {
-    // Act
-    const firstMessageRes = await sendMessageToRoom(
-      discussionCommentsId,
-      'message1'
-    );
+    const first = await sendMessage(TestUser.GLOBAL_ADMIN, room, 'message1');
+    const second = await sendMessage(TestUser.GLOBAL_ADMIN, room, 'message2');
 
-    messageId = firstMessageRes?.data?.sendMessageToRoom.id;
+    const messages = (await visibleMessages(TestUser.GLOBAL_ADMIN, room)).map(m => m.eventId);
+    expect(messages).toEqual([first, second]);
 
-    const secondMessageRes = await sendMessageToRoom(
-      discussionCommentsId,
-      'message2'
-    );
-    const secondmessageId = secondMessageRes?.data?.sendMessageToRoom.id;
-
-    const discussionRes = await getPlatformDiscussionsDataById(discussionId);
-
-    const getDiscussions =
-      discussionRes?.data?.platform?.forum?.discussion?.comments.messages;
-
-    // Assert
-    expect(getDiscussions).toHaveLength(2);
-
-    await removeMessageOnRoom(discussionCommentsId, secondmessageId);
+    await removeMessage(TestUser.GLOBAL_ADMIN, room, first);
+    await removeMessage(TestUser.GLOBAL_ADMIN, room, second);
   });
 
   test('Delete message from discussion', async () => {
-    // Act
-    const res = await sendMessageToRoom(discussionCommentsId);
-    messageId = res?.data?.sendMessageToRoom.id;
+    const messageId = await sendMessage(TestUser.GLOBAL_ADMIN, room);
+    const before = await visibleMessages(TestUser.GLOBAL_ADMIN, room);
 
-    let discussionRes = await getPlatformDiscussionsDataById(discussionId);
-    const messagesBefore =
-      discussionRes?.data?.platform?.forum?.discussion?.comments.messages;
+    expect((await removeMessage(TestUser.GLOBAL_ADMIN, room, messageId)).status).toBe(200);
 
-    await removeMessageOnRoom(discussionCommentsId, messageId);
-
-    discussionRes = await getPlatformDiscussionsDataById(discussionId);
-    const messagesAfter =
-      discussionRes?.data?.platform?.forum?.discussion?.comments.messages;
-
-    // Assert
-    expect(messagesBefore).toHaveLength(1);
-    expect(messagesAfter).toHaveLength(0);
+    expect(before).toHaveLength(1);
+    expect(await visibleMessages(TestUser.GLOBAL_ADMIN, room)).toHaveLength(0);
   });
 });
 
 describe('Authorization - Discussion / Messages', () => {
   describe('Discussions', () => {
     describe('DDT user privileges to create / update platform discussions', () => {
-      afterEach(async () => {
-        await deleteDiscussion(discussionId);
-      });
-      // Arrange
       test.each`
         userRoleCreate           | userRoleUpdate           | messageUpdate
         ${TestUser.GLOBAL_ADMIN} | ${TestUser.GLOBAL_ADMIN} | ${'Updated1'}
@@ -299,61 +144,33 @@ describe('Authorization - Discussion / Messages', () => {
       `(
         'User: "$userRoleUpdate" get message: "$messageUpdate", who intend to update discussion created from "$userRoleCreate',
         async ({ userRoleCreate, userRoleUpdate, messageUpdate }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            userRoleCreate
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
+          const { id } = await create('test', userRoleCreate);
+          const name = title(messageUpdate);
 
-          const update = await updateDiscussion(discussionId, userRoleUpdate, {
-            profileData: { displayName: messageUpdate },
-          });
+          const update = await updatePost(id, { about: { displayName: name } }, userRoleUpdate);
 
-          // Assert
-          expect(update.data?.updateDiscussion.profile.displayName).toContain(
-            messageUpdate
-          );
+          expect(aboutOf(unwrap(update, 'update').updatePost.node).displayName).toContain(messageUpdate);
         }
       );
 
+      // FORUM-MANAGE: updating a discussion needs PLATFORM_FORUM_MANAGE — its own author is refused too (legacy 027 A15).
       test.each`
-        userRoleCreate           | userRoleUpdate      | messageUpdate
-        ${TestUser.QA_USER}      | ${TestUser.QA_USER} | ${errorAuthDiscussionUpdate}
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER} | ${errorAuthDiscussionUpdate}
+        userRoleCreate           | userRoleUpdate
+        ${TestUser.QA_USER}      | ${TestUser.QA_USER}
+        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER}
       `(
-        'User: "$userRoleUpdate" get ERROR message: "$messageUpdate", who intend to update discussion created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleUpdate, messageUpdate }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            userRoleCreate
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
+        'User: "$userRoleUpdate" is refused, who intend to update discussion created from "$userRoleCreate',
+        async ({ userRoleCreate, userRoleUpdate }) => {
+          const { id } = await create('test', userRoleCreate);
 
-          const update = await updateDiscussion(discussionId, userRoleUpdate, {
-            profileData: { displayName: 'Updated' },
-          });
+          const update = await updatePost(id, { about: { displayName: title('Updated') } }, userRoleUpdate);
 
-          // Assert
-          expect(update.error?.errors[0].message).toContain(messageUpdate);
+          expectRefused(update);
         }
       );
     });
 
     describe('DDT user privileges to create / delete platform discussions', () => {
-      afterEach(async () => {
-        await deleteDiscussion(discussionId);
-      });
-      // Arrange
       test.each`
         userRoleCreate           | userRoleDelete
         ${TestUser.GLOBAL_ADMIN} | ${TestUser.GLOBAL_ADMIN}
@@ -361,938 +178,228 @@ describe('Authorization - Discussion / Messages', () => {
       `(
         'User: "$userRoleUpdate" get message: "$messageDelete", who intend to delete discussion created from "$userRoleCreate',
         async ({ userRoleCreate, userRoleDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            userRoleCreate
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-          const del = await deleteDiscussion(discussionId, userRoleDelete);
+          const { id } = await create('test', userRoleCreate);
 
-          // Assert
-          expect(del.data?.deleteDiscussion?.id).toContain(discussionId);
+          const del = await deleteDiscussion(id, userRoleDelete);
+
+          expect(unwrap(del, 'delete').deletePost.deletedId).toEqual(id);
         }
       );
 
       test.each`
-        userRoleCreate           | userRoleDelete      | messageDelete
-        ${TestUser.QA_USER}      | ${TestUser.QA_USER} | ${errorAuthDiscussionDelete}
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER} | ${errorAuthDiscussionDelete}
+        userRoleCreate           | userRoleDelete
+        ${TestUser.QA_USER}      | ${TestUser.QA_USER}
+        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER}
       `(
-        'User: "$userRoleUpdate" get message: "$messageDelete", who intend to delete discussion created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleDelete, messageDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            userRoleCreate
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-          const del = await deleteDiscussion(discussionId, userRoleDelete);
+        'User: "$userRoleDelete" is refused, who intend to delete discussion created from "$userRoleCreate',
+        async ({ userRoleCreate, userRoleDelete }) => {
+          const { id } = await create('test', userRoleCreate);
 
-          // Assert
-          expect(del.error?.errors[0].message).toContain(messageDelete);
+          const del = await deleteDiscussion(id, userRoleDelete);
+
+          expectRefused(del);
+          expect(await allDiscussionIds()).toContain(id);
         }
       );
     });
   });
 
   describe('Comments', () => {
-    describe('DDT user privileges to create / delete comments on discussion created from GA', () => {
-      afterEach(async () => {
-        await deleteDiscussion(discussionId);
+    for (const [describeTitle, discussionAuthor] of [
+      ['DDT user privileges to create / delete comments on discussion created from GA', TestUser.GLOBAL_ADMIN],
+      ['DDT user privileges to create / delete comments on discussion created from registered user', TestUser.QA_USER],
+    ] as const) {
+      describe(describeTitle, () => {
+        test.each`
+          userRoleCreate           | userRoleDelete
+          ${TestUser.GLOBAL_ADMIN} | ${TestUser.GLOBAL_ADMIN}
+          ${TestUser.QA_USER}      | ${TestUser.GLOBAL_ADMIN}
+          ${TestUser.QA_USER}      | ${TestUser.QA_USER}
+        `(
+          'User: "$userRoleDelete" get message: "$messageDelete", who intend to delete message created from "$userRoleCreate',
+          async ({ userRoleCreate, userRoleDelete }) => {
+            const room = await roomOfPost((await create('test', discussionAuthor)).id);
+            const messageId = await sendMessage(userRoleCreate, room, 'Test message');
+
+            const del = await removeMessage(userRoleDelete, room, messageId);
+
+            expect(del.status).toBe(200);
+            expect((await visibleMessages(TestUser.GLOBAL_ADMIN, room)).map(m => m.eventId)).not.toContain(messageId);
+          }
+        );
+
+        test.each`
+          userRoleCreate           | userRoleDelete
+          ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER}
+        `(
+          'User: "$userRoleDelete" is refused, who intend to delete message created from "$userRoleCreate',
+          async ({ userRoleCreate, userRoleDelete }) => {
+            const room = await roomOfPost((await create('test', discussionAuthor)).id);
+            const messageId = await sendMessage(userRoleCreate, room, 'Test message');
+
+            const del = await removeMessage(userRoleDelete, room, messageId);
+
+            expect(del.status).toBe(403);
+            expect(del.errcode).toBe('M_FORBIDDEN');
+            expect((await visibleMessages(TestUser.GLOBAL_ADMIN, room)).map(m => m.eventId)).toContain(messageId);
+          }
+        );
       });
-      // Arrange
-      test.each`
-        userRoleCreate           | userRoleDelete
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.GLOBAL_ADMIN}
-        ${TestUser.QA_USER}      | ${TestUser.GLOBAL_ADMIN}
-        ${TestUser.QA_USER}      | ${TestUser.QA_USER}
-      `(
-        'User: "$userRoleDelete" get message: "$messageDelete", who intend to delete message created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            TestUser.GLOBAL_ADMIN
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-
-          const data = await sendMessageToRoom(
-            discussionCommentsId,
-            'Test message',
-            userRoleCreate
-          );
-          messageId = data?.data?.sendMessageToRoom.id;
-
-          // TODO: needs to be removed, possible matrix-adapter related bug
-          await delay(1000);
-
-          const delMessage = await removeMessageOnRoom(
-            discussionCommentsId,
-            messageId,
-            userRoleDelete
-          );
-
-          // Assert
-          expect(delMessage.data?.removeMessageOnRoom).toEqual(messageId);
-        }
-      );
-
-      test.each`
-        userRoleCreate           | userRoleDelete      | messageDelete
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER} | ${errorAuthDiscussionMessageDelete}
-      `(
-        'User: "$userRoleDelete" get ERROR message: "$messageDelete", who intend to delete message created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleDelete, messageDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            TestUser.GLOBAL_ADMIN
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-
-          const data = await sendMessageToRoom(
-            discussionCommentsId,
-            'Test message',
-            userRoleCreate
-          );
-
-          messageId = data?.data?.sendMessageToRoom.id;
-
-          // TODO: needs to be removed, possible matrix-adapter related bug
-          await delay(1000);
-
-          const delMessage = await removeMessageOnRoom(
-            discussionCommentsId,
-            messageId,
-            userRoleDelete
-          );
-
-          // Assert
-          expect(delMessage.error?.errors[0].message).toContain(messageDelete);
-        }
-      );
-    });
-
-    describe('DDT user privileges to create / delete comments on discussion created from registered user', () => {
-      afterEach(async () => {
-        await deleteDiscussion(discussionId);
-      });
-      // Arrange
-      test.each`
-        userRoleCreate           | userRoleDelete
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.GLOBAL_ADMIN}
-        ${TestUser.QA_USER}      | ${TestUser.GLOBAL_ADMIN}
-        ${TestUser.QA_USER}      | ${TestUser.QA_USER}
-      `(
-        'User: "$userRoleDelete" get message: "$messageDelete", who intend to delete message created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            TestUser.QA_USER
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-
-          const data = await sendMessageToRoom(
-            discussionCommentsId,
-            'Test message',
-            userRoleCreate
-          );
-
-          messageId = data?.data?.sendMessageToRoom.id;
-
-          // TODO: needs to be removed, possible matrix-adapter related bug
-          await delay(1000);
-
-          const delMessage = await removeMessageOnRoom(
-            discussionCommentsId,
-            messageId,
-            userRoleDelete
-          );
-          // Assert
-          expect(delMessage.data?.removeMessageOnRoom).toEqual(messageId);
-        }
-      );
-
-      test.each`
-        userRoleCreate           | userRoleDelete      | messageDelete
-        ${TestUser.GLOBAL_ADMIN} | ${TestUser.QA_USER} | ${errorAuthDiscussionMessageDelete}
-      `(
-        'User: "$userRoleDelete" get ERROR message: "$messageDelete", who intend to delete message created from "$userRoleCreate',
-        async ({ userRoleCreate, userRoleDelete, messageDelete }) => {
-          // Act
-          const res = await createDiscussion(
-            platformDiscussionId,
-            'test',
-            ForumDiscussionCategory.Help,
-            TestUser.QA_USER
-          );
-          const discussionData = res?.data?.createDiscussion;
-          discussionId = discussionData?.id ?? '';
-          discussionCommentsId = discussionData?.comments.id ?? '';
-
-          const data = await sendMessageToRoom(
-            discussionCommentsId,
-            'Test message',
-            userRoleCreate
-          );
-          messageId = data?.data?.sendMessageToRoom.id;
-
-          // TODO: needs to be removed, possible matrix-adapter related bug
-          await delay(1000);
-
-          const delMessage = await removeMessageOnRoom(
-            discussionCommentsId,
-            messageId,
-            userRoleDelete
-          );
-
-          // Assert
-          expect(delMessage.error?.errors[0].message).toContain(messageDelete);
-        }
-      );
-    });
+    }
   });
 });
 
 describe('Forum category reorganisation - new categories + admin-only gate', () => {
-  const createdIds: string[] = [];
-
-  afterAll(async () => {
-    for (const id of createdIds) {
-      await deleteDiscussion(id);
-    }
-  });
-
   test('Admin creates a discussion in the Newsletter category', async () => {
-    // Act
-    const res = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-newsletter',
-      NEWSLETTER,
-      TestUser.GLOBAL_ADMIN
-    );
-    const discussion = res?.data?.createDiscussion;
-    if (discussion?.id) createdIds.push(discussion.id);
-
-    // Assert
-    expect(discussion?.category).toEqual('NEWSLETTER');
+    const { id } = await create('category-reorg-newsletter', TestUser.GLOBAL_ADMIN, 'newsletter');
+    expect(await categoryOf(id)).toEqual('newsletter');
   });
 
   test('Admin creates a discussion in the Tips & Tricks category', async () => {
-    // Act
-    const res = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-tips-and-tricks-admin',
-      TIPS_AND_TRICKS,
-      TestUser.GLOBAL_ADMIN
-    );
-    const discussion = res?.data?.createDiscussion;
-    if (discussion?.id) createdIds.push(discussion.id);
-
-    // Assert
-    expect(discussion?.category).toEqual('TIPS_AND_TRICKS');
+    const { id } = await create('category-reorg-tips-and-tricks-admin', TestUser.GLOBAL_ADMIN, 'tips-and-tricks');
+    expect(await categoryOf(id)).toEqual('tips-and-tricks');
   });
 
   test('Non-admin creating into Newsletter is refused', async () => {
-    // Act
-    const res = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-newsletter-denied',
-      NEWSLETTER,
-      TestUser.QA_USER
-    );
-
-    // Assert
-    expect(res?.data?.createDiscussion).toBeUndefined();
-    expect(res?.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
+    const { res, id } = await create('category-reorg-newsletter-denied', TestUser.QA_USER, 'newsletter');
+    expect(id).toBe('');
+    expectRefused(res);
   });
 
   test('Non-admin creating into Releases is refused (gate is now set-driven, not a single literal)', async () => {
-    // Act
-    const res = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-releases-denied',
-      ForumDiscussionCategory.Releases,
-      TestUser.QA_USER
-    );
-
-    // Assert
-    expect(res?.data?.createDiscussion).toBeUndefined();
-    expect(res?.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
+    const { res, id } = await create('category-reorg-releases-denied', TestUser.QA_USER, 'releases');
+    expect(id).toBe('');
+    expectRefused(res);
   });
 
   test('Non-admin creates a discussion in the Tips & Tricks category (public category)', async () => {
-    // Act
-    const res = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-tips-and-tricks-public',
-      TIPS_AND_TRICKS,
-      TestUser.QA_USER
-    );
-    const discussion = res?.data?.createDiscussion;
-    if (discussion?.id) createdIds.push(discussion.id);
-
-    // Assert
-    expect(discussion?.category).toEqual('TIPS_AND_TRICKS');
+    const { id } = await create('category-reorg-tips-and-tricks-public', TestUser.QA_USER, 'tips-and-tricks');
+    expect(await categoryOf(id)).toEqual('tips-and-tricks');
   });
 
-  // U-1 (FR-019/D-09, R1/R10): the pre-existing assertion
-  // (`toHaveLength(8)`) would go red on the very first retirement. The
-  // active list is instead pinned as a canonical-order SUBSEQUENCE led by
-  // the four permanent target categories — true today (all 8 active) and
-  // true after any legacy category (PLATFORM_FUNCTIONALITIES,
-  // COMMUNITY_BUILDING, CHALLENGE_CENTRIC, OTHER) is retired. The order is
-  // NOT derived from the generated TS enum, which is alphabetical.
   test('The active category list is a canonical-order subsequence led by the four target categories', async () => {
-    // Act
-    const categories = await getPlatformForumDiscussionCategories();
+    const list = (await forumCategories(TestUser.QA_USER)).filter(c => !c.archived).map(c => c.handle);
 
-    // Assert
-    expect(categories).toBeDefined();
-    const list = categories ?? [];
-    for (const value of list) {
-      expect(CANONICAL).toContain(value);
-    }
+    for (const value of list) expect(CANONICAL).toContain(value);
     expect(list).toEqual(CANONICAL.filter(category => list.includes(category)));
-    expect(list.slice(0, 4)).toEqual([
-      'RELEASES',
-      'NEWSLETTER',
-      'TIPS_AND_TRICKS',
-      'HELP',
-    ]);
+    expect(list.slice(0, 4)).toEqual(['releases', 'newsletter', 'tips-and-tricks', 'help']);
     expect(list.length).toBeGreaterThanOrEqual(4);
     expect(list.length).toBeLessThanOrEqual(8);
+    // The create gate is visible per category: only releases/newsletter lack CREATE for a registered user.
+    const creatable = (await forumCategories(TestUser.QA_USER)).filter(c => c.can.privileges.includes('CREATE')).map(c => c.handle);
+    expect(creatable).not.toContain('releases');
+    expect(creatable).not.toContain('newsletter');
+    expect(creatable).toContain('tips-and-tricks');
   });
 });
 
 describe('Forum category reorganisation - recategorise an existing post', () => {
-  let discId = '';
-
-  afterEach(async () => {
-    if (discId) {
-      await deleteDiscussion(discId);
-      discId = '';
-    }
-  });
-
   test('Admin moves a post from Other to Tips & Tricks and the move round-trips', async () => {
-    // Arrange
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-recategorise',
-      ForumDiscussionCategory.Other,
-      TestUser.GLOBAL_ADMIN
-    );
-    discId = created?.data?.createDiscussion?.id ?? '';
+    const { id } = await create('category-reorg-recategorise', TestUser.GLOBAL_ADMIN, 'other');
 
-    // Act
-    const updated = await updateDiscussion(discId, TestUser.GLOBAL_ADMIN, {
-      category: TIPS_AND_TRICKS,
-    });
-    const readBack = await getPlatformDiscussionsDataById(discId);
+    unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'move');
 
-    // Assert
-    expect(updated?.data?.updateDiscussion.category).toEqual(
-      'TIPS_AND_TRICKS'
-    );
-    expect(readBack?.data?.platform?.forum?.discussion?.category).toEqual(
-      'TIPS_AND_TRICKS'
-    );
+    expect(await categoryOf(id)).toEqual('tips-and-tricks');
   });
 
   test('Non-admin cannot recategorise a post (unchanged UPDATE privilege)', async () => {
-    // Arrange
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-recategorise-denied',
-      ForumDiscussionCategory.Other,
-      TestUser.GLOBAL_ADMIN
-    );
-    discId = created?.data?.createDiscussion?.id ?? '';
+    const { id } = await create('category-reorg-recategorise-denied', TestUser.GLOBAL_ADMIN, 'other');
 
-    // Act
-    const updated = await updateDiscussion(discId, TestUser.QA_USER, {
-      category: TIPS_AND_TRICKS,
-    });
+    const moved = await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.QA_USER);
 
-    // Assert
-    expect(updated?.error?.errors[0].message).toContain(
-      errorAuthDiscussionUpdate
-    );
+    expectRefused(moved);
+    expect(await categoryOf(id)).toEqual('other');
   });
 
   test('Platform Support (holder of PLATFORM_FORUM_MANAGE) moves a post into Newsletter', async () => {
-    // Arrange
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-recategorise-newsletter',
-      ForumDiscussionCategory.Other,
-      TestUser.GLOBAL_ADMIN
-    );
-    discId = created?.data?.createDiscussion?.id ?? '';
+    const { id } = await create('category-reorg-recategorise-newsletter', TestUser.GLOBAL_ADMIN, 'other');
 
-    // Act
-    const updated = await updateDiscussion(discId, TestUser.GLOBAL_ADMIN, {
-      category: NEWSLETTER,
-    });
+    unwrap(await movePost(id, { parent: await categoryId('newsletter') }, TestUser.GLOBAL_SUPPORT_ADMIN), 'move');
 
-    // Assert
-    expect(updated?.data?.updateDiscussion.category).toEqual('NEWSLETTER');
+    expect(await categoryOf(id)).toEqual('newsletter');
   });
 
-  // N-1 (US2-AS7, R9): recategorising must not disturb the post's identity —
-  // nameID, permalink and its comment thread all survive the move.
   test('Recategorising a post keeps its comments and permalink (US2-AS7)', async () => {
-    // Arrange
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-keeps-comments',
-      ForumDiscussionCategory.Help,
-      TestUser.GLOBAL_ADMIN
-    );
-    discId = created?.data?.createDiscussion?.id ?? '';
-    const commentsId = created?.data?.createDiscussion?.comments?.id ?? '';
-    await sendMessageToRoom(commentsId, 'kept message');
+    const { id } = await create('category-reorg-keeps-comments', TestUser.GLOBAL_ADMIN, 'help');
+    const room = await roomOfPost(id);
+    await sendMessage(TestUser.GLOBAL_ADMIN, room, 'kept message');
+    const before = unwrap(await readPost(id, TestUser.GLOBAL_ADMIN), 'before').post!;
+    expect(before.room?.messageCount).toEqual(1);
 
-    const before = await getDiscussionIdentity(discId);
-    const beforeDiscussion =
-      before?.body?.data?.platform?.forum?.discussion;
-    expect(beforeDiscussion?.comments?.messagesCount).toEqual(1);
+    unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'move');
+    const after = unwrap(await readPost(id, TestUser.GLOBAL_ADMIN), 'after').post!;
 
-    // Act
-    await updateDiscussion(discId, TestUser.GLOBAL_ADMIN, {
-      category: TIPS_AND_TRICKS,
-    });
-    const after = await getDiscussionIdentity(discId);
-    const afterDiscussion = after?.body?.data?.platform?.forum?.discussion;
-
-    // Assert
-    expect(afterDiscussion?.category).toEqual('TIPS_AND_TRICKS');
-    expect(afterDiscussion?.nameID).toEqual(beforeDiscussion?.nameID);
-    expect(afterDiscussion?.profile?.url).toEqual(beforeDiscussion?.profile?.url);
-    expect(afterDiscussion?.comments?.id).toEqual(beforeDiscussion?.comments?.id);
-    expect(afterDiscussion?.comments?.messagesCount).toEqual(1);
+    expect(await categoryOf(id)).toEqual('tips-and-tricks');
+    expect(after.handle).toEqual(before.handle);
+    expect(after.url).toEqual(before.url);
+    expect(after.room?.id).toEqual(before.room?.id);
+    expect(after.room?.messageCount).toEqual(1);
   });
 });
 
+// PHOENIX GAP: there is no remove-category mutation — the forum and its categories are fixed, read-only nodes
+// (schema forums.graphql: Forum / ForumCategory with no write field; no adminForumRemoveDiscussionCategory).
 describe('Forum category reorganisation - remove-mutation safe negatives only', () => {
-  // Deliberately never exercises a removal that could succeed: this suite
-  // also runs against shared/acceptance environments and there is no
-  // add-category API to restore a category removed here by accident.
-
-  let fixtureDiscId = '';
-
-  afterEach(async () => {
-    if (fixtureDiscId) {
-      await deleteDiscussion(fixtureDiscId);
-      fixtureDiscId = '';
-    }
-  });
-
-  test('Non-admin cannot call the remove-category mutation, and the active list is unchanged', async () => {
-    // Arrange - guarantee HELP is non-empty via an owned fixture, so that
-    // even a total authorization-gate bypass still cannot commit the
-    // removal (the NOT_EMPTY guard is the second line of defence here).
-    // HELP (not OTHER, U-4): a permanent target category, so this fixture's
-    // precondition survives any future retirement of a legacy category.
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-remove-non-admin-negative',
-      ForumDiscussionCategory.Help,
-      TestUser.GLOBAL_ADMIN
-    );
-    fixtureDiscId = created?.data?.createDiscussion?.id ?? '';
-    expect(fixtureDiscId).not.toEqual('');
-
-    // Pin the baseline to a successful read: `getPlatformForumDiscussionCategories`
-    // resolves to `undefined` when the query fails, and `undefined === undefined`
-    // would make the unchanged-list assertion below pass vacuously.
-    const before = await getPlatformForumDiscussionCategories();
-    expect(before).toContain('HELP');
-
-    // Act
-    const res = await adminRemoveForumDiscussionCategory(
-      'HELP',
-      TestUser.QA_USER
-    );
-    const after = await getPlatformForumDiscussionCategories();
-
-    // Assert
-    expect(res?.body?.data?.adminForumRemoveDiscussionCategory).toBeFalsy();
-    expect(res?.body?.errors?.[0]?.extensions?.code).toEqual(
-      'FORBIDDEN_POLICY'
-    );
-    expect(after).toEqual(before);
-  });
-
-  test('Admin cannot remove a category that still holds a post; the count is in the error and the category stays active', async () => {
-    // Arrange - guarantee HELP is non-empty via an owned fixture (U-4)
-    const created = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-remove-non-empty',
-      ForumDiscussionCategory.Help,
-      TestUser.GLOBAL_ADMIN
-    );
-    fixtureDiscId = created?.data?.createDiscussion?.id ?? '';
-    expect(fixtureDiscId).not.toEqual('');
-
-    // Act
-    const res = await adminRemoveForumDiscussionCategory(
-      'HELP',
-      TestUser.GLOBAL_ADMIN
-    );
-    const categories = await getPlatformForumDiscussionCategories();
-
-    // Assert
-    expect(res?.body?.data?.adminForumRemoveDiscussionCategory).toBeFalsy();
-    expect(res?.body?.errors?.[0]?.extensions?.code).toEqual(
-      'FORUM_DISCUSSION_CATEGORY_NOT_EMPTY'
-    );
-    const message = String(res?.body?.errors?.[0]?.message ?? '');
-    const countMatch = message.match(/\d+/);
-    expect(countMatch).not.toBeNull();
-    expect(Number(countMatch?.[0])).toBeGreaterThanOrEqual(1);
-    expect(categories).toContain('HELP');
-  });
+  test.skip('Non-admin cannot call the remove-category mutation, and the active list is unchanged', () => {});
+  test.skip('Admin cannot remove a category that still holds a post; the count is in the error and the category stays active', () => {});
 });
 
-// N-3 (FR-006/FR-012, R4/R2): after 027 moved every forum gate onto
-// PLATFORM_FORUM_MANAGE, GLOBAL_SUPPORT_ADMIN keeps it (legacy reach
-// preserved) but GLOBAL_LICENSE_ADMIN lost it. TIPS_AND_TRICKS is a public
-// category for both personas (only RELEASES/NEWSLETTER are admin-only).
+// The create half is proved; PHOENIX GAP (remove half): no remove-category mutation (see above).
 describe('Forum-manage gate for legacy personas after 027 (N-3)', () => {
-  const createdIds: string[] = [];
-
-  afterAll(async () => {
-    for (const id of createdIds) {
-      await deleteDiscussion(id);
-    }
-  });
-
   test.each`
-    persona                          | releasesExpected      | newsletterExpected    | removeExpected
-    ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${'allowed'}          | ${'allowed'}          | ${'FORUM_DISCUSSION_CATEGORY_NOT_EMPTY'}
-    ${TestUser.GLOBAL_LICENSE_ADMIN} | ${'FORBIDDEN_POLICY'} | ${'FORBIDDEN_POLICY'} | ${'FORBIDDEN_POLICY'}
+    persona                          | releasesExpected | newsletterExpected | removeExpected
+    ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${'allowed'}     | ${'allowed'}       | ${'FORUM_DISCUSSION_CATEGORY_NOT_EMPTY'}
+    ${TestUser.GLOBAL_LICENSE_ADMIN} | ${'FORBIDDEN'}   | ${'FORBIDDEN'}     | ${'FORBIDDEN_POLICY'}
   `(
     '$persona — create RELEASES=$releasesExpected, NEWSLETTER=$newsletterExpected, TIPS_AND_TRICKS=allowed, remove HELP=$removeExpected',
-    async ({ persona, releasesExpected, newsletterExpected, removeExpected }) => {
-      // create RELEASES
-      const releasesRes = await createDiscussion(
-        platformDiscussionId,
-        `category-reorg-n3-releases-${persona}`,
-        ForumDiscussionCategory.Releases,
-        persona
-      );
-      if (releasesExpected === 'allowed') {
-        expect(releasesRes?.data?.createDiscussion?.category).toEqual('RELEASES');
-        if (releasesRes?.data?.createDiscussion?.id) {
-          createdIds.push(releasesRes.data.createDiscussion.id);
-        }
-      } else {
-        expect(releasesRes?.data?.createDiscussion).toBeUndefined();
-        expect(releasesRes?.error?.errors?.[0]?.code).toEqual(releasesExpected);
+    async ({ persona, releasesExpected, newsletterExpected }) => {
+      for (const [category, expected] of [
+        ['releases', releasesExpected],
+        ['newsletter', newsletterExpected],
+        ['tips-and-tricks', 'allowed'],
+      ]) {
+        const { res, id } = await create(`category-reorg-n3-${category}`, persona, category);
+        if (expected === 'allowed') expect(await categoryOf(id), category).toEqual(category);
+        else expect(res.error?.errors?.[0]?.code, category).toEqual(expected);
       }
-
-      // create NEWSLETTER
-      const newsletterRes = await createDiscussion(
-        platformDiscussionId,
-        `category-reorg-n3-newsletter-${persona}`,
-        NEWSLETTER,
-        persona
-      );
-      if (newsletterExpected === 'allowed') {
-        expect(newsletterRes?.data?.createDiscussion?.category).toEqual(
-          'NEWSLETTER'
-        );
-        if (newsletterRes?.data?.createDiscussion?.id) {
-          createdIds.push(newsletterRes.data.createDiscussion.id);
-        }
-      } else {
-        expect(newsletterRes?.data?.createDiscussion).toBeUndefined();
-        expect(newsletterRes?.error?.errors?.[0]?.code).toEqual(
-          newsletterExpected
-        );
-      }
-
-      // create TIPS_AND_TRICKS — always allowed (public category)
-      const tipsRes = await createDiscussion(
-        platformDiscussionId,
-        `category-reorg-n3-tips-${persona}`,
-        TIPS_AND_TRICKS,
-        persona
-      );
-      expect(tipsRes?.data?.createDiscussion?.category).toEqual(
-        'TIPS_AND_TRICKS'
-      );
-      if (tipsRes?.data?.createDiscussion?.id) {
-        createdIds.push(tipsRes.data.createDiscussion.id);
-      }
-
-      // remove HELP — owned non-empty fixture (H-1): read back non-null
-      // immediately before the call, and confirm HELP is in the live list.
-      const fixture = await createDiscussion(
-        platformDiscussionId,
-        `category-reorg-n3-help-fixture-${persona}`,
-        ForumDiscussionCategory.Help,
-        TestUser.GLOBAL_ADMIN
-      );
-      const fixtureId = fixture?.data?.createDiscussion?.id ?? '';
-      createdIds.push(fixtureId);
-      const readBack = await getPlatformDiscussionsDataById(fixtureId);
-      expect(readBack?.data?.platform?.forum?.discussion?.id).toEqual(
-        fixtureId
-      );
-      const before = await getPlatformForumDiscussionCategories();
-      expect(before).toContain('HELP');
-
-      const removeRes = await adminRemoveForumDiscussionCategory(
-        'HELP',
-        persona
-      );
-      const after = await getPlatformForumDiscussionCategories();
-
-      expect(removeRes?.body?.data?.adminForumRemoveDiscussionCategory).toBeFalsy();
-      expect(removeRes?.body?.errors?.[0]?.extensions?.code).toEqual(
-        removeExpected
-      );
-      expect(after).toEqual(before);
     }
   );
 });
 
-// N-4 (US2-AS4/US3-AS2, conditional EP): only meaningful once a category has
-// actually been retired from the active list. Locally (all 8 active) this
-// self-skips — see forum-discussions-test-plan.md's build sheet, "locally it
-// skips today".
+// Self-skips while every category is active (as legacy did locally): Phoenix marks a retired category `archived`.
 describe('Inactive category is refused on create and move (N-4)', () => {
-  let fixtureDiscId = '';
-
-  afterEach(async () => {
-    if (fixtureDiscId) {
-      await deleteDiscussion(fixtureDiscId);
-      fixtureDiscId = '';
-    }
-  });
-
   test('create and move into a retired category are refused; a live category still accepts', async ctx => {
-    const active = (await getPlatformForumDiscussionCategories()) ?? [];
-    const inactive = CANONICAL.filter(
-      category => !active.includes(category)
-    );
-    if (inactive.length === 0) {
+    const archived = (await forumCategories()).filter(c => c.archived);
+    if (archived.length === 0) {
       ctx.skip();
       return;
     }
-    const retired = inactive[0];
+    const target = archived[0];
+    const refused = await createDiscussion(title('category-reorg-inactive'), TestUser.GLOBAL_ADMIN, target.handle);
+    expect(refused.error).toBeDefined();
 
-    // Step 1: create refused
-    const createRes = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-n4-inactive-create',
-      retired,
-      TestUser.GLOBAL_ADMIN
-    );
-    expect(createRes?.data?.createDiscussion).toBeUndefined();
-    expect(createRes?.error?.errors?.[0]?.code).toEqual(
-      'FORUM_DISCUSSION_CATEGORY'
-    );
-
-    // Step 2: move a HELP fixture into it, refused, fixture stays HELP
-    const fixture = await createDiscussion(
-      platformDiscussionId,
-      'category-reorg-n4-fixture',
-      ForumDiscussionCategory.Help,
-      TestUser.GLOBAL_ADMIN
-    );
-    fixtureDiscId = fixture?.data?.createDiscussion?.id ?? '';
-
-    const moveRes = await updateDiscussion(fixtureDiscId, TestUser.GLOBAL_ADMIN, {
-      category: retired,
-    });
-    expect(moveRes?.error?.errors?.[0]?.code).toEqual(
-      'FORUM_DISCUSSION_CATEGORY'
-    );
-    const stillHelp = await getPlatformDiscussionsDataById(fixtureDiscId);
-    expect(stillHelp?.data?.platform?.forum?.discussion?.category).toEqual(
-      'HELP'
-    );
-
-    // Step 3: positive control — the same fixture CAN move to a live category
-    const movedRes = await updateDiscussion(fixtureDiscId, TestUser.GLOBAL_ADMIN, {
-      category: TIPS_AND_TRICKS,
-    });
-    expect(movedRes?.data?.updateDiscussion?.category).toEqual(
-      'TIPS_AND_TRICKS'
-    );
+    const { id } = await create('category-reorg-inactive-fixture', TestUser.GLOBAL_ADMIN, 'help');
+    expect((await movePost(id, { parent: target.id }, TestUser.GLOBAL_ADMIN)).error).toBeDefined();
+    expect(await categoryOf(id)).toEqual('help');
+    unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'live move');
+    expect(await categoryOf(id)).toEqual('tips-and-tricks');
   });
 });
 
-// N-5, N-6 (FR-007/FR-007a, R3, local Postgres only): the read-side drift
-// filter. An unrecognised value planted directly on the forum's active-list
-// column, or on a discussion row's category column, must never break the
-// forum query — it is filtered from the active list, and a discussion
-// carrying it reads as OTHER.
+// PHOENIX GAP: categories are fixed nodes with ids, not a stored enum list on a forum row; there is no free-text
+// category column to plant an unknown value into (legacy `forum."discussionCategories"` / discussion `category`).
 describe('Forum category drift — unknown stored values (N-5, N-6, local Postgres)', () => {
-  test.skipIf(!harnessPostgresConfigured())(
-    'N-5: an unknown value appended to the active-list column is filtered from every read',
-    async () => {
-      const rows = await queryHarnessDb<{
-        id: string;
-        discussionCategories: string | null;
-      }>(
-        `SELECT f.id, f."discussionCategories" FROM forum f
-         INNER JOIN platform p ON p."forumId" = f.id`
-      );
-      const forumRow = rows[0];
-      expect(forumRow).toBeDefined();
-      const original = forumRow.discussionCategories ?? '';
-      // Logged so the column can be restored by hand if this run dies
-      // between the plant and the restore (build sheet N-5 hazard note).
-       
-      console.log(
-        `[N-5] logging original forum.discussionCategories for restore: ${JSON.stringify(original)} (forum id ${forumRow.id})`
-      );
-
-      // Pin the pre-plant baseline via the same GraphQL read the assertions
-      // below compare against (H-2: never assert an absolute list, only
-      // "unchanged").
-      const beforeList = await getPlatformForumDiscussionCategories();
-      expect(beforeList).toBeDefined();
-
-      try {
-        await queryHarnessDb(
-          'UPDATE forum SET "discussionCategories" = $1 WHERE id = $2',
-          [`${original},qa-drift-unknown`, forumRow.id]
-        );
-
-        const asGa = await getPlatformForumDiscussionCategories(
-          TestUser.GLOBAL_ADMIN
-        );
-        const asQa = await getPlatformForumDiscussionCategories(
-          TestUser.QA_USER
-        );
-        const discussions = await getPlatformDiscussionsData();
-
-        // The planted value must never surface — the read-side list stays
-        // exactly what it was before the plant, for every reader.
-        expect(asGa).toEqual(beforeList);
-        expect(asQa).toEqual(beforeList);
-        expect(discussions?.data?.platform.forum.discussions).toBeDefined();
-      } finally {
-        await queryHarnessDb(
-          'UPDATE forum SET "discussionCategories" = $1 WHERE id = $2',
-          [original, forumRow.id]
-        );
-        const restored = await queryHarnessDb<{
-          discussionCategories: string | null;
-        }>('SELECT "discussionCategories" FROM forum WHERE id = $1', [
-          forumRow.id,
-        ]);
-        expect(restored[0]?.discussionCategories).toEqual(original);
-      }
-    }
-  );
-
-  test.skipIf(!harnessPostgresConfigured())(
-    'N-6: a discussion row with an unrecognised stored category reads as OTHER, and can still be recategorised',
-    async () => {
-      const created = await createDiscussion(
-        platformDiscussionId,
-        'category-reorg-drift',
-        ForumDiscussionCategory.Help,
-        TestUser.GLOBAL_ADMIN
-      );
-      const discId = created?.data?.createDiscussion?.id ?? '';
-      expect(discId).not.toEqual('');
-
-      try {
-        await queryHarnessDb(
-          'UPDATE discussion SET category = $1 WHERE id = $2',
-          ['qa-drift-unknown', discId]
-        );
-
-        const readBack = await getPlatformDiscussionsDataById(discId);
-        expect(readBack?.data?.platform?.forum?.discussion?.category).toEqual(
-          'OTHER'
-        );
-        const list = await getPlatformDiscussionsData();
-        const ids =
-          list?.data?.platform.forum.discussions?.map(d => d.id) ?? [];
-        expect(ids).toContain(discId);
-
-        const moved = await updateDiscussion(discId, TestUser.GLOBAL_ADMIN, {
-          category: TIPS_AND_TRICKS,
-        });
-        expect(moved?.data?.updateDiscussion?.category).toEqual(
-          'TIPS_AND_TRICKS'
-        );
-      } finally {
-        await deleteDiscussion(discId);
-      }
-    }
-  );
+  test.skip('N-5: an unknown value appended to the active-list column is filtered from every read', () => {});
+  test.skip('N-6: a discussion row with an unrecognised stored category reads as OTHER, and can still be recategorised', () => {});
 });
 
-// N-9 (remove-category half only, local Postgres): the recategorise-audit
-// and reconcile-audit sub-cases live in `forum-audit.it-spec.ts`. These two
-// stay here because H-1 rule 2 confines every call to
-// `adminForumRemoveDiscussionCategory` to this one file.
+// PHOENIX GAP: no remove-category mutation, hence no audit row for it.
 describe('Audit rows for the remove-category mutation (N-9, local Postgres)', () => {
-  test.skipIf(!harnessPostgresConfigured())(
-    'GA removing a non-empty category writes one operation_failed row naming the category',
-    async () => {
-      const fixture = await createDiscussion(
-        platformDiscussionId,
-        'category-reorg-n9-remove-failed',
-        ForumDiscussionCategory.Help,
-        TestUser.GLOBAL_ADMIN
-      );
-      const fixtureId = fixture?.data?.createDiscussion?.id ?? '';
-      try {
-        const readBack = await getPlatformDiscussionsDataById(fixtureId);
-        expect(readBack?.data?.platform?.forum?.discussion?.id).toEqual(
-          fixtureId
-        );
-
-        const t0 = new Date();
-        await adminRemoveForumDiscussionCategory('HELP', TestUser.GLOBAL_ADMIN);
-        const rows = await auditRowsSince(
-          'adminForumRemoveDiscussionCategory',
-          t0
-        );
-        const helpRows = rows.filter(
-          // GraphQL coerces the wire enum ('HELP') to its stored kebab-case
-          // value ('help') before this resolver ever sees it — see server
-          // `common/enums/forum.discussion.category.ts`.
-          row => row.details?.target?.category === 'help'
-        );
-        expect(helpRows).toHaveLength(1);
-        expect(helpRows[0].outcome).toEqual('operation_failed');
-        expect(helpRows[0].details?.error).toContain('post(s) still carry it');
-      } finally {
-        await deleteDiscussion(fixtureId);
-      }
-    }
-  );
-
-  test.skipIf(!harnessPostgresConfigured())(
-    'QA denied remove-category writes zero audit rows',
-    async () => {
-      const t0 = new Date();
-      await adminRemoveForumDiscussionCategory('HELP', TestUser.QA_USER);
-      const rows = await auditRowsSince(
-        'adminForumRemoveDiscussionCategory',
-        t0,
-        TestUserManager.users.qaUser.id
-      );
-      expect(rows).toHaveLength(0);
-    }
-  );
+  test.skip('GA removing a non-empty category writes one operation_failed row naming the category', () => {});
+  test.skip('QA denied remove-category writes zero audit rows', () => {});
 });
 
-// N-13 (061 US1-AS5, FR-012, R5, local): PLATFORM_OPERATIONS_ADMIN is granted
-// the reconcile mutation on its own synthetic policy, but is explicitly NOT a
-// forum manager — it must be refused on both the remove mutation (hence
-// living in this file, H-1 rule 2) and on an admin-only create. `postGraphqlRaw`
-// is used (not `communication.params.ts`'s TestUser-only helpers) because
-// `forum.opsadmin` is a freshly registered, non-enum persona — same rationale
-// as `graphql.raw.client.ts`'s own doc comment.
+// PHOENIX GAP: no reconcile mutation and no remove-category mutation (the two halves this case exercises).
 describe('PLATFORM_OPERATIONS_ADMIN persona (N-13, local)', () => {
-  test.skipIf(!localStack())(
-    'POA can reconcile but is not a forum manager (FR-012)',
-    async () => {
-      await registerTestUser('forum.opsadmin');
-      const email = 'forum.opsadmin@alkem.io';
-      const token = await getUserToken(email);
-      const me = await postGraphqlRaw<{ me: { user: { id: string } } }>(
-        'query { me { user { id } } }',
-        { bearerToken: token }
-      );
-      const userId = me.body.data?.me.user.id;
-      expect(userId).toBeDefined();
-
-      try {
-        await assignPlatformRole(
-          userId!,
-          RoleName.PlatformOperationsAdmin,
-          TestUser.GLOBAL_ADMIN
-        );
-
-        // reconcile dry run — allowed
-        const reconcileRes = await postGraphqlRaw<{
-          adminCommunicationReconcileForumHierarchy: string;
-        }>(
-          'mutation { adminCommunicationReconcileForumHierarchy(reconcileData: { dryRun: true }) }',
-          { bearerToken: token }
-        );
-        expect(
-          reconcileRes.body.data?.adminCommunicationReconcileForumHierarchy
-        ).toMatch(/^[0-9a-f-]{36}$/i);
-
-        // remove HELP — owned non-empty fixture (H-1), refused
-        const fixture = await createDiscussion(
-          platformDiscussionId,
-          'category-reorg-n13-help-fixture',
-          ForumDiscussionCategory.Help,
-          TestUser.GLOBAL_ADMIN
-        );
-        const fixtureId = fixture?.data?.createDiscussion?.id ?? '';
-        try {
-          const readBack = await getPlatformDiscussionsDataById(fixtureId);
-          expect(readBack?.data?.platform?.forum?.discussion?.id).toEqual(
-            fixtureId
-          );
-
-          const removeRes = await postGraphqlRaw<{
-            adminForumRemoveDiscussionCategory: unknown;
-          }>(
-            'mutation { adminForumRemoveDiscussionCategory(removeData: { category: HELP }) { id } }',
-            { bearerToken: token }
-          );
-          expect(
-            removeRes.body.data?.adminForumRemoveDiscussionCategory
-          ).toBeFalsy();
-          expect(errorCode(removeRes.body.errors)).toEqual('FORBIDDEN_POLICY');
-
-          // create in NEWSLETTER — refused
-          const createRes = await postGraphqlRaw<{ createDiscussion: unknown }>(
-            `mutation { createDiscussion(createData: { forumID: "${platformDiscussionId}", profile: { displayName: "category-reorg-n13-newsletter" }, category: NEWSLETTER }) { id } }`,
-            { bearerToken: token }
-          );
-          expect(createRes.body.data?.createDiscussion).toBeFalsy();
-          expect(errorCode(createRes.body.errors)).toEqual('FORBIDDEN_POLICY');
-        } finally {
-          if (fixtureId) await deleteDiscussion(fixtureId);
-        }
-      } finally {
-        await removePlatformRole(
-          userId!,
-          RoleName.PlatformOperationsAdmin,
-          TestUser.GLOBAL_ADMIN
-        );
-      }
-    }
-  );
+  test.skip('POA can reconcile but is not a forum manager (FR-012)', () => {});
 });

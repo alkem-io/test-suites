@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import { getGraphqlClient } from '@alkemio/tests-lib';
+import { getGraphqlClient } from '../_support/legacy';
 import type { PlatformRole } from '../capabilities.data';
 import { classify, describeOutcome } from '../_support/outcome';
 import { rawRead } from '../_support/raw-request';
@@ -66,7 +66,8 @@ const grantedThenRevoked = async (
   }
 };
 
-describe('F1.beta-tester-entitlement', () => {
+// PHOENIX GAP: the beta-tester / virtual-assistant / VC-campaign entitlements depend on VCs and legacy license entitlements, absent on Phoenix.
+describe.skip('F1.beta-tester-entitlement', () => {
   test('positive: the holder’s account reports the trial entitlement after the grant, not after the revoke', async () => {
     expect(await entitlementsOf(subject.token)).not.toContain(
       TRIAL_ENTITLEMENT
@@ -107,7 +108,8 @@ describe('F1.beta-tester-entitlement', () => {
   });
 });
 
-describe('F2.virtual-assistant-access', () => {
+// PHOENIX GAP: the beta-tester / virtual-assistant / VC-campaign entitlements depend on VCs and legacy license entitlements, absent on Phoenix.
+describe.skip('F2.virtual-assistant-access', () => {
   const PRIVILEGE = 'ACCESS_VIRTUAL_ASSISTANT';
 
   test('positive: the holder has ACCESS_VIRTUAL_ASSISTANT on the platform policy', async () => {
@@ -127,7 +129,8 @@ describe('F2.virtual-assistant-access', () => {
   });
 });
 
-describe('F3.vc-campaign-entitlement', () => {
+// PHOENIX GAP: the beta-tester / virtual-assistant / VC-campaign entitlements depend on VCs and legacy license entitlements, absent on Phoenix.
+describe.skip('F3.vc-campaign-entitlement', () => {
   test('positive: the holder’s account reports the trial entitlement and myRoles lists the role', async () => {
     await grantedThenRevoked('FEATURE_VC_CAMPAIGN', async () => {
       expect(await entitlementsOf(subject.token)).toContain(TRIAL_ENTITLEMENT);

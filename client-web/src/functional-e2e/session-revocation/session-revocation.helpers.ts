@@ -2,7 +2,8 @@
 //       (scenarios from docs/qa/6315-session-revocation-test-plan.md, Stream B)
 //
 // Helpers for the session-revocation walks: what happens to a signed-in
-// browser session when its account is deleted.
+// browser session when its account is ended (on Phoenix: its sign-in
+// identity is removed — see `endAccount`).
 //
 // W2 Tier 0 item 2 (docs/qa/server-rebuild/client-net-audit/README.md § 4):
 // every oracle here is a GraphQL outcome read through `@alkemio/tests-lib`, or
@@ -19,27 +20,15 @@
 
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import {
-  deleteUserRaw,
-  getUserToken,
-  readMyUser,
-  readMyUserRaw,
-  registerInKratosOrFail,
-  testConfiguration,
-  UniqueIDGenerator,
-  verifyInKratosOrFail,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
+import { deleteIdentity, registerTestUser, testConfig, type GraphqlActor, type TestUserAccount, probeViewer } from '@alkemio/tests-lib';
 import { loginViaCrd } from '../helpers/login.helper';
 import { sessionActor } from '../helpers/lib-actor.helper';
 
 export const baseUrl = (
-  process.env.ALKEMIO_BASE_URL || 'http://localhost:3000'
+  process.env.ALKEMIO_BASE_URL || 'http://localhost:3400'
 ).replace(/\/$/, '');
 
 export const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-
-const ADMIN_EMAIL = process.env.AUTH_TEST_HARNESS_EMAIL || 'admin@alkem.io';
 
 /**
  * Substrings that must never appear on the wire once a session is revoked
@@ -58,7 +47,7 @@ export const TOKEN_MATERIAL_MARKERS = [
 
 /**
  * The browser context's credential as it is NOW, as a lib actor. Taken before
- * a deletion and replayed after it, it is the stale session.
+ * an account is ended and replayed after it, it is the stale session.
  */
 export const credentialOf = (context: BrowserContext): Promise<GraphqlActor> =>
   sessionActor(context);
@@ -69,30 +58,43 @@ export interface WhoAmI {
   userId: string | null;
   /** The GraphQL errors, if any. */
   errors: { message?: string; extensions?: { code?: string } }[];
-  /** Whether `me` resolved at all. */
+  /** Whether `viewer` resolved at all (it does for an anonymous visitor). */
   meResolved: boolean;
-  /** The serialised body, for leak scans. */
+  /** The serialised body, for leak scans and byte comparisons. */
   raw: string;
 }
 
 /**
- * `me { id user { id } }` on the session GraphQL endpoint, as `actor`. Never
- * throws on a non-2xx: the status is part of what is asserted.
+ * `viewer { id session { authenticated } }` on the session GraphQL endpoint,
+ * sent with exactly the actor's Cookie header (none for `{ cookieHeader: '' }`).
+ * Raw fetch, not the lib's `execute`: the status and the byte-exact body are
+ * part of what is asserted. An anonymous viewer resolves with
+ * `authenticated: false` and the nil id — reported as no user.
  */
 export const whoAmI = async (actor: GraphqlActor): Promise<WhoAmI> => {
-  const response = await readMyUserRaw(actor);
-  const body = response.body as
+  // Raw status + body from the lib's probe (sends exactly the actor's Cookie header; none for `{ cookieHeader: '' }`).
+  const { status, body: raw } = await probeViewer(actor);
+  const response = { status };
+  let body:
     | {
-        data?: { me?: { id: string; user: { id: string } | null } | null };
+        data?: {
+          viewer?: { id: string; session: { authenticated: boolean } } | null;
+        } | null;
         errors?: WhoAmI['errors'];
       }
     | undefined;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = undefined;
+  }
+  const viewer = body?.data?.viewer;
   return {
     status: response.status,
-    userId: body?.data?.me?.user?.id ?? null,
+    userId: viewer?.session.authenticated ? viewer.id : null,
     errors: body?.errors ?? [],
-    meResolved: Boolean(body?.data?.me),
-    raw: response.raw,
+    meResolved: Boolean(viewer),
+    raw,
   };
 };
 
@@ -106,14 +108,13 @@ export const expectResolvesTo = (who: WhoAmI, userId: string, what: string) => {
 /**
  * The credential is REFUSED: an HTTP 401 with a GraphQL error and nothing
  * resolved. This is the server#6315 property — an ended session is loudly
- * refused, never silently served as an anonymous visitor (which is what a
- * `destroy()`-instead-of-tombstone regression produces).
+ * refused, never silently served as an anonymous visitor.
  */
 export const expectRefused = (who: WhoAmI, what: string) => {
   expect(who.status, `${what}: must not be a silent 200`).not.toBe(200);
   expect(who.status, `${what}: HTTP status`).toBe(401);
   expect(who.errors.length, `${what}: GraphQL errors`).toBeGreaterThan(0);
-  expect(who.meResolved, `${what}: \`me\` must not resolve`).toBe(false);
+  expect(who.meResolved, `${what}: \`viewer\` must not resolve`).toBe(false);
   expect(who.userId, `${what}: no user`).toBeNull();
 };
 
@@ -132,7 +133,7 @@ export const expectNotTheUser = (who: WhoAmI, userId: string, what: string) => {
 };
 
 // --------------------------------------------------------------------------
-// Disposable subjects — these walks delete their subject, so a shared
+// Disposable subjects — these walks end their subject's account, so a shared
 // persona is never acceptable.
 // --------------------------------------------------------------------------
 
@@ -140,132 +141,91 @@ export interface DisposableUser {
   email: string;
   firstName: string;
   lastName: string;
-  /** Alkemio user id (the `deleteUser` mutation's `ID`), not the Kratos sub. */
+  /** Alkemio user (actor) id. */
   userId: string;
+  /** The Kratos identity behind it. */
+  identityId: string;
 }
 
 /**
- * A verified, disposable Kratos identity (public registration + its own
- * verification mail, read by recipient) and the Alkemio user it maps to.
- * Minting the subject's own bearer and reading `me { user { id } }` both
- * creates that user and yields its id.
+ * A verified, disposable user: Kratos self-service registration + its own
+ * verification mail (`registerTestUser`); core captures the Alkemio user.
  */
 export const provisionDisposableUser = async (
   label = 'srb'
 ): Promise<DisposableUser> => {
-  const uniqueId = UniqueIDGenerator.getID();
-  const email = `test+${label}-${uniqueId}@alkem.io`;
-  const firstName = `Srb${uniqueId}`;
+  const firstName = `Srb${label.replace(/[^a-z]/gi, '')}`;
   const lastName = 'Revocation';
-
-  const { verificationFlowId } = await registerInKratosOrFail(
+  const account: TestUserAccount = await registerTestUser({
+    prefix: `srb-${label}`,
+    name: { first: firstName, last: lastName },
+  });
+  return {
+    email: account.email,
     firstName,
     lastName,
-    email
-  );
-  await verifyInKratosOrFail(email, verificationFlowId);
-
-  const userId = await currentUserIdOf(email);
-  if (!userId) {
-    throw new Error(`No Alkemio user appeared for '${email}' after sign-up`);
-  }
-  return { email, firstName, lastName, userId };
+    userId: account.id,
+    identityId: account.identityId,
+  };
 };
 
-/** The Alkemio user an email signs in as right now, or null when none. */
-const currentUserIdOf = async (email: string): Promise<string | null> => {
-  const token = await getUserToken(email);
-  const response = await readMyUser({ bearerToken: token });
-  if (response.error) {
-    throw new Error(
-      `readMyUser for '${email}' failed: ${JSON.stringify(response.error.errors)}`
-    );
-  }
-  return response.data?.me?.user?.id ?? null;
+/**
+ * A fresh identity for an address whose previous identity was ended (SRB-E2):
+ * registered and verified again, so the same email can sign in.
+ */
+export const reregister = async (subject: DisposableUser): Promise<DisposableUser> => {
+  const account = await registerTestUser({
+    email: subject.email,
+    name: { first: subject.firstName, last: subject.lastName },
+  });
+  return { ...subject, userId: account.id, identityId: account.identityId };
 };
 
 // --------------------------------------------------------------------------
-// Deletion
+// Ending an account
 // --------------------------------------------------------------------------
 
-let adminTokenPromise: Promise<string> | undefined;
-
-const getAdminToken = (): Promise<string> => {
-  if (!adminTokenPromise) {
-    adminTokenPromise = getUserToken(ADMIN_EMAIL);
-  }
-  return adminTokenPromise;
-};
-
-export interface DeleteUserResult {
-  status: number;
-  text: string;
-  body: any;
-}
+/**
+ * Ends the subject's account out of band, without touching its browser
+ * sessions (which are what is measured).
+ *
+ * PHOENIX GAP: Phoenix has no user deletion mutation (the legacy
+ * `deleteUser(deleteIdentity)` the server#6315 walks drove). The only
+ * account-ending path is removing the sign-in identity through the Kratos
+ * admin API; Phoenix's BFF refuses every session of a removed identity on the
+ * next request (401 UNAUTHENTICATED — probed 2026-12-03). These walks
+ * therefore measure revocation on identity removal; the Alkemio user row
+ * stays behind.
+ */
+export const endAccount = (subject: DisposableUser): Promise<void> =>
+  deleteIdentity(subject.identityId);
 
 /**
- * Delete a user as the platform admin, over the bearer path, with
- * `deleteIdentity` under the caller's control. Out-of-band admin traffic: it
- * must not touch the subject's browser session, which is what is measured.
- * SRB-E2 signs the same email in again afterwards, so the cascade keeps the
- * identity (`deleteIdentity: false`); every other walk removes it.
+ * Waits until the server refuses `actor` (at most `timeoutMs`). Phoenix
+ * propagates an identity removal to the BFF asynchronously: the first request
+ * right after the Kratos delete can still resolve to the user, ~250 ms later
+ * it is refused (measured 2026-12-03, 4/4 runs). The legacy `deleteUser`
+ * awaited the revocation inside the mutation; identity removal does not, so
+ * the walks wait for the cut-over and then assert as before.
  */
-export const deleteUserAsGlobalAdmin = async (
-  userId: string,
-  options: { deleteIdentity: boolean }
-): Promise<DeleteUserResult> => {
-  const token = await getAdminToken();
-  const response = await deleteUserRaw(userId, options.deleteIdentity, {
-    bearerToken: token,
-  });
-  return { status: response.status, text: response.raw, body: response.body };
+export const waitUntilRefused = async (
+  actor: GraphqlActor,
+  timeoutMs = 10_000
+): Promise<void> => {
+  await expect
+    .poll(async () => (await whoAmI(actor)).status, {
+      message: 'the ended session is refused',
+      timeout: timeoutMs,
+      intervals: [100, 250, 500, 1000],
+    })
+    .toBe(401);
 };
 
-/**
- * Teardown: delete the user (with its sign-in identity) unless a walk already
- * did. "Already gone" (`ENTITY_NOT_FOUND`) is the expected outcome after a
- * green walk; anything else fails the hook, because a leaked user is a leaked
- * fixture on a shared environment.
- */
-export const deleteUserIfPresent = async (userId?: string): Promise<void> => {
-  if (!userId) return;
-  const deletion = await deleteUserAsGlobalAdmin(userId, {
-    deleteIdentity: true,
-  });
-  const errors: { extensions?: { code?: string } }[] =
-    deletion.body?.errors ?? [];
-  if (errors.length === 0 && deletion.status === 200) return;
-  if (errors.every(e => e.extensions?.code === 'ENTITY_NOT_FOUND')) return;
-  throw new Error(
-    `teardown: deleting user ${userId} failed (HTTP ${deletion.status}): ${deletion.text}`
-  );
-};
-
-/**
- * Teardown for a subject whose Alkemio user was deleted with its identity
- * KEPT and then signed in again (SRB-E2): remove whatever user that email
- * signs in as now, together with the identity. Without the Kratos admin API
- * this is the only way to remove the identity; if no user can be resolved,
- * say so — the identity is left behind.
- */
-export const deleteEverythingFor = async (
+/** Teardown: remove the sign-in identity (idempotent — a 404 is fine). */
+export const endAccountIfPresent = async (
   subject?: DisposableUser
 ): Promise<void> => {
-  if (!subject) return;
-  let userId: string | null;
-  try {
-    userId = await currentUserIdOf(subject.email);
-  } catch (error) {
-    throw new Error(
-      `teardown: the Kratos identity of a disposable subject may be left behind — it no longer signs in (${(error as Error).message})`
-    );
-  }
-  if (!userId) {
-    throw new Error(
-      'teardown: the Kratos identity of a disposable subject is left behind — it signs in as no user'
-    );
-  }
-  await deleteUserIfPresent(userId);
+  if (subject) await deleteIdentity(subject.identityId);
 };
 
 // --------------------------------------------------------------------------
@@ -320,6 +280,6 @@ export const closeSessions = async (
 export const sessionCookies = async (
   context: BrowserContext
 ): Promise<{ name: string; value: string }[]> =>
-  (await context.cookies(testConfiguration.endPoints.server)).filter(
+  (await context.cookies(baseUrl)).filter(
     cookie => cookie.httpOnly
   );

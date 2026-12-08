@@ -11,94 +11,38 @@
 // key value anywhere in the list (US2-AS2), revoking an active key via the
 // named confirmation moves it to revoked while its last-used history stays
 // visible (US2-AS3), a revoked key is refused by `/rest/mcp` on a fresh
-// bearer (US2-AS4), a session established by that key is refused and closed
-// on its next request when the client stops re-presenting the bearer
-// (US2-AS5), and there is no delete control anywhere on the card — revocation
-// is the only removal (US2-AS6).
+// bearer (US2-AS4), nothing of a revoked key's sign-in is left to continue on
+// when the client stops re-presenting the bearer (US2-AS5), and there is no
+// delete control anywhere on the card — revocation is the only removal
+// (US2-AS6).
+//
+// PHOENIX: the keys are served natively (`viewer.apiKeys`, `mintApiKey`, `revokeApiKey`), the phoenix client's
+// Security tab sends those operations (NativeMcpApiKeys.v2.graphql), and core serves the MCP endpoint on the
+// platform address (`<base>/rest/mcp`). The walk runs as a throwaway user of its own, signed in through the form
+// (see helpers/mcp-api-keys.helper.ts), never as the shared platform administrator.
 
 import { test, expect } from '@playwright/test';
 import {
-  acceptAllCookiesButton,
-  logInHeaderLink,
-} from '../authentication/common-authentication-page-elements';
-import { fillSecret } from '../helpers/login.helper';
-import { listMcpKeyIds, revokeMintedMcpKeys } from '../helpers/mcp-api-keys.helper';
-
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
-const serverRestUrl = (process.env.ALKEMIO_SERVER_REST || '').replace(/\/+$/, '');
-// `/rest/mcp` is served by the server's REST host, not by the client-web edge.
-// On the shared environments that host is ALKEMIO_SERVER_REST (the nightly's
-// `…/api/private/rest`); `${ALKEMIO_BASE_URL}/rest/mcp` answers 405 there
-// (nightly 2026-10-12, three US2 reds). Local dev: the compose Traefik edge
-// does not route `/rest/mcp` at all (no IngressRoute in http.yml), so the
-// server's MCP host is reached directly on its own port. ALKEMIO_MCP_URL
-// overrides both.
-const mcpUrl =
-  process.env.ALKEMIO_MCP_URL ||
-  (baseUrl.includes('localhost')
-    ? 'http://localhost:4000/rest/mcp'
-    : serverRestUrl
-      ? `${serverRestUrl}/mcp`
-      : `${baseUrl}/rest/mcp`);
-const adminEmail = process.env.AUTH_ADMIN_EMAIL || 'admin@alkem.io';
-const adminPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-
-const uniqueName = (label: string) =>
-  `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-const signIn = async (page: import('@playwright/test').Page) => {
-  await page.goto(baseUrl);
-  if (
-    await acceptAllCookiesButton(page)
-      .isVisible({ timeout: 3000 })
-      .catch(() => false)
-  ) {
-    await acceptAllCookiesButton(page).click();
-  }
-  if (
-    await logInHeaderLink(page)
-      .isVisible({ timeout: 5000 })
-      .catch(() => false)
-  ) {
-    await logInHeaderLink(page).click();
-  } else {
-    await page.goto(`${baseUrl}/login`);
-  }
-  await page.getByRole('textbox', { name: 'E-Mail' }).fill(adminEmail);
-  await fillSecret(
-    page.getByRole('textbox', { name: 'Password' }),
-    adminPassword
-  );
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(url => !url.pathname.startsWith('/login'), {
-    timeout: 15000,
-  });
-};
-
-const goToSecuritySettings = async (page: import('@playwright/test').Page) => {
-  // Resolve the signed-in user's own nameID from the header's "My Account"
-  // link rather than hardcoding it — keeps this spec valid regardless of
-  // which admin identity the environment seeds.
-  await page.goto(`${baseUrl}/home`);
-  const accountLink = page.getByRole('link', { name: 'My Account' });
-  await accountLink.waitFor({ state: 'visible', timeout: 15000 });
-  const href = await accountLink.getAttribute('href');
-  const nameId = href?.match(/\/user\/([^/]+)\/settings/)?.[1];
-  expect(nameId).toBeTruthy();
-  await page.goto(`${baseUrl}/user/${nameId}/settings/security`);
-  await expect(
-    page.getByRole('heading', { name: 'MCP API Keys' })
-  ).toBeVisible({ timeout: 15000 });
-};
+  createKeyDialog as createDialog,
+  goToSecuritySettings,
+  listMcpKeyIds,
+  mcpKeysHeading,
+  mcpUrl,
+  registerMcpKeyOwner,
+  revokeMintedMcpKeys,
+  signInThroughForm,
+  uniqueKeyName as uniqueName,
+  type McpKeyOwner,
+} from '../helpers/mcp-api-keys.helper';
 
 const mintKey = async (
   page: import('@playwright/test').Page,
   keyName: string
 ) => {
   await page.getByRole('button', { name: 'Create API key' }).click();
-  await page.getByLabel('Name').fill(keyName);
-  await page.locator('label:has-text("Read")').first().click();
-  await page.getByRole('button', { name: 'Create key' }).click();
+  await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
+  await createDialog(page).locator('label:has-text("Read")').first().click();
+  await createDialog(page).getByRole('button', { name: 'Create key' }).click();
   const revealedValue = await page
     .locator('#mcp-api-key-reveal-value')
     .inputValue();
@@ -110,24 +54,43 @@ const mintKey = async (
 const rowFor = (page: import('@playwright/test').Page, keyName: string) =>
   page.getByText(keyName, { exact: true }).first().locator('xpath=ancestor::li');
 
+/** The headers of an MCP request signed in by `key` alone. */
+const bearer = (key: string) => ({
+  Authorization: `Bearer ${key}`,
+  Accept: 'application/json, text/event-stream',
+});
+
+const initialize = (clientName: string) => ({
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: {
+    protocolVersion: '2024-11-05',
+    capabilities: {},
+    clientInfo: { name: clientName, version: '1' },
+  },
+});
+
 test.describe(
   'MCP API keys — see and revoke my keys (US2)',
   { tag: '@forge-acceptance' },
   () => {
+    let owner: McpKeyOwner;
     // Every key this file mints is revoked again: the server caps usable keys
-    // at 10 per user, so leftovers from one run block the next run's mints.
-    // Keys the admin held BEFORE this file ran are not ours to revoke.
+    // at 10 per user, so leftovers of a first attempt would block a retry's mints.
     let preexistingKeyIds: Set<string> = new Set();
     test.beforeAll(async () => {
-      preexistingKeyIds = await listMcpKeyIds(adminEmail);
+      owner = await registerMcpKeyOwner('mcp-revoke');
+      preexistingKeyIds = await listMcpKeyIds(owner.actor);
     });
     test.afterAll(async () => {
-      await revokeMintedMcpKeys(adminEmail, ['US2-'], preexistingKeyIds);
+      if (!owner) return;
+      await revokeMintedMcpKeys(owner.actor, ['US2-'], preexistingKeyIds);
     });
 
     test.beforeEach(async ({ page }) => {
-      await signIn(page);
-      await goToSecuritySettings(page);
+      await signInThroughForm(page, owner.account.email);
+      await goToSecuritySettings(page, owner.account.handle!);
     });
 
     test('US2-AS1: the keys card lists name, operations, created, expiry, last-used time+address and status for every key', async ({
@@ -146,17 +109,11 @@ test.describe(
     });
 
     // US2-AS1a (empty state) is covered by the component test
-    // `McpApiKeysCard.test.tsx`, not here. The browser walk cannot honestly
-    // assert it: this suite runs as the shared platform administrator, and
-    // the only way to empty the card in-session is to revoke every key —
-    // which does NOT empty it, because revoked keys remain listed by design
-    // (US2-AS3 asserts exactly that). The original version of this test
-    // therefore passed only when the admin happened to hold zero keys, and it
-    // destroyed shared fixture state for whatever ran next.
-    //
-    // Restoring it here needs a per-run registered user with no keys. That is
-    // a harness change (a fixture that registers and tears down its own
-    // account), not a spec tweak — raised as follow-up rather than faked.
+    // `McpApiKeysCard.test.tsx`, not here: it was dropped from this walk while
+    // the suite ran as the shared platform administrator, whose key list could
+    // not be emptied (revoked keys stay listed by design, US2-AS3). On Phoenix
+    // the file owns a fresh user, so the case could be added as the first test
+    // of this file — a new case, raised as follow-up rather than slipped in.
 
     test('US2-AS2: no key value appears anywhere in the listed entries', async ({
       page,
@@ -180,20 +137,8 @@ test.describe(
 
       // Establish real last-used evidence before revoking.
       const initResponse = await request.post(mcpUrl, {
-        headers: {
-          Authorization: `Bearer ${revealedValue}`,
-          Accept: 'application/json, text/event-stream',
-        },
-        data: {
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2024-11-05',
-            capabilities: {},
-            clientInfo: { name: 'forge-acceptance', version: '1' },
-          },
-        },
+        headers: bearer(revealedValue),
+        data: initialize('forge-acceptance'),
       });
       expect(initResponse.status()).toBe(200);
 
@@ -234,10 +179,7 @@ test.describe(
       await expect(row).toContainText('Revoked');
 
       const response = await request.post(mcpUrl, {
-        headers: {
-          Authorization: `Bearer ${revealedValue}`,
-          Accept: 'application/json, text/event-stream',
-        },
+        headers: bearer(revealedValue),
         data: {
           jsonrpc: '2.0',
           id: 1,
@@ -247,32 +189,49 @@ test.describe(
       expect(response.status()).toBe(401);
     });
 
-    test('US2-AS5: revoking a key refuses and closes an established session that stops re-presenting the bearer', async ({
+    // BEHAVIOUR CHANGE on Phoenix (FC-MCP-STATELESS, signed; phoenix
+    // specs/000-domain-model/functional-changes.md and specs/028-mcp-api-keys
+    // contracts/api.md): the MCP endpoint keeps no session. Legacy opened one
+    // on an authenticated `initialize` (an `Mcp-Session-Id` the client then
+    // repeated instead of the bearer), and this case proved that revoking the
+    // key refused that session (401) and closed it (404 on the next request).
+    // Phoenix opens none — every request carries its own sign-in — so the
+    // guarantee (FR-013: nothing a revoked key established keeps working) is
+    // asserted in its Phoenix form: `initialize` hands out no session id, a
+    // request that presents a session id instead of the bearer is refused
+    // before AND after the revocation, and the bearer itself is refused after
+    // it. There is no session to close, so the legacy 404 has no counterpart.
+    test('US2-AS5: revoking a key leaves no session to continue on — the MCP endpoint opens none and refuses a request that stops re-presenting the bearer', async ({
       page,
       request,
     }) => {
       const keyName = uniqueName('US2-Session-Key');
       const revealedValue = await mintKey(page, keyName);
+      const accept = { Accept: 'application/json, text/event-stream' };
+      const toolsList = (id: number) => ({ jsonrpc: '2.0', id, method: 'tools/list' });
 
       const initResponse = await request.post(mcpUrl, {
-        headers: {
-          Authorization: `Bearer ${revealedValue}`,
-          Accept: 'application/json, text/event-stream',
-        },
-        data: {
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2024-11-05',
-            capabilities: {},
-            clientInfo: { name: 'forge-acceptance-session', version: '1' },
-          },
-        },
+        headers: bearer(revealedValue),
+        data: initialize('forge-acceptance-session'),
       });
       expect(initResponse.status()).toBe(200);
-      const sessionId = initResponse.headers()['mcp-session-id'];
-      expect(sessionId).toBeTruthy();
+      // No session is opened for the key's sign-in.
+      expect(initResponse.headers()['mcp-session-id']).toBeUndefined();
+
+      // Positive control: while the key is live, the bearer signs a request in.
+      const liveResponse = await request.post(mcpUrl, {
+        headers: bearer(revealedValue),
+        data: toolsList(2),
+      });
+      expect(liveResponse.status()).toBe(200);
+      // A client that repeats a session id INSTEAD of the bearer, as a legacy
+      // client would after `initialize`, is not signed in even now.
+      const sessionId = '00000000-0000-4000-8000-000000000001';
+      const sessionOnlyWhileLive = await request.post(mcpUrl, {
+        headers: { 'mcp-session-id': sessionId, ...accept },
+        data: toolsList(3),
+      });
+      expect(sessionOnlyWhileLive.status()).toBe(401);
 
       const row = rowFor(page, keyName);
       await row.scrollIntoViewIfNeeded();
@@ -283,24 +242,22 @@ test.describe(
       // Session-bearing request with NO Authorization header — the guarantee
       // this story exists to close (FR-013).
       const sessionResponse = await request.post(mcpUrl, {
-        headers: {
-          'mcp-session-id': sessionId,
-          Accept: 'application/json, text/event-stream',
-        },
-        data: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        headers: { 'mcp-session-id': sessionId, ...accept },
+        data: toolsList(4),
       });
       expect(sessionResponse.status()).toBe(401);
 
-      // The session is closed, not merely refused once — a repeat request on
-      // the same session id no longer resolves to a live session.
-      const secondAttempt = await request.post(mcpUrl, {
-        headers: {
-          'mcp-session-id': sessionId,
-          Accept: 'application/json, text/event-stream',
-        },
-        data: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+      // And the bearer no longer signs in, with or without the session id.
+      const bearerAfterRevoke = await request.post(mcpUrl, {
+        headers: bearer(revealedValue),
+        data: toolsList(5),
       });
-      expect(secondAttempt.status()).toBe(404);
+      expect(bearerAfterRevoke.status()).toBe(401);
+      const bothAfterRevoke = await request.post(mcpUrl, {
+        headers: { ...bearer(revealedValue), 'mcp-session-id': sessionId },
+        data: toolsList(6),
+      });
+      expect(bothAfterRevoke.status()).toBe(401);
     });
 
     test('US2-AS6: no delete control exists anywhere on the keys card — revocation is the only removal', async ({
@@ -314,9 +271,7 @@ test.describe(
       // account's own "Delete account" card (workspace#054), which is not a
       // key control. The card is the heading's nearest ancestor holding the
       // key list; the list alone would miss a control in the card header.
-      const keysCard = page
-        .getByRole('heading', { name: 'MCP API Keys' })
-        .locator('xpath=ancestor::div[.//ul][1]');
+      const keysCard = mcpKeysHeading(page).locator('xpath=ancestor::div[.//ul][1]');
       await expect(keysCard.getByRole('button', { name: 'Create API key' })).toBeVisible();
       await expect(keysCard.getByText('Delete account')).toHaveCount(0);
       await expect(rowFor(page, keyName).getByRole('button', { name: 'Revoke', exact: true })).toBeVisible();

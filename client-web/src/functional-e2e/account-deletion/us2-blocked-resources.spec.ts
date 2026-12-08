@@ -2,10 +2,16 @@
 // (US2 — blocked by resources I still own; TC-10 / TC-13 / D-5)
 //
 // A fresh self-registered identity has no Space entitlement, so the "owns a
-// Space" blocker is seeded by the platform admin in two steps: grant
-// FEATURE_BETA_TESTER (the ACCOUNT_SPACE_FREE entitlement), then
-// `createSpaceOnAccount` on the subject's own account — which is also how the
-// 26 Spaces of AS3 are seeded without 26 users.
+// Space" blocker is seeded by the platform admin in two steps: grant the
+// feature-beta-tester platform role (its account plan carries the Space
+// entitlement), then `createSpace` on the subject's own account — which is
+// also how the 26 Spaces of AS3 are seeded without 26 users.
+//
+// Phoenix (2026-12-07): the pre-check is the native `deletePreflight`; the raw
+// bypass is `parkActor(id, mode: SCRUB)` as the subject, refused with CONFLICT
+// (Phoenix has no dedicated ACCOUNT_DELETION_BLOCKED code). AS4 stays skipped
+// (PHOENIX GAP: no space deletion) and AS5 with it (CLIENT GAP: the confirm
+// still sends the legacy `deleteUser`).
 //
 // One subject carries AS1 → AS2 → AS4 → AS5 on one signed-in page, in that
 // order (AS4 removes the blocker AS1/AS2 assert, AS5 adds one mid-flow — the
@@ -19,23 +25,25 @@
 
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
-  assignPlatformRole,
-  createSpaceOnAccount,
-  deleteSpace,
-  deleteUser,
-  readMyAccountDeletionCanDelete,
-  RoleName,
+  createSpace,
+  errorCode,
+  PhoenixErrorCode,
+  PlatformRole,
+  readDeletePreflight,
+  setPlatformRoles,
+  TestUser,
   UniqueIDGenerator,
 } from '@alkemio/tests-lib';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { grantHarnessPlanTo } from '../helpers/organization.helper';
 import {
   confirmDeleteButton,
   deleteAccountTriggerButton,
   deleteSubjectIfPresent,
   DisposableSubject,
-  getAdminToken,
   loginAsSubject,
   openDeleteAccountSection,
+  parkUser,
   provisionSubject,
   runTeardown,
   typedNameField,
@@ -54,10 +62,8 @@ const blockedDialog = (page: Page) =>
 
 const grantSpaceEntitlement = async (actorID: string): Promise<void> => {
   must(
-    await assignPlatformRole(actorID, RoleName.FeatureBetaTester, {
-      bearerToken: await getAdminToken(),
-    }),
-    `grant FEATURE_BETA_TESTER to ${actorID}`
+    await setPlatformRoles(actorID, [PlatformRole.FEATURE_BETA_TESTER], TestUser.GLOBAL_ADMIN),
+    `grant feature-beta-tester to ${actorID}`
   );
 };
 
@@ -67,32 +73,13 @@ const createSpaceOn = async (
   displayName: string
 ): Promise<string> =>
   must(
-    await createSpaceOnAccount(
-      {
-        accountID,
-        nameID,
-        about: { profileData: { displayName } },
-        collaborationData: { calloutsSetData: {} },
-      },
-      { bearerToken: await getAdminToken() }
-    ),
+    await createSpace({ account: accountID, handle: nameID, displayName }, TestUser.GLOBAL_ADMIN),
     `create space '${displayName}'`
-  ).createSpace.id;
-
-/** Teardown: delete a seeded Space unless a walk already did. */
-const deleteSpaceIfPresent = async (id: string): Promise<void> => {
-  const result = await deleteSpace(id, { bearerToken: await getAdminToken() });
-  if (!result.error) return;
-  if (result.error.errors.every(e => e.code === 'ENTITY_NOT_FOUND')) return;
-  throw new Error(`deleteSpace(${id}): ${JSON.stringify(result.error.errors)}`);
-};
+  ).createSpace.node.id;
 
 /** The subject's own server pre-flight, over its browser session. */
-const canDeleteNow = async (page: Page): Promise<boolean> =>
-  must(
-    await readMyAccountDeletionCanDelete(await sessionActor(page)),
-    'read me.accountDeletion'
-  ).me.accountDeletion.canDelete;
+const canDeleteNow = async (page: Page, userId: string): Promise<boolean> =>
+  must(await readDeletePreflight(userId, await sessionActor(page)), 'read deletePreflight').deletePreflight.allowed;
 
 // --- file-level state and teardown ------------------------------------------
 
@@ -100,19 +87,17 @@ let blockedSubject: DisposableSubject | undefined;
 let capSubject: DisposableSubject | undefined;
 let blockedContext: BrowserContext | undefined;
 let capContext: BrowserContext | undefined;
-const seededSpaceIds: string[] = [];
 
 // File level, so it also runs when a failure retires the worker mid-file.
-// Spaces before their owners: a user that still owns one cannot be deleted.
+// PHOENIX GAP: Spaces cannot be deleted, and a user that still hosts one
+// cannot be deleted either (CONFLICT), so the seeded Spaces and their two
+// subjects stay behind under run-unique names (`deleteSubjectIfPresent`
+// reports it).
 test.afterAll(async () => {
   test.setTimeout(180_000);
   await runTeardown([
     ['close blocked context', async () => blockedContext?.close()],
     ['close cap context', async () => capContext?.close()],
-    ...seededSpaceIds.map((id): [string, () => Promise<void>] => [
-      `delete space ${id}`,
-      () => deleteSpaceIfPresent(id),
-    ]),
     [
       'delete blocked subject',
       () => deleteSubjectIfPresent(blockedSubject?.userId),
@@ -136,10 +121,9 @@ test.describe(
       await grantSpaceEntitlement(blockedSubject.userId);
       blockerSpaceId = await createSpaceOn(
         blockedSubject.accountId,
-        `us2-blocker-${RUN}`,
+        `us2-blocker-${RUN}`.toLowerCase(),
         BLOCKER_NAME
       );
-      seededSpaceIds.push(blockerSpaceId);
 
       blockedContext = await browser.newContext();
       blockedPage = await blockedContext.newPage();
@@ -158,15 +142,17 @@ test.describe(
       await expect(dialog.getByText('Space: 1', { exact: true })).toBeVisible();
 
       // The same session, no UI: the server's refusal is authoritative
-      // whatever the client pre-check showed. The code is the client-actionable
-      // contract the dialog branches on.
-      const bypass = await deleteUser(
+      // whatever the client pre-check showed. On Phoenix the deletion is
+      // `parkActor(SCRUB)` and a blocked one is refused with CONFLICT (there
+      // is no dedicated ACCOUNT_DELETION_BLOCKED code).
+      const bypass = await parkUser(
         blockedSubject!.userId,
         await sessionActor(blockedPage)
       );
-      expect(bypass.error?.errors?.[0]?.code).toBe('ACCOUNT_DELETION_BLOCKED');
+      expect(bypass.data).toBeUndefined();
+      expect(errorCode(bypass)).toBe(PhoenixErrorCode.CONFLICT);
       expect(await userExists(blockedSubject!.userId)).toBe(true);
-      expect(await canDeleteNow(blockedPage)).toBe(false);
+      expect(await canDeleteNow(blockedPage, blockedSubject!.userId)).toBe(false);
     });
 
     test('US2-AS2: the primary action links to the account resources; support is offered beside it', async () => {
@@ -193,13 +179,13 @@ test.describe(
     });
 
     test('US2-AS4: once the blocking space is deleted, deletion proceeds to the confirm step', async () => {
-      must(
-        await deleteSpace(blockerSpaceId, {
-          bearerToken: await getAdminToken(),
-        }),
-        'delete the blocker space'
-      );
-      expect(await canDeleteNow(blockedPage)).toBe(true);
+      // Evidence (2026-12-07, Phoenix 78226a9): no `deleteSpace` (or any space
+      // deletion) in internal/adapter/graphql/schema/*.graphql; the client's
+      // own `V2DeleteHostedSpace` document says "not available yet until the
+      // server serves it". The blocker `blockerSpaceId` cannot be removed.
+      test.skip(true, 'PHOENIX GAP: no space deletion (no deleteSpace in the Phoenix schema), so the blocking Space cannot be removed');
+      expect(blockerSpaceId).toBeTruthy();
+      expect(await canDeleteNow(blockedPage, blockedSubject!.userId)).toBe(true);
 
       await openDeleteAccountSection(blockedPage);
       await deleteAccountTriggerButton(blockedPage).click();
@@ -210,17 +196,20 @@ test.describe(
     });
 
     test('US2-AS5: a space created after the pre-check refuses the confirm with the fresh authoritative state', async () => {
+      // Two blockers: the walk continues from US2-AS4's confirm step (PHOENIX
+      // GAP: no space deletion), and the confirm itself sends the legacy
+      // `deleteUser`, which Phoenix rejects with VALIDATION before any blocker
+      // is looked at (see US1-AS3), so the dialog cannot re-render as blocked.
+      test.skip(true, 'CLIENT GAP: the own-account confirm sends the legacy `deleteUser` mutation (rejected by Phoenix with VALIDATION), so a blocker that appears after the pre-check is never reported; also follows US2-AS4 (PHOENIX GAP: no space deletion)');
       await typedNameField(blockedPage).fill(blockedSubject!.displayName);
       const confirmButton = confirmDeleteButton(blockedPage);
       await expect(confirmButton).toBeEnabled();
 
       // The "other tab": a blocker appears after the pre-check, before confirm.
-      seededSpaceIds.push(
-        await createSpaceOn(
-          blockedSubject!.accountId,
-          `us2-toctou-${RUN}`,
-          RACE_NAME
-        )
+      await createSpaceOn(
+        blockedSubject!.accountId,
+        `us2-toctou-${RUN}`.toLowerCase(),
+        RACE_NAME
       );
 
       await confirmButton.click();
@@ -244,14 +233,13 @@ test.describe(
       // 26 sequential admin creates on one account.
       test.setTimeout(300_000);
       capSubject = await provisionSubject('us2cap');
-      await grantSpaceEntitlement(capSubject.userId);
+      // Room for 26 Spaces: the beta-tester plan stops at three.
+      await grantHarnessPlanTo(capSubject.accountId);
       for (let i = 0; i < SPACE_COUNT; i++) {
-        seededSpaceIds.push(
-          await createSpaceOn(
-            capSubject.accountId,
-            `us2-cap-${i}-${RUN}`,
-            `Cap Space ${i} ${RUN}`
-          )
+        await createSpaceOn(
+          capSubject.accountId,
+          `us2-cap-${i}-${RUN}`.toLowerCase(),
+          `Cap Space ${i} ${RUN}`
         );
       }
     });

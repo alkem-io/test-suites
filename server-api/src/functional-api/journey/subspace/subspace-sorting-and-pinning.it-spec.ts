@@ -1,28 +1,19 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-} from '@alkemio/tests-lib';
-import { SpaceSortMode } from '@alkemio/tests-lib/core/generated/alkemio-schema';
+ 
+import { PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   createSubspaceOrFail,
-  getSubspacesData,
+  subspacesOf,
   updateSubspacePinned,
   updateSubspacesSortOrder,
 } from './subspace.request.params';
-import {
-  deleteSpace,
-  getSpaceData,
-  updateSpaceSettings,
-} from '../space/space.request.params';
+import { SpaceSortMode, readSpaceNode, updateSpaceSettings } from '../space/space.request.params';
+import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
-// Note: After running `pnpm --filter @alkemio/tests-lib run codegen` against a
-// server with the sorting/pinning schema, the `as any` casts below can be
-// removed because the generated query types will include pinned, sortOrder, and
-// sortMode fields natively.
+// Phoenix: pinSubspace(id, pinned) (the parent is implied), reorderSubspaces(parent, ids), and the sort mode is the
+// `sort_mode` key of the space's settings JSON ('alphabetical' | 'custom'). The subspace list is read with
+// `spaces(filter: { parent })` (subspacesOf) because the inline `Space.subspaces` answers [] (see the params).
+// PHOENIX GAP: spaces cannot be deleted, so nothing is torn down.
+const settingsOf = async (id: string) => (await readSpaceNode(id))?.settings as Record<string, unknown> | undefined;
 
 const uniqueId = UniqueIDGenerator.getID();
 
@@ -49,9 +40,6 @@ beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
 });
 
-afterAll(async () => {
-  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
-});
 
 describe('Subspace sorting and pinning', () => {
   let subspaceAId = '';
@@ -78,11 +66,6 @@ describe('Subspace sorting and pinning', () => {
     );
   });
 
-  afterAll(async () => {
-    await deleteSpace(subspaceCId);
-    await deleteSpace(subspaceBId);
-    await deleteSpace(subspaceAId);
-  });
 
   describe('Pinning subspaces', () => {
     afterEach(async () => {
@@ -102,8 +85,8 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.id).toEqual(subspaceAId);
-      expect(response.data?.updateSubspacePinned.pinned).toBe(true);
+      expect(response.data?.pinSubspace.id).toEqual(subspaceAId);
+      expect(response.data?.pinSubspace.pinned).toBe(true);
     });
 
     test('should unpin a subspace', async () => {
@@ -119,7 +102,7 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.pinned).toBe(false);
+      expect(response.data?.pinSubspace.pinned).toBe(false);
     });
 
     test('should be idempotent when pinning an already pinned subspace', async () => {
@@ -135,7 +118,7 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.pinned).toBe(true);
+      expect(response.data?.pinSubspace.pinned).toBe(true);
     });
 
     test('should be idempotent when unpinning an already unpinned subspace', async () => {
@@ -148,7 +131,7 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.pinned).toBe(false);
+      expect(response.data?.pinSubspace.pinned).toBe(false);
     });
 
     test('should pin multiple subspaces independently', async () => {
@@ -157,9 +140,7 @@ describe('Subspace sorting and pinning', () => {
       await updateSubspacePinned(baseScenario.space.id, subspaceCId, true);
 
       // Assert
-      const subspacesResponse = await getSubspacesData(baseScenario.space.id);
-      const subspaces =
-        (subspacesResponse.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id);
 
       const subspaceA = subspaces.find((s: any) => s.id === subspaceAId);
       const subspaceB = subspaces.find((s: any) => s.id === subspaceBId);
@@ -175,27 +156,16 @@ describe('Subspace sorting and pinning', () => {
       await updateSubspacePinned(baseScenario.space.id, subspaceBId, true);
 
       // Act - query via different endpoint
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const subspaces =
-        (spaceData.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id, TestUser.SPACE_ADMIN);
       const subspaceB = subspaces.find((s: any) => s.id === subspaceBId);
 
       // Assert
       expect(subspaceB?.pinned).toBe(true);
     });
 
-    test('should return error when pinning with invalid parent spaceID', async () => {
-      // Act
-      const response = await updateSubspacePinned(
-        '00000000-0000-0000-0000-000000000000',
-        subspaceAId,
-        true
-      );
-
-      // Assert
-      expect(response.data?.updateSubspacePinned).toBeUndefined();
-      expect(response.error?.errors?.[0]?.code).toEqual('ENTITY_NOT_FOUND');
-    });
+    // PHOENIX GAP: pinSubspace(id, pinned) takes no parent — the parent is the subspace's own, so a wrong parent
+    // cannot be sent (schema space_writes.graphql).
+    test.skip('should return error when pinning with invalid parent spaceID', async () => {});
 
     test('should return error when pinning with invalid subspaceID', async () => {
       // Act
@@ -206,11 +176,8 @@ describe('Subspace sorting and pinning', () => {
       );
 
       // Assert
-      expect(response.data?.updateSubspacePinned).toBeUndefined();
-      expect(response.error?.errors?.[0]?.code).toEqual('ENTITY_NOT_FOUND');
-      expect(response.error?.errors?.[0]?.message).toContain(
-        'Subspace not found within parent Space'
-      );
+      expect(response.data?.pinSubspace).toBeUndefined();
+      expect(response.error?.errors?.[0]?.code).toEqual(PhoenixErrorCode.NOT_FOUND);
     });
   });
 
@@ -230,7 +197,7 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.pinned).toBe(true);
+      expect(response.data?.pinSubspace.pinned).toBe(true);
     });
 
     test('should allow global admin to pin a subspace', async () => {
@@ -244,7 +211,7 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      expect(response.data?.updateSubspacePinned.pinned).toBe(true);
+      expect(response.data?.pinSubspace.pinned).toBe(true);
     });
 
     test('should not allow space member to pin a subspace', async () => {
@@ -257,8 +224,8 @@ describe('Subspace sorting and pinning', () => {
       );
 
       // Assert
-      expect(response.data?.updateSubspacePinned).toBeUndefined();
-      expect(response.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
+      expect(response.data?.pinSubspace).toBeUndefined();
+      expect(response.error?.errors?.[0]?.code).toEqual(PhoenixErrorCode.FORBIDDEN);
     });
 
     test('should not allow non-space member to pin a subspace', async () => {
@@ -270,9 +237,9 @@ describe('Subspace sorting and pinning', () => {
         TestUser.NON_SPACE_MEMBER
       );
 
-      // Assert
-      expect(response.data?.updateSubspacePinned).toBeUndefined();
-      expect(response.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
+      // Assert: the subspace is hidden from a non-member of the private space, so it reads as not found (FC-D36).
+      expect(response.data?.pinSubspace).toBeUndefined();
+      expect(response.error?.errors?.[0]?.code).toEqual(PhoenixErrorCode.NOT_FOUND);
     });
   });
 
@@ -286,11 +253,10 @@ describe('Subspace sorting and pinning', () => {
 
     test('should default to ALPHABETICAL sort mode', async () => {
       // Act
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const settings = spaceData.data?.lookup?.space?.settings as any;
+      const settings = await settingsOf(baseScenario.space.id);
 
-      // Assert
-      expect(settings?.sortMode).toEqual(SpaceSortMode.Alphabetical);
+      // Assert (JRN-19): alphabetical is the default; a space that never set the key has none stored.
+      expect(settings?.sort_mode ?? SpaceSortMode.Alphabetical).toEqual(SpaceSortMode.Alphabetical);
     });
 
     test('should update sort mode to CUSTOM', async () => {
@@ -302,9 +268,8 @@ describe('Subspace sorting and pinning', () => {
       // Assert
       expect(response.error).toBeUndefined();
 
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const settings = spaceData.data?.lookup?.space?.settings as any;
-      expect(settings?.sortMode).toEqual(SpaceSortMode.Custom);
+      const settings = await settingsOf(baseScenario.space.id);
+      expect(settings?.sort_mode).toEqual(SpaceSortMode.Custom);
     });
 
     test('should update sort mode back to ALPHABETICAL', async () => {
@@ -319,9 +284,8 @@ describe('Subspace sorting and pinning', () => {
       });
 
       // Assert
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const settings = spaceData.data?.lookup?.space?.settings as any;
-      expect(settings?.sortMode).toEqual(SpaceSortMode.Alphabetical);
+      const settings = await settingsOf(baseScenario.space.id);
+      expect(settings?.sort_mode).toEqual(SpaceSortMode.Alphabetical);
     });
 
     test('should preserve sort mode when updating other settings', async () => {
@@ -338,9 +302,8 @@ describe('Subspace sorting and pinning', () => {
       });
 
       // Assert
-      const spaceData = await getSpaceData(baseScenario.space.id);
-      const settings = spaceData.data?.lookup?.space?.settings as any;
-      expect(settings?.sortMode).toEqual(SpaceSortMode.Custom);
+      const settings = await settingsOf(baseScenario.space.id);
+      expect(settings?.sort_mode).toEqual(SpaceSortMode.Custom);
     });
   });
 
@@ -354,8 +317,8 @@ describe('Subspace sorting and pinning', () => {
 
       // Assert
       expect(response.error).toBeUndefined();
-      const sortedSubspaces =
-        response.data?.updateSubspacesSortOrder ?? [];
+      // reorderSubspaces answers the parent; the children are read back.
+      const sortedSubspaces = await subspacesOf(baseScenario.space.id);
       expect(sortedSubspaces).toHaveLength(3);
 
       // Verify sort order values are assigned in ascending order
@@ -382,9 +345,7 @@ describe('Subspace sorting and pinning', () => {
       ]);
 
       // Act
-      const subspacesResponse = await getSubspacesData(baseScenario.space.id);
-      const subspaces =
-        (subspacesResponse.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id);
 
       const subC = subspaces.find((s: any) => s.id === subspaceCId);
       const subA = subspaces.find((s: any) => s.id === subspaceAId);
@@ -416,19 +377,14 @@ describe('Subspace sorting and pinning', () => {
       );
 
       // Assert
-      expect(response.data?.updateSubspacesSortOrder).toBeUndefined();
-      expect(response.error?.errors?.[0]?.code).toEqual('FORBIDDEN_POLICY');
+      expect(response.data?.reorderSubspaces).toBeUndefined();
+      expect(response.error?.errors?.[0]?.code).toEqual(PhoenixErrorCode.FORBIDDEN);
     });
   });
 
   describe('Default values on new subspaces', () => {
     let newSubspaceId = '';
 
-    afterAll(async () => {
-      if (newSubspaceId) {
-        await deleteSpace(newSubspaceId);
-      }
-    });
 
     test('should create subspace with pinned=false by default', async () => {
       // Act — resilient to the ENV_FAILURE retry-after-commit race (see
@@ -440,9 +396,7 @@ describe('Subspace sorting and pinning', () => {
       );
 
       // Assert
-      const subspacesResponse = await getSubspacesData(baseScenario.space.id);
-      const subspaces =
-        (subspacesResponse.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id);
       const newSubspace = subspaces.find(
         (s: any) => s.id === newSubspaceId
       );
@@ -470,9 +424,7 @@ describe('Subspace sorting and pinning', () => {
       ]);
 
       // Assert - pinned state should be preserved
-      const subspacesResponse = await getSubspacesData(baseScenario.space.id);
-      const subspaces =
-        (subspacesResponse.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id);
 
       const subB = subspaces.find((s: any) => s.id === subspaceBId);
       expect(subB?.pinned).toBe(true);
@@ -490,9 +442,7 @@ describe('Subspace sorting and pinning', () => {
       await updateSubspacePinned(baseScenario.space.id, subspaceAId, true);
 
       // Assert - query and check sort orders are preserved
-      const subspacesResponse = await getSubspacesData(baseScenario.space.id);
-      const subspaces =
-        (subspacesResponse.data?.lookup?.space?.subspaces as any[]) ?? [];
+      const subspaces: any[] = await subspacesOf(baseScenario.space.id);
 
       const subC = subspaces.find((s: any) => s.id === subspaceCId);
       const subA = subspaces.find((s: any) => s.id === subspaceAId);

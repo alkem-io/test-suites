@@ -17,16 +17,7 @@
  * stranger that is the whole chain; for a partial member it is only the missing
  * part — see the reachability cells at the bottom of this file.
  */
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
-import {
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import type { GraphqlActor } from '@alkemio/tests-lib';
 import { joinRoleSet } from '@functional-api/roleset/roles-request.params';
 import {
   ALL_PUBLIC_COMBO,
@@ -36,14 +27,20 @@ import {
   comboLabel,
   expectCombinedAncestryGrant,
   HIERARCHY_TEST_TIMEOUT_MS,
+  isJoinCombinedFlowRejection,
   isUserMemberOfRoleSet,
-  JOIN_COMBINED_FLOW_REJECTION,
   PRIVACY_COMBOS,
   PrivacyCombo,
+  freshPersona,
 } from './hierarchy-parity.fixture';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
-const JOINER = TestUser.NON_SPACE_MEMBER;
-const joinerId = () => TestUserManager.users.nonSpaceMember.id;
+let JOINER: GraphqlActor;
+let joinerUserId = '';
+const joinerId = () => joinerUserId;
+beforeEach(async () => {
+  ({ id: joinerUserId, actor: JOINER } = await freshPersona('joiner'));
+});
 
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, joinerId());
@@ -88,7 +85,7 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
               // join succeeds and grants SubSub + every ancestor in one action,
               // with no approval step.
               expect(joinResult?.error).toBeUndefined();
-              expect(joinResult?.data?.joinRoleSet?.id).toBeTruthy();
+              expect(joinResult?.data?.joinSpace?.node?.id).toBeTruthy();
 
               expect(
                 await isMemberOf(scenario.subsubspace.community.roleSetId)
@@ -103,10 +100,11 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
               // US4 AS-4: a private ancestor the joiner would be granted into ->
               // the combined direct-join entry point is not offered; the
               // non-parent-member's join attempt is rejected and grants nothing.
-              expect(joinResult?.error?.errors?.[0]?.message).toMatch(
-                JOIN_COMBINED_FLOW_REJECTION
-              );
-              expect(joinResult?.data?.joinRoleSet?.id).toBeFalsy();
+              expect(
+                isJoinCombinedFlowRejection(joinResult?.error?.errors?.[0]),
+                'the join is rejected by the combined flow'
+              ).toBe(true);
+              expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
 
               expect(
                 await isMemberOf(scenario.subsubspace.community.roleSetId)
@@ -143,10 +141,11 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
             JOINER
           );
 
-          expect(joinResult?.error?.errors?.[0]?.message).toMatch(
-            JOIN_COMBINED_FLOW_REJECTION
-          );
-          expect(joinResult?.data?.joinRoleSet?.id).toBeFalsy();
+          expect(
+            isJoinCombinedFlowRejection(joinResult?.error?.errors?.[0]),
+            'the join is rejected by the combined flow'
+          ).toBe(true);
+          expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
 
           expect(
             await isMemberOf(scenario.subsubspace.community.roleSetId)
@@ -299,10 +298,11 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
             scenario.subsubspace.community.roleSetId,
             JOINER
           );
-          expect(joinResult?.error?.errors?.[0]?.message).toMatch(
-            JOIN_COMBINED_FLOW_REJECTION
-          );
-          expect(joinResult?.data?.joinRoleSet?.id).toBeFalsy();
+          expect(
+            isJoinCombinedFlowRejection(joinResult?.error?.errors?.[0]),
+            'the join is rejected by the combined flow'
+          ).toBe(true);
+          expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
 
           expect(
             await isMemberOf(scenario.subsubspace.community.roleSetId)

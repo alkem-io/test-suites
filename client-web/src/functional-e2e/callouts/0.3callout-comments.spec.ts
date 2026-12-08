@@ -1,20 +1,14 @@
 // spec: client-web/src/functional-e2e/plans/callouts-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { CollaborationPage } from './pages';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'callout-comments',
@@ -84,9 +78,7 @@ adminFixture.test.describe.serial('Callout Comments', () => {
         baseScenario!.space.collaboration.calloutPostDisplayName
       );
 
-      await expect(collaborationPage.commentInput).toBeVisible({
-        timeout: 5000,
-      });
+      await expect(collaborationPage.commentInput).toBeVisible();
 
       await collaborationPage.addComment(adminComment);
 
@@ -134,14 +126,12 @@ memberFixture.test.describe.serial('Callout Comments - Member', () => {
           name: baseScenario!.space.collaboration.calloutPostDisplayName,
           exact: true,
         })
-      ).toBeVisible({ timeout: 5000 });
+      ).toBeVisible();
       await collaborationPage.clickCallout(
         baseScenario!.space.collaboration.calloutPostDisplayName
       );
 
-      await expect(collaborationPage.commentInput).toBeVisible({
-        timeout: 5000,
-      });
+      await expect(collaborationPage.commentInput).toBeVisible();
 
       await collaborationPage.addComment(commentText);
 
@@ -162,11 +152,13 @@ memberFixture.test.describe.serial('Callout Comments - Member', () => {
       baseScenario!.space.collaboration.calloutPostDisplayName
     );
 
-    await expect(collaborationPage.commentInput).toBeVisible({ timeout: 5000 });
+    await expect(collaborationPage.commentInput).toBeVisible();
+
+    // The thread loads after the dialog opens: wait for its first comment
+    // before counting, or the count reads the empty thread.
+    await expect(collaborationPage.replyButton.first()).toBeVisible();
 
     const commentCount = await collaborationPage.getCommentCount();
     expect(commentCount).toBeGreaterThanOrEqual(1);
-
-    await expect(collaborationPage.replyButton.first()).toBeVisible();
   });
 });

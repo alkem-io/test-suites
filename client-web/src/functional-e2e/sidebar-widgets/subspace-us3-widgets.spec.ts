@@ -8,8 +8,8 @@
 // such and not as a product red.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { SidebarWidget } from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { SidebarWidget } from './sidebar-widgets.helpers';
 import { L0_DEFAULT_SIDEBARS } from './sidebar-widgets.helpers';
 import {
   myPrivileges,

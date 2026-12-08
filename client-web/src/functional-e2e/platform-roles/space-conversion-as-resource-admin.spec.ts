@@ -3,23 +3,20 @@
 // Conversions & Transfers. Disposable scenario; the promoted space is deleted
 // by the scenario clean-up (it deletes by id, whatever the level).
 import { expect, test as base, type Page } from '@playwright/test';
-import {
-  platformRoleEmail,
-  readSpaceLevelAndVisibility,
-  seedPlatformRoleUsers,
-  TestScenarioFactory,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readSpace, TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+// Phoenix: the promotion is `moveSpace` to the platform as parent (client operation `V2MoveSpace`,
+// domain/platformAdmin/management/transfer/spaceConversion/SpaceConversion.v2.graphql).
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let scenario: OrganizationWithSpaceModel;
 
 base.beforeAll(async () => {
   base.setTimeout(120_000);
-  await TestUserManager.populateUserModelMap();
+  await TestUserManager.ensure();
   await seedPlatformRoleUsers();
   scenario = await TestScenarioFactory.createBaseScenario({ name: 'pr-convert', space: { subspace: {} } });
 });
@@ -27,9 +24,11 @@ base.afterAll(async () => {
   if (scenario) await TestScenarioFactory.cleanUpBaseScenario(scenario).catch(() => undefined);
 });
 
-const levelOf = async (page: Page, id: string) =>
-  must(await readSpaceLevelAndVisibility(id, await sessionActor(page)), 'read space level').lookup.space!
-    .level as string;
+/** The space's level as L0/L1/L2, from Phoenix's `depth`. */
+const levelOf = async (page: Page, id: string) => {
+  const node = must(await readSpace(id, await sessionActor(page)), 'read space level').node as { depth?: number };
+  return `L${node?.depth ?? '?'}`;
+};
 
 const asResourceAdmin = createPersonaTest(platformRoleEmail('PLATFORM_RESOURCE_ADMIN'));
 asResourceAdmin('promotes a subspace to a top-level space (L1 → L0)', async ({ page }) => {
@@ -43,7 +42,7 @@ asResourceAdmin('promotes a subspace to a top-level space (L1 → L0)', async ({
   expect(await levelOf(page, scenario.subspace.id)).toBe('L1');
 
   const converted = page.waitForResponse(
-    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'ConvertSpaceL1ToL0'
+    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'V2MoveSpace'
   );
   await main.getByRole('button', { name: 'Promote to top-level space (L1 → L0)' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Confirm conversion' });

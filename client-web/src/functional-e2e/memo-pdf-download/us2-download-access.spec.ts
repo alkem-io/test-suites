@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   expect,
   type Browser,
@@ -6,40 +7,52 @@ import {
   type Page,
   test,
 } from '@playwright/test';
-import {
-  applyForEntryRoleOnRoleSet,
-  CalloutContributionType,
-  CalloutFramingType,
-  CalloutVisibility,
-  createCalloutWithData,
-  createContributionOnCallout,
-  createSpaceOnAccount,
-  deleteCallout,
-  deleteSpace,
-  deleteUser,
-  eventOnApplication,
-  readMemoDocuments,
-  readMyUser,
-  readSpaceRefs,
-  SpacePrivacyMode,
-  updateCalloutVisibility,
-  uploadFileOnStorageBucket,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
+import { type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
+import { phoenixGap, type LegacyAny } from './phoenix-gap';
+
+/**
+ * NOT PORTED (2026-12-07). The reason this walk was skipped with is no longer true: Phoenix serves the memo PDF at
+ * `GET /api/private/rest/document/<memoId>/pdf` and memo editor sessions open (US1 runs on both). What is left is
+ * the port: the fixtures below are still the legacy callout / space / user API (the stand-ins that follow), and the
+ * refusals this walk pins are the legacy server's (a JSON body with `code: FORBIDDEN_POLICY`, 400 for a malformed
+ * id), where Phoenix answers bare statuses (phoenix cmd/file/document_pdf.go › pdfFailure: 401, 404, 422, 501, 503).
+ * Not in the nightly project (its testMatch names US1 only).
+ */
+const MEMO_PDF_GAP = 'NOT PORTED: Phoenix serves the memo PDF today (GET /api/private/rest/document/<memoId>/pdf, see US1), but this walk still seeds through the legacy callout/space/user API and pins the legacy refusal bodies; it needs a port, not a server change';
+// Legacy stand-ins (this walk's fixtures are the legacy callout/space/user API; see MEMO_PDF_GAP).
+const applyForEntryRoleOnRoleSet: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('applyForEntryRoleOnRoleSet', 'legacy lib call');
+const createCalloutWithData: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createCalloutWithData', 'legacy lib call');
+const createContributionOnCallout: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createContributionOnCallout', 'legacy lib call');
+const createSpaceOnAccount: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createSpaceOnAccount', 'legacy lib call');
+const deleteCallout: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteCallout', 'legacy lib call');
+const deleteSpace: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteSpace', 'legacy lib call');
+const deleteUser: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteUser', 'legacy lib call');
+const eventOnApplication: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('eventOnApplication', 'legacy lib call');
+const readMemoDocuments: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readMemoDocuments', 'legacy lib call');
+const readMyUser: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readMyUser', 'legacy lib call');
+const readSpaceRefs: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readSpaceRefs', 'legacy lib call');
+const updateCalloutVisibility: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('updateCalloutVisibility', 'legacy lib call');
+const uploadFileOnStorageBucket: (...args: LegacyAny[]) => Promise<LegacyAny> = phoenixGap('uploadFileOnStorageBucket', 'legacy lib call');
+const CalloutContributionType: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
+const CalloutFramingType: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
+const CalloutVisibility: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
+
 import { grantCookieConsent } from '../helpers/cookies.helper';
-import { must } from '../helpers/lib-actor.helper';
+import { must, NOT_AVAILABLE_MESSAGE } from '../helpers/lib-actor.helper';
 import { loginViaCrd } from '../helpers/login.helper';
+import { SpacePrivacyMode } from '../helpers/scenario.helper';
 
 /**
  * workspace#087-memo-pdf-download — User Story 2 (P1):
  * "Access is enforced exactly like reading the memo".
  *
- * AS1  a signed-in user who is not a member of the private Space gets 403 from
- *      the download URL (and, in the UI, no Download PDF button).
+ * AS1  a signed-in user who is not a member of the private Space gets the
+ *      same answer as for an unknown memo from the download URL: 404 with the
+ *      generic FORBIDDEN_POLICY body (and, in the UI, no Download PDF button).
  * AS2  an anonymous visitor on a public Space's memo sees no Download PDF
  *      button, and the direct call answers 401.
- * AS3  a signed-in reader gets 404 for an unknown memo id and 400 for a
- *      malformed one.
+ * AS3  a signed-in reader gets 404 for an unknown memo id, with the body AS1
+ *      gets, and 400 for a malformed one.
  * AS4  a memo the reader may read that embeds an image from another memo's
  *      bucket is refused as not exportable: 422 with the neutral message, the
  *      "too large / cannot be exported" toast, the memo stays open and
@@ -66,7 +79,7 @@ import { loginViaCrd } from '../helpers/login.helper';
  *
  * Environment (defaults suit the local forge stack; the file self-skips without
  * KRATOS_ADMIN_URL):
- *   ALKEMIO_BASE_URL        http://localhost:3000
+ *   ALKEMIO_BASE_URL        http://localhost:3400
  *   KRATOS_ADMIN_URL        Kratos ADMIN base, e.g. http://localhost:34515
  *   ALKEMIO_ADMIN_EMAIL     admin@alkem.io
  *   ALKEMIO_ADMIN_PASSWORD  the platform admin's password
@@ -74,7 +87,7 @@ import { loginViaCrd } from '../helpers/login.helper';
  *   US2_PRIVATE_SPACE_ID    (optional) existing PRIVATE Space to use as S
  */
 
-const BASE = (process.env.ALKEMIO_BASE_URL || 'http://localhost:3000').replace(
+const BASE = (process.env.ALKEMIO_BASE_URL || 'http://localhost:3400').replace(
   /\/$/,
   ''
 );
@@ -142,7 +155,8 @@ async function mintToken(userEmail: string) {
 
 /** The lib actor for one of this run's identities: its bearer, minted once. */
 async function actorFor(userEmail: string): Promise<GraphqlActor> {
-  return { bearerToken: await mintToken(userEmail) };
+  // Phoenix actors are cookie sessions: the lib signs the identity in with the harness password.
+  return { email: userEmail };
 }
 
 async function createIdentity(persona: Persona, first: string, last: string) {
@@ -216,6 +230,29 @@ async function getPdf(page: Page, memoId: string) {
     expect(status, 'download is not capacity-limited').not.toBe(429);
   }).toPass({ intervals: [500, 1_000, 2_000], timeout: 30_000 });
   return { status, contentType, body, headers, bytes };
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A refusal's JSON body, or null when the answer is not JSON. */
+function refusalBody(res: { contentType: string; bytes: Buffer }) {
+  if (!res.contentType.includes('application/json')) return null;
+  try {
+    return JSON.parse(res.bytes.toString('utf8')) as Record<string, unknown>;
+  } catch {
+    // A parse error quotes the text it read; the caller sees null instead.
+    return null;
+  }
+}
+
+/** The body without the two fields that differ on every answer. */
+function withoutPerAnswerFields(body: Record<string, unknown> | null) {
+  if (!body) return null;
+  const rest = { ...body };
+  delete rest.errorId;
+  delete rest.timestamp;
+  return rest;
 }
 
 type MemoFixture = {
@@ -495,8 +532,8 @@ async function memoFootprint(memoId: string) {
     'memo footprint'
   ).lookup.memo!;
   return {
-    documentIds: memo.profile.storageBucket.documents.map(d => d.id).sort(),
-    signatureIds: memo.signatures.map(s => s.id),
+    documentIds: memo.profile.storageBucket.documents.map((d: LegacyAny) => d.id).sort(),
+    signatureIds: memo.signatures.map((s: LegacyAny) => s.id),
   };
 }
 
@@ -523,6 +560,8 @@ test.describe(
   'US2 — memo PDF download access control',
   { tag: ['@forge-acceptance'] },
   () => {
+    // Not ported yet (see MEMO_PDF_GAP).
+    test.skip(true, MEMO_PDF_GAP);
     test.skip(
       KRATOS_ADMIN === '',
       'KRATOS_ADMIN_URL must point at the Kratos admin API (e.g. http://localhost:34515)'
@@ -594,14 +633,24 @@ test.describe(
       );
     });
 
-    test('AS1 — a signed-in non-member is refused with 403', async ({
-      browser,
-    }) => {
+    test('AS1 — a signed-in non-member is refused', async ({ browser }) => {
       const outsider = await signIn(browser, personaEmail.outsider);
 
+      // Refused exactly like an unknown memo (AS3): 404 and the generic answer.
       const res = await getPdf(outsider, fixture.privateMemo.memoId);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(404);
       expect(res.contentType).not.toContain('application/pdf');
+      const body = refusalBody(res);
+      expect(body !== null, 'the refusal is a JSON body').toBe(true);
+      expect(body?.code).toBe('FORBIDDEN_POLICY');
+      expect(
+        body?.message === NOT_AVAILABLE_MESSAGE,
+        'the refusal carries the generic sentence'
+      ).toBe(true);
+      expect(
+        typeof body?.errorId === 'string' && UUID_RE.test(body.errorId),
+        'the refusal carries a reference number'
+      ).toBe(true);
 
       // The private memo's page offers the outsider no Download PDF either.
       await outsider.goto(fixture.privateMemo.calloutUrl);
@@ -659,6 +708,19 @@ test.describe(
         '00000000-0000-4000-8000-000000000000'
       );
       expect(unknown.status).toBe(404);
+      // The same answer AS1's refused non-member gets, apart from the two
+      // fields that differ on every answer.
+      const outsider = await signIn(browser, personaEmail.outsider);
+      const refused = await getPdf(outsider, fixture.privateMemo.memoId);
+      const unknownBody = withoutPerAnswerFields(refusalBody(unknown));
+      expect(
+        unknownBody !== null &&
+          isDeepStrictEqual(
+            unknownBody,
+            withoutPerAnswerFields(refusalBody(refused))
+          ),
+        'an unknown memo and a refused one get the same answer'
+      ).toBe(true);
 
       const malformed = await getPdf(reader, 'not-a-uuid');
       expect(malformed.status).toBe(400);
@@ -669,7 +731,7 @@ test.describe(
     }) => {
       const reader = await signIn(browser, personaEmail.reader);
 
-      // REST: not 403 (the memo itself is readable), a neutral 422 message.
+      // REST: not refused (the memo itself is readable), a neutral 422 message.
       const direct = await getPdf(reader, fixture.privateMemo.memoId);
       expect(direct.status).toBe(422);
       expect(direct.contentType).toContain('application/json');

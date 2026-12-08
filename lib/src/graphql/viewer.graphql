@@ -1,0 +1,205 @@
+query Viewer {
+  viewer {
+    id
+    language
+    platformRoles
+    platformPrivileges
+    session {
+      authenticated
+      issuedAt
+      fresh
+      authMethods
+    }
+    actor {
+      ...ActorRef
+      ... on User {
+        handle
+        firstName
+        lastName
+        email
+        settings
+        notificationPrefs
+      }
+    }
+    account {
+      id
+      canAcceptTransfer
+      externalSubscriptionLinked
+      planAssignments {
+        id
+        plan {
+          id
+          name
+          scope
+        }
+      }
+      entitlements {
+        name
+        limit
+        usage
+      }
+      canCreate {
+        kind
+        allowed
+        reason
+      }
+    }
+    homeSpace {
+      id
+    }
+  }
+}
+
+query ViewerPendingMemberships {
+  viewer {
+    id
+    pendingInvitations {
+      ...MembershipRequestFields
+      space {
+        id
+      }
+    }
+    pendingApplications {
+      ...MembershipRequestFields
+      space {
+        id
+      }
+    }
+  }
+}
+
+query ViewerUnread {
+  viewer {
+    id
+    unread {
+      notifications
+      byCategory {
+        category
+        count
+      }
+    }
+  }
+}
+
+query ViewerRecentSpaces($first: Int) {
+  viewer {
+    id
+    recentSpaces(first: $first) {
+      lastParticipatedAt
+      space {
+        id
+        handle
+      }
+    }
+  }
+}
+
+query PlatformConfig {
+  config {
+    platformId
+    languages
+    defaultLanguage
+    authProviders
+    features
+    authentication {
+      kratosPublicUrl
+    }
+    matrix {
+      homeserverUrl
+      serverName
+      sessionBaseUrl
+    }
+    pointers {
+      forumSpace
+      releasesCategory
+      guidanceVirtualContributor
+    }
+    versions {
+      server
+    }
+    telemetry {
+      environment
+      apm {
+        rumEnabled
+        endpoint
+      }
+      sentry {
+        enabled
+      }
+    }
+    storage {
+      maxFileSize
+      allowedMime
+    }
+    links {
+      key
+      url
+    }
+    iframeAllowlist
+    geo {
+      enabled
+      endpoint
+    }
+    visualConstraints {
+      name
+      minWidth
+      maxWidth
+      minHeight
+      maxHeight
+      aspectRatio
+      minAspectRatio
+      maxAspectRatio
+      allowedTypes
+    }
+    choiceSets {
+      id
+      namespace
+      name
+      mode
+      values {
+        id
+        value
+        sortOrder
+      }
+    }
+    postKinds {
+      kind
+      role
+      templatable
+      computed
+    }
+    notificationKinds {
+      type
+      category
+      channels
+      defaults
+      locked
+    }
+    entitlementCatalog {
+      name
+      usagePriority
+      effectiveEntitlement
+    }
+  }
+}
+
+query ViewerHosted {
+  viewer {
+    id
+    account {
+      id
+      hosted {
+        spaces {
+          id
+          handle
+        }
+        packs {
+          id
+        }
+        agents {
+          id
+        }
+      }
+    }
+  }
+}

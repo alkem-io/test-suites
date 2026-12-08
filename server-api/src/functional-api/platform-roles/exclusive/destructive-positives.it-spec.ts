@@ -1,5 +1,5 @@
 import { describe, expect, inject, test } from 'vitest';
-import { getGraphqlClient } from '@alkemio/tests-lib';
+import { getGraphqlClient } from '../_support/legacy';
 import { allowedRoles, CAPABILITIES } from '../capabilities.data';
 import { invocationFor } from '../_support/groups';
 import { classify, describeOutcome } from '../_support/outcome';
@@ -31,7 +31,8 @@ const skipped = new Set(
     .filter(Boolean)
 );
 
-describe('platform-wide positives', () => {
+// PHOENIX GAP: the destructive platform-wide positives (resets, prune, migrations) do not exist on Phoenix.
+describe.skip('platform-wide positives', () => {
   for (const capability of exclusive) {
     describe(capability.id, () => {
       const found = invocationFor(capability.id);

@@ -10,107 +10,72 @@
 // close/reload, confirm an expiry date is listed, and confirm submitting with
 // no operation selected is refused client-side with an actionable message and
 // no key created. The freshly minted key authenticating against `/rest/mcp`
-// (US1-AS3) and the expiry actually cutting authentication (US1-AS5, second
-// half) are exercised live but are not repeated here as a browser assertion —
-// they are the connection-contract / server-side halves of these criteria,
-// already covered by the MCP module's own server-side test suite
-// (`src/services/mcp-server/**`) and the `gql-live` track.
+// (US1-AS3) is exercised by the revoke file (US2-AS3 signs in with a key before
+// revoking it); the expiry actually cutting authentication (US1-AS5, second
+// half) is the server's own cover (phoenix specs/028-mcp-api-keys).
+//
+// PHOENIX: the keys are served natively (`viewer.apiKeys`, `mintApiKey`, `revokeApiKey`) and the phoenix client's
+// Security tab sends those operations (NativeMcpApiKeys.v2.graphql). The walk runs as a throwaway user of its own,
+// signed in through the form (see helpers/mcp-api-keys.helper.ts), never as the shared platform administrator.
 
 import { test, expect } from '@playwright/test';
 import {
-  acceptAllCookiesButton,
-  logInHeaderLink,
-} from '../authentication/common-authentication-page-elements';
-import { fillSecret } from '../helpers/login.helper';
-import { listMcpKeyIds, revokeMintedMcpKeys } from '../helpers/mcp-api-keys.helper';
-
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
-const adminEmail = process.env.AUTH_ADMIN_EMAIL || 'admin@alkem.io';
-const adminPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-
-const uniqueName = (label: string) =>
-  `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-const signIn = async (page: import('@playwright/test').Page) => {
-  await page.goto(baseUrl);
-  if (
-    await acceptAllCookiesButton(page)
-      .isVisible({ timeout: 3000 })
-      .catch(() => false)
-  ) {
-    await acceptAllCookiesButton(page).click();
-  }
-  if (
-    await logInHeaderLink(page)
-      .isVisible({ timeout: 5000 })
-      .catch(() => false)
-  ) {
-    await logInHeaderLink(page).click();
-  } else {
-    await page.goto(`${baseUrl}/login`);
-  }
-  await page.getByRole('textbox', { name: 'E-Mail' }).fill(adminEmail);
-  await fillSecret(
-    page.getByRole('textbox', { name: 'Password' }),
-    adminPassword
-  );
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(url => !url.pathname.startsWith('/login'), {
-    timeout: 15000,
-  });
-};
-
-const goToSecuritySettings = async (page: import('@playwright/test').Page) => {
-  // Resolve the signed-in user's own nameID from the header's "My Account"
-  // link rather than hardcoding it — keeps this spec valid regardless of
-  // which admin identity the environment seeds.
-  await page.goto(`${baseUrl}/home`);
-  const accountLink = page.getByRole('link', { name: 'My Account' });
-  await accountLink.waitFor({ state: 'visible', timeout: 15000 });
-  const href = await accountLink.getAttribute('href');
-  const nameId = href?.match(/\/user\/([^/]+)\/settings/)?.[1];
-  expect(nameId).toBeTruthy();
-  await page.goto(`${baseUrl}/user/${nameId}/settings/security`);
-  await expect(
-    page.getByRole('heading', { name: 'MCP API Keys' })
-  ).toBeVisible({ timeout: 15000 });
-};
+  createKeyDialog as createDialog,
+  goToSecuritySettings,
+  listMcpKeyIds,
+  mcpKeysHeading,
+  registerMcpKeyOwner,
+  revokeMintedMcpKeys,
+  signInThroughForm,
+  uniqueKeyName as uniqueName,
+  watchMintRequests,
+  type McpKeyOwner,
+} from '../helpers/mcp-api-keys.helper';
 
 test.describe(
   'MCP API keys — mint + one-time reveal (US1)',
   { tag: '@forge-acceptance' },
   () => {
+    let owner: McpKeyOwner;
     // Every key this file mints is revoked again: the server caps usable keys
-    // at 10 per user, so leftovers from one run block the next run's mints.
-    // Keys the admin held BEFORE this file ran are not ours to revoke.
+    // at 10 per user, so leftovers of a first attempt would block a retry's mints.
     let preexistingKeyIds: Set<string> = new Set();
     test.beforeAll(async () => {
-      preexistingKeyIds = await listMcpKeyIds(adminEmail);
+      owner = await registerMcpKeyOwner('mcp-mint');
+      preexistingKeyIds = await listMcpKeyIds(owner.actor);
     });
     test.afterAll(async () => {
-      await revokeMintedMcpKeys(adminEmail, ['A11y Key', 'Claude Desktop', 'Ephemeral Reveal', 'Expiry Key', 'No Operation Key'], preexistingKeyIds);
+      if (!owner) return;
+      await revokeMintedMcpKeys(
+        owner.actor,
+        ['A11y Key', 'Claude Desktop', 'Ephemeral Reveal', 'Expiry Key', 'No Operation Key'],
+        preexistingKeyIds
+      );
     });
 
     test.beforeEach(async ({ page }) => {
-      await signIn(page);
-      await goToSecuritySettings(page);
+      await signInThroughForm(page, owner.account.email);
+      await goToSecuritySettings(page, owner.account.handle!);
     });
 
     test('US1-AS1/AS4: creating a key reveals the value exactly once with a warning, copy control and connection recipe', async ({
       page,
     }) => {
       const keyName = uniqueName('Claude Desktop');
+      // Positive control for US1-AS6, which asserts the same watcher stays silent.
+      const mintRequestSent = watchMintRequests(page);
 
       await page.getByRole('button', { name: 'Create API key' }).click();
-      await page.getByLabel('Name').fill(keyName);
-      await page.locator('label:has-text("Read")').first().click();
-      await page.getByRole('button', { name: 'Create key' }).click();
+      await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
+      await createDialog(page).locator('label:has-text("Read")').first().click();
+      await createDialog(page).getByRole('button', { name: 'Create key' }).click();
 
       // US1-AS1 — the plaintext, the will-not-see-it-again warning, and a
       // copy control.
       await expect(
         page.getByRole('heading', { name: 'API key created' })
       ).toBeVisible();
+      expect(mintRequestSent(), 'the mint mutation went out').toBe(true);
       await expect(
         page.getByText(/you will not be able to see it again/i)
       ).toBeVisible();
@@ -145,9 +110,9 @@ test.describe(
       const keyName = uniqueName('A11y Key');
 
       await page.getByRole('button', { name: 'Create API key' }).click();
-      await page.getByLabel('Name').fill(keyName);
-      await page.locator('label:has-text("Read")').first().click();
-      await page.getByRole('button', { name: 'Create key' }).click();
+      await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
+      await createDialog(page).locator('label:has-text("Read")').first().click();
+      await createDialog(page).getByRole('button', { name: 'Create key' }).click();
 
       const keyInput = page.locator('#mcp-api-key-reveal-value');
       await expect(keyInput).toBeVisible();
@@ -175,9 +140,9 @@ test.describe(
       const keyName = uniqueName('Ephemeral Reveal');
 
       await page.getByRole('button', { name: 'Create API key' }).click();
-      await page.getByLabel('Name').fill(keyName);
-      await page.locator('label:has-text("Read")').first().click();
-      await page.getByRole('button', { name: 'Create key' }).click();
+      await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
+      await createDialog(page).locator('label:has-text("Read")').first().click();
+      await createDialog(page).getByRole('button', { name: 'Create key' }).click();
 
       const revealedValue = await page
         .locator('#mcp-api-key-reveal-value')
@@ -192,9 +157,7 @@ test.describe(
       // Still gone after a full reload of the settings page — never
       // re-fetchable, never persisted by the interface (FR-026).
       await page.reload();
-      await expect(
-        page.getByRole('heading', { name: 'MCP API Keys' })
-      ).toBeVisible({ timeout: 15000 });
+      await expect(mcpKeysHeading(page)).toBeVisible({ timeout: 15000 });
       await expect(page.getByText(revealedValue)).toHaveCount(0);
       await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
@@ -208,15 +171,17 @@ test.describe(
       const keyName = uniqueName('Expiry Key');
 
       await page.getByRole('button', { name: 'Create API key' }).click();
-      await page.getByLabel('Name').fill(keyName);
-      await page.locator('label:has-text("Read")').first().click();
+      await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
+      await createDialog(page).locator('label:has-text("Read")').first().click();
 
       await page.getByRole('button', { name: /expiry/i }).click();
-      // `.first()` can land on "today", which the create mutation refuses
-      // (expiry must be strictly in the future) — pick a day a few cells in
-      // to land safely in the future, mirroring the manual verification walk.
-      const enabledDays = page.locator('button[name="day"]:not([disabled])');
-      await enabledDays.nth(Math.min(5, (await enabledDays.count()) - 1)).click();
+      // "Today" is refused (expiry must be strictly in the future), and near the
+      // end of a month few later days are left in view: go to the next month,
+      // where every day is in the future, and pick one a few cells in.
+      await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+      const enabledDays = page.getByRole('grid').getByRole('button', { disabled: false });
+      await expect(enabledDays.nth(5)).toBeVisible();
+      await enabledDays.nth(5).click();
 
       // The dialog now shows a concrete date rather than "Never expires".
       await expect(
@@ -234,7 +199,7 @@ test.describe(
       ).trim();
       expect(selectedExpiry).not.toMatch(/never expires/i);
 
-      await page.getByRole('button', { name: 'Create key' }).click();
+      await createDialog(page).getByRole('button', { name: 'Create key' }).click();
       await page.getByRole('button', { name: 'Done', exact: true }).last().click();
 
       const row = page
@@ -268,29 +233,22 @@ test.describe(
 
       const rowsBefore = await page.locator('ul[role="list"] li').count();
 
-      // The test name claims "refused CLIENT-side", so prove it: watch for a
-      // mintMcpApiKey operation on the wire. Without this the test also passes
+      // The test name claims "refused CLIENT-side", so prove it: watch for the
+      // mint mutation on the wire. Without this the test also passes
       // when the client sends the mutation and the server rejects it — which
       // is a materially different (and slower, and noisier) behaviour.
-      let mintRequestSent = false;
-      page.on('request', request => {
-        if (
-          request.method() === 'POST' &&
-          (request.postData() ?? '').includes('mintMcpApiKey')
-        ) {
-          mintRequestSent = true;
-        }
-      });
+      // US1-AS1 is the positive control: there the same watcher sees the mint.
+      const mintRequestSent = watchMintRequests(page);
 
       await page.getByRole('button', { name: 'Create API key' }).click();
-      await page.getByLabel('Name').fill(keyName);
+      await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
       // Deliberately leave both operation checkboxes unchecked.
-      await page.getByRole('button', { name: 'Create key' }).click();
+      await createDialog(page).getByRole('button', { name: 'Create key' }).click();
 
       await expect(
         page.getByText(/choose at least one operation/i)
       ).toBeVisible();
-      expect(mintRequestSent).toBe(false);
+      expect(mintRequestSent()).toBe(false);
 
       // The dialog is still open — the mutation never fired.
       await expect(page.getByRole('dialog')).toBeVisible();

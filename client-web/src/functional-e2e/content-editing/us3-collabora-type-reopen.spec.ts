@@ -2,17 +2,18 @@
 // W2 journey 5 (docs/qa/server-rebuild/plan.md § W2), Collabora document: E9-1, E9-2.
 //
 // COOL renders the document on canvas inside an iframe, so typed text is never in
-// any DOM. The oracle is therefore the stored file: Collabora saves through
-// wopi-service `PutFile`, which overwrites the platform's file in place, and the
-// lib reads those bytes back through the storage REST endpoint and extracts the
-// paragraphs (`readOfficeDocumentText`). The footer's `Unsaved changes` → `Saved`
-// transition is only the precondition that COOL registered the edit.
+// any DOM. The oracle is therefore the stored file: Collabora saves through the
+// file service's WOPI `PutFile`, and the walk reads the bytes of the file the
+// document points at back from the file service, as the same user, and extracts
+// the paragraphs (`readOfficeDocumentText`). The footer's `Unsaved changes` →
+// `Saved` transition is only the precondition that COOL registered the edit.
 //
 //   author `space.admin` · colleague `space.member` · private Space, own seed
 //
-// Needs: Collabora (CODE) behind /browser and /cool, wopi-service and the
-// SPACE_FEATURE_OFFICE_DOCUMENTS plan. The walks FAIL, never skip, when the
-// editor cannot load: an environment without Collabora must be loud.
+// Needs: Collabora (CODE) behind /browser and /cool, the file service's WOPI
+// routes, and the SPACE_FEATURE_OFFICE_DOCUMENTS plan, which the seed assigns to
+// its Space as the platform admin. The walks FAIL, never skip, when the editor
+// cannot load: an environment without Collabora must be loud.
 
 import {
   expect,
@@ -21,15 +22,9 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import {
-  AuthorizationPrivilege,
-  readCalloutCollaboraDocument,
-  readOfficeDocumentText,
-  TestUserManager,
-  type GraphqlActor,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must, sessionActor } from '../helpers/lib-actor.helper';
+import { TestUser, TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
+import { sessionActor } from '../helpers/lib-actor.helper';
+import { readCalloutOfficeDocument, readOfficeDocumentText } from './office-document.helpers';
 import {
   openPersonaPage,
   type PersonaPage,
@@ -42,6 +37,7 @@ import {
   teardownContent,
   type SeededContent,
 } from './content-editing.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const uid = newUid();
 const AUTHOR_TEXT = `DOC ${uid}`;
@@ -70,23 +66,34 @@ test.afterAll(async () => {
   scenario = undefined;
 });
 
-/** The document as `actor` reads it: id, type, preview url (re-read every time, never cached) and privileges. */
-const documentOf = async (actor?: GraphqlActor) =>
-  must(
-    await readCalloutCollaboraDocument(seeded.calloutId, actor),
-    'readCalloutCollaboraDocument'
-  ).lookup.callout!.framing.collaboraDocument!;
+/** The document as `actor` reads it: id, type, stored file (re-read every time, never cached) and privileges. */
+const documentOf = (actor: GraphqlActor = TestUser.SPACE_ADMIN) =>
+  readCalloutOfficeDocument(seeded.calloutId, actor);
 
-/** The paragraphs of the stored file, as `actor` reads it; `previewUrl` is re-read on every call. */
+/** The paragraphs of the stored file, as `actor` reads it; the file the document points at is re-read on every call. */
 const storedParagraphs = async (page: Page): Promise<string[]> => {
   const actor = await sessionActor(page);
   const document = await documentOf(actor);
-  return (await readOfficeDocumentText(document.previewUrl!, actor)).paragraphs;
+  if (!document.contentFileId) throw new Error(`document ${document.id} has no stored file`);
+  return (await readOfficeDocumentText(document.contentFileId, actor)).paragraphs;
 };
 
 /** Focus the document (the canvas inside the editor frame) so that keystrokes reach it. */
 const focusDocument = async (frame: FrameLocator): Promise<void> => {
   await frame.locator('canvas').first().click();
+};
+
+/**
+ * Press the editor's own Save shortcut. COOL decides which one that is from the browser's USER AGENT, not from the
+ * machine the browser runs on: Cmd+S for a Mac user agent, Ctrl+S for any other. The nightly's `Desktop Chrome`
+ * device profile carries a Windows user agent, so on a Mac host `ControlOrMeta+S` (Cmd+S there) is not COOL's
+ * shortcut: COOL forwards the key to the document core, which marks the document unmodified (the footer says
+ * "Saved") without COOL uploading it, and the file is stored only when the editor closes (seen 2026-12-07 on a Mac:
+ * no `UI_Save`, no WOPI PutFile until the dialog closed).
+ */
+const saveDocument = async (page: Page): Promise<void> => {
+  const macUserAgent = await page.evaluate(() => /Macintosh|Mac OS X/.test(navigator.userAgent));
+  await page.keyboard.press(macUserAgent ? 'Meta+S' : 'Control+S');
 };
 
 const closeDocument = async (dialog: Locator): Promise<void> => {
@@ -103,8 +110,9 @@ test.describe('W2 journey 5 — a Collabora document is typed into, then reopene
     expect(first.id, 'the callout frames the seeded document').toBe(
       seeded.collaboraDocumentId
     );
+    expect(first.contentFileId, 'the seeded document has a stored file').not.toBeNull();
     expect(
-      await readOfficeDocumentText(first.previewUrl!),
+      await readOfficeDocumentText(first.contentFileId!, TestUser.SPACE_ADMIN),
       'the seeded document is stored blank'
     ).toEqual({
       paragraphs: [],
@@ -116,12 +124,12 @@ test.describe('W2 journey 5 — a Collabora document is typed into, then reopene
     await page.keyboard.type(AUTHOR_TEXT);
     // The footer STARTS at "Saved", so only the transition means anything: COOL registered the edit...
     await expect(saveStatus(dialog, 'Unsaved changes')).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+S');
+    await saveDocument(page);
     // ...and then reported the save.
     await expect(saveStatus(dialog, 'Saved')).toBeVisible();
 
     // Guards: a save never stored, stored to another file, or a WOPI token issued for the wrong document.
-    // The stored paragraph equals the marker exactly; `previewUrl` is re-read on every poll.
+    // The stored paragraph equals the marker exactly; the document's file pointer is re-read on every poll.
     await expect
       .poll(() => storedParagraphs(page), {
         message: 'the stored file holds the typed paragraph',
@@ -141,9 +149,9 @@ test.describe('W2 journey 5 — a Collabora document is typed into, then reopene
       // Precondition: the member may write the document (CONTRIBUTE); a member without UPDATE_CONTENT would be refused PutFile.
       const mine = await documentOf(await sessionActor(member.page));
       expect(
-        mine.authorization?.myPrivileges,
+        mine.privileges,
         'a member holds UPDATE_CONTENT on the document'
-      ).toContain(AuthorizationPrivilege.UpdateContent);
+      ).toContain('UPDATE_CONTENT');
 
       const { dialog, frame } = await openDocument(member.page, seeded);
       await focusDocument(frame);
@@ -151,7 +159,7 @@ test.describe('W2 journey 5 — a Collabora document is typed into, then reopene
       await member.page.keyboard.press('Enter');
       await member.page.keyboard.type(MEMBER_TEXT);
       await expect(saveStatus(dialog, 'Unsaved changes')).toBeVisible();
-      await member.page.keyboard.press('ControlOrMeta+S');
+      await saveDocument(member.page);
       await expect(saveStatus(dialog, 'Saved')).toBeVisible();
 
       // Read as the member. COOL saves the WHOLE document, so a session that had loaded a stale or blank file would have

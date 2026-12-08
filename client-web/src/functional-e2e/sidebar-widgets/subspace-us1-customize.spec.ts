@@ -8,7 +8,7 @@
 // too, so a red case never cascades into the next file.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { TestUserManager } from '@alkemio/tests-lib';
-import { SidebarWidget } from '@alkemio/tests-lib';
+import { SidebarWidget } from './sidebar-widgets.helpers';
 import {
   columnOrder,
   keyboardDrag,
@@ -272,22 +272,23 @@ test.describe('086 US1 — admin customizes the subspace sidebar once for every 
 
   test('S-10 — a hidden first phase stays authoritative for the page and the editor', async () => {
     const f = fixture!;
+    // Phoenix keeps ONE list per subspace (`settings.subspace_sidebar`, see readSidebar), where the legacy server
+    // read the first phase's: hiding the first phase must leave that list in charge of the editor and the page.
     const before = (await readPhases(f.alpha.id)).phases;
+    const storedBefore = await readSidebar(f.alpha.id);
     await updatePhaseSettings(before[0].id, { visible: false });
 
     await openSettingsLayout(admin, f.alpha.url);
     const dialog = await openCustomizeSidebar(admin);
-    expect(await selectedWidgets(dialog)).toEqual(
-      labelsOf(before[0].settings.sidebar)
-    );
+    expect(await selectedWidgets(dialog)).toEqual(labelsOf(storedBefore));
     await toggle(dialog, WIDGET_LABEL[SidebarWidget.AddUser]).check();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toBeHidden();
 
     const after = (await readPhases(f.alpha.id)).phases;
     expect(after[0].settings.visible).toBe(false);
-    expect(after[0].settings.sidebar).toEqual([
-      ...before[0].settings.sidebar,
+    expect(await readSidebar(f.alpha.id)).toEqual([
+      ...storedBefore,
       SidebarWidget.AddUser,
     ]);
     expect(after[1].settings.sidebar).toEqual(before[1].settings.sidebar);

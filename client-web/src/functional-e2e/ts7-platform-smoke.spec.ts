@@ -9,7 +9,7 @@
 // NODE_ENV=development on the login-origin / id-token-hint code paths).
 
 import { test, expect } from '@playwright/test';
-import { readPlatformServiceVersions } from '@alkemio/tests-lib';
+import { listSpaces, readPlatformConfig } from '@alkemio/tests-lib';
 import {
   navigateToLoginPageFromMenu,
 } from './authentication/login-page-objects';
@@ -19,11 +19,11 @@ import {
 } from './identity-flows/signin-page-objects';
 import { expectSignedIn } from './my-dashboard/my-dashboard-page-objects';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
-const serverHealthUrl =
-  process.env.ALKEMIO_SERVER_HEALTH_URL || 'http://localhost:4000/health/ready';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
+// Phoenix: core's liveness is served on the gateway at /healthz.
+const serverHealthUrl = process.env.ALKEMIO_SERVER_HEALTH_URL || `${baseUrl}/healthz`;
 const adminEmail = process.env.AUTH_ADMIN_EMAIL || 'admin@alkem.io';
-const adminPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
+const adminPassword = process.env.AUTH_TEST_HARNESS_PASSWORD || 'dev-only-Alkemio-account';
 
 test.describe(
   'TS7 upgrade — platform behavior unchanged (US2)',
@@ -47,19 +47,17 @@ test.describe(
             timeout: 10_000,
           })
           .toBe(200);
-        const body = await (await request.get(serverHealthUrl)).json();
-        expect(body.status).toBe('ok');
+        const body = await (await request.get(serverHealthUrl)).text();
+        expect(body.trim()).toBe('ok');
       }
     );
 
-    test('US2-AS2: an anonymous caller reads the platform metadata on the public endpoint', async () => {
-      // Anonymous, on the PUBLIC GraphQL endpoint: the first thing a signed-out
-      // visitor's client asks the server.
-      const response = await readPlatformServiceVersions({ anonymous: 'public' });
-      expect(response.status).toBe(200);
+    test('US2-AS2: an anonymous caller reads the platform configuration', async () => {
+      // Anonymous: the first thing a signed-out visitor's client asks the server (Phoenix `config`).
+      const response = await readPlatformConfig('anonymous');
       expect(response.error).toBeUndefined();
-      const services = response.data?.platform?.metadata?.services ?? [];
-      expect(services.map(service => service.name)).toContain('alkemio-server');
+      expect(response.data?.config.languages).toContain('en');
+      expect(response.data?.config.authentication.kratosPublicUrl).not.toBe('');
     });
 
     // Known defect (W2 Tier 0 item 8, reproduced 2026-11-12): the deployed
@@ -68,12 +66,11 @@ test.describe(
     // the version is read from the npm environment. Defect record for the
     // lead: test-suites#724. Un-skip when the deployed server reports its
     // version.
-    test.skip('US2-AS2b: the public platform metadata reports the server version (test-suites#724)', async () => {
-      const response = await readPlatformServiceVersions({ anonymous: 'public' });
-      const server = response.data?.platform?.metadata?.services?.find(
-        service => service.name === 'alkemio-server'
-      );
-      expect(server?.version).toMatch(/^\d+\.\d+\.\d+/);
+    // PHOENIX GAP: `config.versions` is null on the local stack (re-checked 2026-12-07, Phoenix 78226a9: the
+    // anonymous `config` read answers `versions: null`).
+    test.skip('US2-AS2b: the platform configuration reports the server version (test-suites#724)', async () => {
+      const response = await readPlatformConfig('anonymous');
+      expect(response.data?.config.versions?.server).toMatch(/^\d+\.\d+\.\d+/);
     });
 
     test('US2-AS3: login page renders and the local admin can sign in', async ({
@@ -106,16 +103,24 @@ test.describe(
       await page.goto(`${baseUrl}/home`);
       await expect(page).toHaveURL(/\/home/);
 
-      await expect(
-        page.getByRole('heading', { name: /Explore Spaces/i })
-      ).toBeVisible({ timeout: 10000 });
-
-      // The Explore block is rendered by the upgraded client bundle. Its
-      // "Explore all Spaces" action is present regardless of how many spaces
-      // the environment holds (a fresh env lists none).
-      await expect(
-        page.getByRole('button', { name: /Explore all Spaces/i })
-      ).toBeVisible();
+      // The dashboard has two renderings, chosen by the same read the client makes
+      // (`spaces(filter: { membership: true })`): with a membership, "Recent Spaces" and its
+      // "Explore all your Spaces" link; with none (the admin of a freshly seeded stack, where this
+      // canary runs first), the welcome state and "Explore Spaces".
+      const memberships = await listSpaces(
+        { email: adminEmail, password: adminPassword },
+        { membership: true },
+        1
+      );
+      expect(memberships.error, 'reading the admin\'s memberships').toBeUndefined();
+      if (memberships.data?.spaces.edges.length) {
+        await expect(page.getByRole('heading', { name: 'Recent Spaces' })).toBeVisible({ timeout: 10000 });
+        await expect(page.getByRole('button', { name: /Explore all your Spaces/i })).toBeVisible();
+      } else {
+        await expect(page.getByRole('heading', { name: 'Welcome to Alkemio' })).toBeVisible({ timeout: 10000 });
+        await expect(page.getByRole('heading', { name: 'Explore Spaces' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Explore all Spaces', exact: true })).toBeVisible();
+      }
     });
   }
 );

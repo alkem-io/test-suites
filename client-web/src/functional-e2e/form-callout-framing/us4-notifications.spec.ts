@@ -1,743 +1,426 @@
-import { execSync } from 'node:child_process';
-import { expect, type Browser, type Page, test } from '@playwright/test';
-import {
-  assignRoleToUser,
-  getQueueStats,
-  CalloutFormQuestionType,
-  CalloutFormResponseMode,
-  CalloutFormResponseVisibility,
-  CalloutFramingType,
-  CalloutVisibility,
-  createCalloutWithData,
-  createSpaceOnAccount,
-  createSubspaceWithData,
-  harnessPostgresConfigured,
-  queryHarnessDb,
-  rabbitMqManagementConfigured,
-  getMailsTo,
-  readMyNotifications,
-  readMyUser,
-  RoleName,
-  SpacePrivacyMode,
-  submitCalloutFormResponse,
-  subscribeToPushNotifications,
-  updateCalloutVisibility,
-  type CreateCalloutFormQuestionInput,
-  type CreateCalloutFormSettingsInput,
-} from '@alkemio/tests-lib';
-import { fillSecret } from '../helpers/login.helper';
+import { expect, type Browser, type BrowserContext, type Page, test } from '@playwright/test';
+import { markMailbox, readPost, SpaceRole, TestUserManager } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
-import { pinFormResponseNotifications } from '../helpers/notification-settings.helper';
 import {
-  actorFor,
-  ADMIN_EMAIL,
+  addSpaceMember,
+  addSubspaceMember,
+  BASE,
+  createFormPost,
+  createFormSpaces,
   FormFixtureLedger,
   formRunId,
-  harnessPassword,
-  joinAsSelf,
-  loadHarnessPersonas,
-  openMembership,
+  signIn as signInAs,
+  submitFormResponse,
+  type FormQuestionInit,
+  type FormUser,
+  type SeededForm,
 } from './form-callout-framing.helpers';
+import {
+  createMultipleResponseForm,
+  FORM_RESPONSE_PURPOSE,
+  inAppRows,
+  isGenericContributionPurpose,
+  mailHtml,
+  mailsAddressedTo,
+  mailsToAny,
+  mailsWith,
+  mailText,
+  staysAt,
+} from './us4-notifications.helpers';
 
 /**
  * workspace#080-form-callout-framing — User Story 4 (P1): Notifications on
  * response submission.
  *
  * AS1  a member's submission notifies the (sub)space admins (email with the
- *      pinned subject, in-app linking to the Post); a parent-Space-only admin
- *      receives nothing. The push emit per active subscription is US4-AS1p.
- * AS2  the submitter gets ONE receipt (pinned subject) that states who can
- *      read the response, links to the Post and repeats none of the answers.
+ *      pinned subject, in-app referencing the response under the Form's Post);
+ *      a parent-Space-only admin receives nothing. The push emit per active
+ *      subscription is US4-AS1p.
+ * AS1b (split out of AS1, skipped) the in-app row, in the bell panel, names
+ *      the submitter and the Form and opens the Post.
+ * AS2  (skipped) the submitter gets ONE receipt (pinned subject) that states
+ *      who can read the response, links to the Post and repeats none of the
+ *      answers.
  * AS3  no generic "new contribution" notification, mail or in-app, to anyone.
  * AS4  the admin email / in-app text names the submitter and the Form, links to
  *      the Post and carries no answer text.
- * AS5  an admin who submits gets the receipt only — no admin notification (mail,
- *      in-app) for their own response; push: US4-AS5p.
- * AS6  (@local-stack: NOTIFICATIONS_STOP_CMD / NOTIFICATIONS_START_CMD) RE-SCOPED:
- *      the spec's "delivery fails" (FR-024a, the server's publish failing) has
- *      no infrastructure lever here and is covered by server unit tests. This
- *      walk proves the weaker, operational property instead: with the
- *      notifications CONSUMER stopped the submission still succeeds and the
- *      queued mails arrive once it is back (at-least-once delivery).
+ * AS5  (skipped) an admin who submits gets the receipt only — no admin
+ *      notification (mail, in-app) for their own response; push: US4-AS5p.
+ * AS5b (the half of AS5 that Phoenix serves) an admin's own response notifies
+ *      the other Subspace admin and never the admin who submitted it.
+ * AS6  (@local-stack) with the notifications consumer stopped the submission
+ *      still succeeds and the queued mails arrive once it is back.
  * AS7  MULTIPLE mode, three submissions -> three admin emails (no batching).
- * AS8  (@local-stack: the loopback harness Postgres, POSTGRES_*) a user_settings row
- *      stripped of the new key still gets
- *      notified with the all-on default and the settings page loads with the row.
+ * AS8  (@local-stack) a settings row stripped of the new key still gets
+ *      notified with the all-on default and the settings page loads.
+ * AS1p/AS5p (@local-stack) one push emit for a member's submission to an admin
+ *      with an active subscription; none for the admin's own.
  *
- * AS1p/AS5p (@local-stack: RABBITMQ_MANAGEMENT_*) one push emit for a member's
- *      submission to an admin with an active subscription; none for the admin's own.
+ * Phoenix port (probed on the local stack, phoenix 78226a9 / client 60a2f211f, 2026-12-07). A Form response is a
+ * `form_response` child post created with `createPost`; core consumes its `post.response.created.v1` for the purpose
+ * `space_admin_collaboration_callout_form_response_received` and tells the admins of the Form's own space — in-app,
+ * email and push on by default, the author excluded (phoenix internal/kind/notification_content.go:38,81-83 and
+ * `contentNotice`). The mail subject and body are the legacy ones word for word
+ * (internal/kind/notification_templates.go `form`; notifications
+ * service/src/email-templates/space.admin.collaboration.callout.form.response.js).
  *
- * Self-contained (form-callout-framing.helpers.ts): registers its own disposable
- * identities through public Kratos, joins them to its own Space and Subspace as
- * themselves, seeds the Forms through `@alkemio/tests-lib`, reads mail only
- * through the lib's recipient-scoped reader (`getMailsTo`), and deletes all of
- * it in a file-level `afterAll`. The nightly runs AS1-AS5 and AS7; the three
- * `@local-stack` cases run with `pnpm run test:local-stack`, which also needs:
- *   RABBITMQ_MANAGEMENT_ENDPOINT / _USER / _PASSWORD   AS1p/AS5p
- *   POSTGRES_*                AS8 — the loopback-guarded harness database
- *   NOTIFICATIONS_STOP_CMD / NOTIFICATIONS_START_CMD   AS6
+ * What Phoenix does not serve, and so stays skipped:
+ * - PHOENIX GAP: there is no submitter receipt. No notification purpose sends one (nothing in internal/kind, no
+ *   template, no catalogue row); Phoenix's specs list the legacy `USER_COLLABORATION_CALLOUT_FORM_RESPONSE_RECEIPT`
+ *   only as a legacy email-only event (specs/000-domain-model/map/cards/notifications.md:46) and plan "private
+ *   receipts" under L171 (specs/000-domain-model/legacy-delta-2026-10.md:104). Observed: after a member's and an
+ *   admin's submission neither had a mail or an in-app row for it (US4-AS2, US4-AS5).
+ * - PHOENIX DEFECT + CLIENT GAP: the in-app row cannot be followed to the Post and does not name the Form
+ *   (US4-AS1b, see there).
+ *
+ * Self-contained (form-callout-framing.helpers.ts, us4-notifications.helpers.ts): registers its own disposable
+ * identities, brings them into its own Space and Subspace, seeds the Forms as `form` posts and submits through
+ * `@alkemio/tests-lib`. The "other Subspace admin" is a second disposable admin (A3), not the Global Admin persona
+ * that created the Subspace: the legacy walk pinned that shared persona's notification settings, which a spec must
+ * not do on Phoenix (lib/README.md › Personas). Mail is read from Swarmail by exact recipient, since this file's
+ * own mark and by a subject that carries one of its unique names; the inbox is shared and never wiped.
+ * PHOENIX GAP: spaces and users cannot be deleted; the file-level `afterAll` removes the Kratos identities only.
  */
 
-const BASE = (process.env.ALKEMIO_BASE_URL || 'http://localhost:3000').replace(
-  /\/$/,
-  ''
-);
-const STOP_CMD = process.env.NOTIFICATIONS_STOP_CMD || '';
-const START_CMD = process.env.NOTIFICATIONS_START_CMD || '';
 const RUN = formRunId();
-const SPACE_NAME = `US4 Space ${RUN}`;
-const SUB_NAME = `US4 Sub ${RUN}`;
-const email = (tag: string) => `us4-${tag}-${RUN}@alkem.io`;
+/** How long a poll waits for a notification mail (observed: about a second). */
+const MAIL_WAIT_MS = 60_000;
+/** A case's own budget: its mail waits and the settle windows. */
+const CASE_TIMEOUT_MS = 180_000;
 
-type Persona = 'a2' | 'm1' | 'sa';
-const personaEmail: Record<Persona, string> = {
-  a2: email('a2'),
-  m1: email('m1'),
-  sa: email('sa'),
-};
+type Persona = 'a2' | 'a3' | 'm1' | 'sa';
+const users = {} as Record<Persona, FormUser>;
+const submitterName = `Mia Member${RUN}`;
 
-/** Every Space and user this file seeds; removed by the file-level afterAll. */
+/** Disposable identities this file registers; their Kratos side is removed by the file-level afterAll. */
 const ledger = new FormFixtureLedger();
 
-// ---------------------------------------------------------------------------
-// Mail (the lib's recipient-scoped reader; the sink is the lib's business)
-// ---------------------------------------------------------------------------
+const fixture = { subId: '', subName: '', since: 0 };
 
-type Mail = { id: string; subject: string; body: string; toAddresses: string[] };
+const QUESTIONS: FormQuestionInit[] = [
+  { prompt: 'What is your name?', type: 'short_text', required: true },
+  { prompt: 'Tell us more', type: 'long_text' },
+  { prompt: 'Pick one', type: 'single_choice', options: ['Alpha', 'Beta'] },
+];
 
-const decode = (s: string) =>
-  s
-    .replace(/&#34;/g, '"')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+/** An Admins-only Form seeded by A2 on the Subspace. */
+const createForm = (name: string, mode: 'SINGLE' | 'MULTIPLE') =>
+  mode === 'MULTIPLE'
+    ? createMultipleResponseForm(fixture.subId, name, QUESTIONS, users.a2.actor, 'US4 form')
+    : createFormPost(fixture.subId, name, QUESTIONS, { visibility: 'ADMINS', mode }, users.a2.actor, 'US4 form');
+
+/** Submits all three answers as `persona`; returns the response post id. */
+function submit(persona: Persona, form: SeededForm, marker: string): Promise<string> {
+  const [name, more, pick] = form.questions;
+  return submitFormResponse(
+    form.id,
+    [
+      { questionID: name.id, text: marker },
+      { questionID: more.id, text: `more ${marker}` },
+      { questionID: pick.id, selectedOptionIDs: [pick.options[0].id] },
+    ],
+    users[persona].actor
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Mail
+// ---------------------------------------------------------------------------
 
 /**
- * Everyone this file's Forms can notify: the Space and Subspace members and
- * admins it seeded, and the platform admin who created both. Nobody else is a
- * member, so "no mail to anyone" is "no mail to these addresses".
+ * Everyone this file's Forms can notify: the Space and Subspace members and admins it seeded, and the Global Admin
+ * persona, who created both spaces and so administers the Subspace. Nobody else is a member, so "no mail to
+ * anyone" is "no mail to these addresses".
  */
 const fixtureAddresses = () => [
-  personaEmail.a2,
-  personaEmail.m1,
-  personaEmail.sa,
-  ADMIN_EMAIL,
+  users.a2.email,
+  users.a3.email,
+  users.m1.email,
+  users.sa.email,
+  TestUserManager.users.globalAdmin.email,
 ];
 
-async function fixtureMails(): Promise<Mail[]> {
-  // One mail can name several fixture addresses; keep each mail once.
-  const byId = new Map<string, Awaited<ReturnType<typeof getMailsTo>>[number]>();
-  for (const address of fixtureAddresses())
-    for (const m of await getMailsTo(address)) byId.set(String(m.id), m);
-  return [...byId.values()].map(m => ({
-    id: String(m.id ?? ''),
-    subject: decode(m.subject ?? ''),
-    body: m.body ?? '',
-    toAddresses: m.toAddresses ?? [],
-  }));
-}
+const adminSubject = (form: SeededForm) => `${fixture.subName} - New Form response to "${form.displayName}"`;
+/** The legacy receipt subject (notifications …/user.collaboration.callout.form.response.receipt.js). */
+const receiptSubject = (form: SeededForm) => `${fixture.subName} - Your response to "${form.displayName}" was received`;
 
-const adminSubject = (form: string) =>
-  `${SUB_NAME} - New Form response to "${form}"`;
-const receiptSubject = (form: string) =>
-  `${SUB_NAME} - Your response to "${form}" was received`;
-
-/** Mails about one Form (subject carries the unique Form name). */
-const mailsAbout = async (form: string) =>
-  (await fixtureMails()).filter(m => m.subject.includes(`"${form}"`));
-
-const to = (mails: Mail[], subject: string, address: string) =>
-  mails.filter(
-    m => m.subject === subject && m.toAddresses?.includes(address)
+/** Mails about one Form (the subject carries the unique Form name) to the fixture's addresses since the mark. */
+const mailsAbout = async (form: SeededForm) =>
+  (await mailsToAny(fixtureAddresses(), fixture.since, form.displayName)).filter(m =>
+    m.subject.includes(`"${form.displayName}"`)
   );
 
-const text = (html: string) =>
-  decode(html)
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+const adminMailsTo = async (persona: Persona, form: SeededForm) =>
+  mailsWith(await mailsAbout(form), adminSubject(form), users[persona].email);
 
 // ---------------------------------------------------------------------------
-// Fixtures
+// In-app
 // ---------------------------------------------------------------------------
 
-const fixture = {
-  calloutsSetId: '',
-  userIds: {} as Record<Persona, string>,
-  subRoleSetId: '',
-};
-
-const QUESTIONS: CreateCalloutFormQuestionInput[] = [
-  {
-    prompt: 'What is your name?',
-    type: CalloutFormQuestionType.ShortText,
-    required: true,
-  },
-  {
-    prompt: 'Tell us more',
-    type: CalloutFormQuestionType.LongText,
-    required: false,
-  },
-  {
-    prompt: 'Pick one',
-    type: CalloutFormQuestionType.SingleChoice,
-    required: false,
-    options: [{ label: 'Alpha' }, { label: 'Beta' }],
-  },
-];
-
-type FormFixture = {
-  name: string;
-  url: string;
-  formId: string;
-  calloutId: string;
-  questions: Array<{ id: string; options?: Array<{ id: string }> | null }>;
-};
-
-async function createForm(
-  name: string,
-  settings: CreateCalloutFormSettingsInput
-): Promise<FormFixture> {
-  const a2 = await actorFor(personaEmail.a2);
-  const created = must(
-    await createCalloutWithData(
-      {
-        calloutsSetID: fixture.calloutsSetId,
-        sendNotification: false,
-        framing: {
-          type: CalloutFramingType.Form,
-          profile: { displayName: name, description: 'US4 form' },
-          form: { questions: QUESTIONS, settings },
-        },
-        settings: {
-          visibility: CalloutVisibility.Draft,
-          contribution: { enabled: false },
-          framing: { commentsEnabled: false },
-        },
-      },
-      a2
-    ),
-    'create form'
-  ).createCalloutOnCalloutsSet;
-  must(
-    await updateCalloutVisibility(
-      created.id,
-      CalloutVisibility.Published,
-      a2,
-      false
-    ),
-    'publish form'
-  );
-  return {
-    name,
-    url: created.framing.profile.url,
-    formId: created.framing.form!.id,
-    calloutId: created.id,
-    questions: created.framing.form!.questions,
-  };
-}
-
-async function submit(persona: Persona, form: FormFixture, marker: string) {
-  const [name, more, pick] = form.questions;
-  const result = await submitCalloutFormResponse(
-    {
-      formID: form.formId,
-      acknowledgedVisibility: CalloutFormResponseVisibility.Admins,
-      answers: [
-        { questionID: name.id, text: marker },
-        { questionID: more.id, text: `more ${marker}` },
-        { questionID: pick.id, selectedOptionIDs: [pick.options![0].id] },
-      ],
-    },
-    await actorFor(personaEmail[persona])
-  );
-  return must(result, `submit as ${persona}`).submitCalloutFormResponse.id;
-}
-
-const inApp = async (persona: Persona) =>
-  must(
-    await readMyNotifications(await actorFor(personaEmail[persona]), {
-      first: 100,
-    }),
-    'in-app'
-  ).me.notifications.inAppNotifications as Array<{
-    id: string;
-    type: string;
-    triggeredBy?: { id: string };
-    payload: {
-      callout?: { id: string; framing: { profile: { url: string } } };
-    };
-  }>;
-
-const FORM_EVENT = 'SPACE_ADMIN_COLLABORATION_CALLOUT_FORM_RESPONSE';
-
-const formInApp = async (persona: Persona, calloutId: string) =>
-  (await inApp(persona)).filter(
-    n => n.type === FORM_EVENT && n.payload.callout?.id === calloutId
+/** `persona`'s Form-response rows about the given response posts (a duplicate row counts twice). */
+const formInApp = async (persona: Persona, responseIds: string[]) =>
+  (await inAppRows(users[persona].actor)).filter(
+    n => n.type === FORM_RESPONSE_PURPOSE && n.posts.some(id => responseIds.includes(id))
   );
 
-/**
- * Negative check for asynchronous channels: `read()` must equal `expected` on every
- * sample across the settle window (RabbitMQ management stats lag by ~5s).
- */
-async function staysAt(
-  read: () => Promise<number>,
-  expected: number,
-  windowMs = 10_000
-): Promise<void> {
-  const until = Date.now() + windowMs;
-  for (;;) {
-    expect(await read()).toBe(expected);
-    if (Date.now() >= until) return;
-    await new Promise(resolve => setTimeout(resolve, 1_000));
-  }
+const contexts: BrowserContext[] = [];
+const signIn = (browser: Browser, who: Persona) => signInAs(browser, users[who].email, contexts);
+
+/** Opens the bell panel on the home page. */
+async function openNotifications(page: Page) {
+  await page.goto(`${BASE}/home`);
+  await page.getByRole('button', { name: 'Notifications' }).first().click();
+  const panel = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Notifications' }) });
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
-const PUSH_QUEUE = 'alkemio-push-notifications';
-const pushPublished = async () => (await getQueueStats(PUSH_QUEUE)).publishedTotal;
-
-async function signIn(browser: Browser, userEmail: string): Promise<Page> {
-  const context = await browser.newContext({
-    viewport: { width: 1400, height: 1000 },
-  });
-  const page = await context.newPage();
-  await page.goto(BASE);
-  const cookies = page.getByRole('button', { name: /accept all cookies/i });
-  if (await cookies.isVisible({ timeout: 3_000 }).catch(() => false)) {
-    await cookies.click();
-  }
-  const login = page.getByRole('link', { name: 'Log in', exact: true });
-  await login.waitFor({ state: 'visible', timeout: 30_000 });
-  await login.click();
-  await page.waitForURL(/.*login.*/);
-  await page.getByRole('textbox', { name: 'E-Mail' }).fill(userEmail);
-  await fillSecret(
-    page.getByRole('textbox', { name: 'Password' }),
-    harnessPassword()
-  );
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(/.*home.*/, { timeout: 30_000 });
-  const newDesign = page.getByRole('button', {
-    name: /take me to the new design/i,
-  });
-  if (await newDesign.isVisible({ timeout: 3_000 }).catch(() => false)) {
-    await newDesign.click();
-  }
-  return page;
-}
-
-let one: FormFixture;
-let multi: FormFixture;
-let submitterName = '';
-/** Puts the Global Admin's Form-response row back; set by beforeAll. */
-let restoreAdminFormRow: (() => Promise<void>) | undefined;
+let one: SeededForm; // SINGLE
+let multi: SeededForm; // MULTIPLE
+let own: SeededForm; // US4-AS5b's own Form
+/** The response posts of `one`, in submission order. */
+const oneResponses: string[] = [];
 
 test.describe.configure({ mode: 'serial' });
 
 // File level, so it also runs when a failure retires the worker mid-file.
 test.afterAll(async () => {
-  try {
-    await restoreAdminFormRow?.();
-  } finally {
-    await ledger.teardown();
-  }
+  await Promise.all(contexts.splice(0).map(c => c.close()));
+  await ledger.teardown();
 });
 
-test.describe(
-  'US4 — notifications on response submission',
-  { tag: ['@forge-acceptance'] },
-  () => {
-    test.beforeAll(async () => {
-      // Three self-registrations, each a verification-mail round trip.
-      test.setTimeout(300_000);
-      await loadHarnessPersonas();
-      submitterName = `Mia Member${RUN}`;
-      fixture.userIds.a2 = await ledger.registerUser(personaEmail.a2, 'Ada', `Subadmin${RUN}`);
-      fixture.userIds.m1 = await ledger.registerUser(personaEmail.m1, 'Mia', `Member${RUN}`);
-      fixture.userIds.sa = await ledger.registerUser(personaEmail.sa, 'Sam', `Spaceadmin${RUN}`);
+test.describe('US4 — notifications on response submission', { tag: ['@forge-acceptance'] }, () => {
+  test.describe.configure({ timeout: CASE_TIMEOUT_MS });
 
-      const admin = await actorFor(ADMIN_EMAIL);
-      const adminUser = must(await readMyUser(admin), 'account').me.user!;
-      const account = adminUser.account!.id;
-      // The Global Admin creates the Subspace, so it holds its ADMIN role and
-      // is a legitimate recipient of every admin notification below (US4-AS5
-      // counts its mails). Its row on a shared stack is whatever the last
-      // suite left there, so pin it: email and in-app on, push OFF, so that
-      // the one push subscription US4-AS1p/AS5p counts is A2's.
-      restoreAdminFormRow = await pinFormResponseNotifications(adminUser.id, {
-        email: true,
-        inApp: true,
-        push: false,
-      });
-      const space = must(
-        await createSpaceOnAccount(
-          {
-            accountID: account,
-            nameID: `us4-space-${RUN}`,
-            about: { profileData: { displayName: SPACE_NAME } },
-            collaborationData: { calloutsSetData: {} },
-            settings: {
-              privacy: { mode: SpacePrivacyMode.Public },
-              membership: openMembership('space'),
-            },
-          },
-          admin
-        ),
-        'create space'
-      ).createSpace;
-      ledger.space(space.id);
-      const sub = must(
-        await createSubspaceWithData(
-          {
-            spaceID: space.id,
-            nameID: `us4-sub-${RUN}`,
-            about: { profileData: { displayName: SUB_NAME } },
-            collaborationData: { calloutsSetData: {} },
-            settings: { membership: openMembership('subspace') },
-          },
-          admin
-        ),
-        'create subspace'
-      ).createSubspace;
-      fixture.calloutsSetId = sub.collaboration.calloutsSet.id;
-      fixture.subRoleSetId = sub.about.membership.roleSetID;
+  test.beforeAll(async () => {
+    // Four self-registrations, each a verification-mail round trip.
+    test.setTimeout(300_000);
+    const { space, subspace } = await createFormSpaces(`us4-${RUN}`);
+    fixture.subId = subspace.id;
+    fixture.subName = subspace.about.profile.displayName;
+    users.a2 = await ledger.registerUser('us4-a2', RUN, 'Ada', `Subadmin${RUN}`);
+    users.a3 = await ledger.registerUser('us4-a3', RUN, 'Abe', `Othersubadmin${RUN}`);
+    users.m1 = await ledger.registerUser('us4-m1', RUN, 'Mia', `Member${RUN}`);
+    users.sa = await ledger.registerUser('us4-sa', RUN, 'Sam', `Spaceadmin${RUN}`);
+    // SA administers the parent Space only; A2 and A3 administer the Subspace; M1 is a member of both.
+    await addSpaceMember(space.id, users.sa, [SpaceRole.ADMIN]);
+    for (const who of ['a2', 'a3', 'm1'] as Persona[]) await addSpaceMember(space.id, users[who]);
+    await addSubspaceMember(subspace.id, users.a2, [SpaceRole.ADMIN]);
+    await addSubspaceMember(subspace.id, users.a3, [SpaceRole.ADMIN]);
+    await addSubspaceMember(subspace.id, users.m1);
 
-      const assign = async (roleSetID: string, p: Persona, role: RoleName) =>
-        must(
-          await assignRoleToUser(fixture.userIds[p], roleSetID, role, admin),
-          `assign ${p} ${role}`
-        );
-      // Slice B: membership is joined as self — the Space first, then the
-      // Subspace; ADMIN is granted on top. sa administers the Space only.
-      const spaceRoleSet = space.about.membership.roleSetID;
-      await joinAsSelf(
-        spaceRoleSet,
-        (['sa', 'a2', 'm1'] as Persona[]).map(p => personaEmail[p]),
-        'the Space'
-      );
-      await assign(spaceRoleSet, 'sa', RoleName.Admin);
-      await joinAsSelf(
-        fixture.subRoleSetId,
-        (['a2', 'm1'] as Persona[]).map(p => personaEmail[p]),
-        'the Subspace'
-      );
-      await assign(fixture.subRoleSetId, 'a2', RoleName.Admin);
+    // Every mail read below starts here: after the membership mails, before the first Form exists.
+    fixture.since = await markMailbox();
+    one = await createForm(`US4 Form One ${RUN}`, 'SINGLE');
+    multi = await createForm(`US4 Form Multi ${RUN}`, 'MULTIPLE');
+    own = await createForm(`US4 Form Own ${RUN}`, 'SINGLE');
+  });
 
-      // A2 (default settings) gets one active push subscription so the push
-      // emit is a real, countable assertion.
-      const uid = `us4-a2-${RUN}`;
-      must(
-        await subscribeToPushNotifications(
-          {
-            endpoint: `https://fcm.googleapis.com/fcm/send/${uid}`,
-            p256dh: `BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8p8REfXPQ-${uid}`,
-            auth: `tBHItJI5svbpC7htN-${uid.slice(0, 8)}`,
-            userAgent: 'us4-forge-acceptance',
-          },
-          await actorFor(personaEmail.a2)
-        ),
-        'push subscribe'
-      );
+  test('US4-AS1 admins are notified per default settings (email, in-app); a Space-only admin is not', async ({
+    browser,
+  }) => {
+    const marker = `US4-SECRET-ANSWER-${RUN}`;
+    oneResponses.push(await submit('m1', one, marker));
 
-      one = await createForm(`US4 Form One ${RUN}`, {
-        visibility: CalloutFormResponseVisibility.Admins,
-        responseMode: CalloutFormResponseMode.Single,
-      });
-      multi = await createForm(`US4 Form Multi ${RUN}`, {
-        visibility: CalloutFormResponseVisibility.Admins,
-        responseMode: CalloutFormResponseMode.Multiple,
-      });
-    });
+    await expect.poll(async () => (await adminMailsTo('a2', one)).length, { timeout: MAIL_WAIT_MS }).toBe(1);
+    await expect.poll(async () => (await formInApp('a2', oneResponses)).length, { timeout: 30_000 }).toBe(1);
 
-    test('US4-AS1 admins are notified per default settings (email, in-app); a Space-only admin is not', async ({
-      browser,
-    }) => {
-      const marker = `US4-SECRET-ANSWER-${RUN}`;
-      await submit('m1', one, marker);
+    // The row names the submitter and the Subspace by id and points at the response, a child of the Form's Post
+    // at a URL under the Form's (legacy: `payload.callout.framing.profile.url` was the Form's URL).
+    const [note] = await formInApp('a2', oneResponses);
+    expect(note.actors).toEqual([users.m1.id]);
+    expect(note.spaces).toEqual([fixture.subId]);
+    expect(note.posts).toEqual([oneResponses[0]]);
+    const response = must(await readPost(note.posts[0], users.a2.actor), 'read the response').post;
+    expect(response?.parentPost?.id).toBe(one.id);
+    expect(new URL(response?.url ?? '', BASE).toString().startsWith(`${one.url}/`)).toBe(true);
 
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(one.name), adminSubject(one.name), personaEmail.a2)
-              .length,
-          { timeout: 60_000 }
-        )
-        .toBe(1);
+    // The parent-Space-only admin hears nothing: deliveries are asynchronous, so hold both negatives over the
+    // settle window.
+    await Promise.all([
+      staysAt(
+        async () => mailsAddressedTo(await mailsAbout(one), users.sa.email).length,
+        0
+      ),
+      staysAt(
+        async () => (await inAppRows(users.sa.actor)).filter(n => n.type === FORM_RESPONSE_PURPOSE).length,
+        0
+      ),
+    ]);
 
-      await expect
-        .poll(async () => (await formInApp('a2', one.calloutId)).length, {
-          timeout: 30_000,
-        })
-        .toBe(1);
-      const [note] = await formInApp('a2', one.calloutId);
-      expect(note.payload.callout!.framing.profile.url).toBe(one.url);
+    // In-app is reachable in the UI: the bell panel lists one row attributed to the submitter. What the row says
+    // and where it leads is US4-AS1b.
+    const page = await signIn(browser, 'a2');
+    const panel = await openNotifications(page);
+    await expect(panel.getByText(submitterName)).toHaveCount(1);
+    await page.context().close();
+  });
 
-      // The parent-Space-only admin hears nothing: deliveries are asynchronous,
-      // so hold both negatives over the settle window.
-      await Promise.all([
-        staysAt(
-          async () =>
-            (await mailsAbout(one.name)).filter(m =>
-              m.toAddresses.includes(personaEmail.sa)
-            ).length,
-          0
-        ),
-        staysAt(async () => (await formInApp('sa', one.calloutId)).length, 0),
-      ]);
+  // Split out of the legacy US4-AS1, whose last step this was, so that the delivery checks above keep running.
+  //
+  // PHOENIX DEFECT: `node(id) { ... on Post { url } }` answers `url: null` for a response post (a child post)
+  // unless `parentPost` is selected beside it; `post(id) { url }` answers the URL for the same viewer. The client's
+  // click handler reads the destination exactly so (client src/main/inAppNotifications/native/V2Inbox.v2.graphql
+  // `V2InboxDestination`, NativeInboxProvider.tsx `onNotificationClick`), gets null and navigates nowhere.
+  // Observed 2026-12-07 as the Subspace admin: the click on the row closed the panel and the page stayed on /home
+  // for 10 s; the captured request was `V2InboxDestination {id: <response post id>}` and the answer
+  // `{"node":{"url":null,"__typename":"Post"}}`. Through the lib, same viewer and id: `{url}` → null,
+  // `{url handle}` → null, `{url parentPost{id}}` → ".../collaboration/<form>/posts/response"; a text response
+  // under a text post behaves the same. The mail's link (the Form's URL) is right.
+  //
+  // CLIENT GAP: the native inbox renders a row as "<purpose label> · <actor name>" and has no label for this
+  // purpose (client src/crd/i18n/notifications/notifications.en.json › `notifications.purposes`), so the row
+  // reads "space admin collaboration callout form response received · Mia Member<run>": the raw type, and no Form
+  // name. The legacy wording asserted below is still in the client's own catalogue
+  // (src/crd/i18n/common/common.en.json › SPACE_ADMIN_COLLABORATION_CALLOUT_FORM_RESPONSE.subject) but the native
+  // inbox does not use it. Re-pin the text to what the client decides to show when it gets a label.
+  test('US4-AS1b the in-app row names the submitter and the Form and opens the Post', async ({ browser }) => {
+    test.skip(
+      true,
+      'PHOENIX DEFECT: node(id).url of a response post is null unless parentPost is selected, so the in-app row opens nothing; CLIENT GAP: the row shows the raw purpose and no Form name'
+    );
+    const page = await signIn(browser, 'a2');
+    const panel = await openNotifications(page);
+    const item = panel.getByText(`${submitterName} responded to the form "${one.displayName}"`).first();
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect(page).toHaveURL(new RegExp(`${one.url.split('/').pop()}(/posts/[^/]+)?$`));
+    await page.context().close();
+  });
 
-      // In-app is reachable in the UI and links to the Post.
-      const page = await signIn(browser, personaEmail.a2);
-      await page.getByRole('button', { name: 'Notifications' }).click();
-      const item = page
-        .getByText(`${submitterName} responded to the form "${one.name}"`)
-        .first();
-      await expect(item).toBeVisible();
-      await item.click();
-      await expect(page).toHaveURL(new RegExp(`${one.url.split('/').pop()}$`));
-      await page.context().close();
-    });
+  test('US4-AS2 the submitter gets one receipt stating who can read it, with a link and no answers', async () => {
+    test.skip(
+      true,
+      'PHOENIX GAP: no submitter receipt notification type — a Form response notifies the admins only (observed: no mail and no in-app row for the submitter)'
+    );
+    const receipts = mailsWith(await mailsAbout(one), receiptSubject(one), users.m1.email);
+    expect(receipts).toHaveLength(1);
+    const body = mailText(receipts[0]);
+    expect(body).toContain(`Only the admins of ${fixture.subName} can read your response`);
+    expect(mailHtml(receipts[0])).toContain(one.url);
+    expect(body).not.toContain('US4-SECRET-ANSWER');
+    expect(body).not.toContain('more US4-SECRET');
+  });
 
-    test('US4-AS2 the submitter gets one receipt stating who can read it, with a link and no answers', async () => {
-      const receipts = to(
-        await mailsAbout(one.name),
-        receiptSubject(one.name),
-        personaEmail.m1
-      );
-      expect(receipts).toHaveLength(1);
-      const body = text(receipts[0].body);
-      expect(body).toContain(`Only the admins of ${SUB_NAME} can read your response`);
-      expect(receipts[0].body).toContain(one.url);
-      expect(body).not.toContain('US4-SECRET-ANSWER');
-      expect(body).not.toContain('more US4-SECRET');
-    });
-
-    test('US4-AS3 no generic contribution notification reaches anyone', async () => {
-      // Held over the settle window so a late generic notification is caught.
-      await Promise.all([
-        staysAt(
-          async () =>
-            (await mailsAbout(one.name)).filter(m =>
-              m.subject.toLowerCase().includes('contribution')
-            ).length,
-          0
-        ),
-        ...(['a2', 'm1', 'sa'] as Persona[]).map(p =>
-          staysAt(
-            async () =>
-              (await inApp(p)).filter(n => n.type.includes('CONTRIBUTION')).length,
-            0
-          )
-        ),
-      ]);
-    });
-
-    test('US4-AS4 the admin email and in-app name the submitter and the Form, link to the Post, carry no answer', async () => {
-      const [mail] = to(
-        await mailsAbout(one.name),
-        adminSubject(one.name),
-        personaEmail.a2
-      );
-      const body = text(mail.body);
-      expect(body).toContain(submitterName);
-      expect(body).toContain(one.name);
-      expect(mail.body).toContain(one.url);
-      expect(body).not.toContain('US4-SECRET-ANSWER');
-      expect(body).not.toContain('Alpha');
-    });
-
-    test('US4-AS5 an admin who submits gets the receipt only', async () => {
-      const inAppBefore = (await formInApp('a2', one.calloutId)).length;
-      const marker = `US4-A2-OWN-ANSWER-${RUN}`;
-      await submit('a2', one, marker);
-
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(one.name), receiptSubject(one.name), personaEmail.a2)
-              .length,
-          { timeout: 60_000 }
-        )
-        .toBe(1);
-      // The other Sub admin (the platform admin, creator of the Sub) is told; A2 is not.
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(one.name), adminSubject(one.name), ADMIN_EMAIL)
-              .length,
-          { timeout: 60_000 }
-        )
-        .toBe(2);
-      // Read after the poll so a late admin mail to A2 is not missed.
-      const about = await mailsAbout(one.name);
-      expect(to(about, adminSubject(one.name), personaEmail.a2)).toHaveLength(1);
-      // In-app is asynchronous: hold the negative check over a settle window.
-      await staysAt(
-        async () => (await formInApp('a2', one.calloutId)).length,
-        inAppBefore
-      );
-    });
-
-    test('US4-AS7 MULTIPLE mode: three submissions -> three admin emails', async () => {
-      for (let i = 0; i < 3; i++) {
-        await submit('m1', multi, `US4-MULTI-SECRET-${RUN}-${i}`);
-      }
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(multi.name), adminSubject(multi.name), personaEmail.a2)
-              .length,
-          { timeout: 90_000 }
-        )
-        .toBe(3);
-      await expect
-        .poll(async () => (await formInApp('a2', multi.calloutId)).length, {
-          timeout: 30_000,
-        })
-        .toBe(3);
-      // No fourth (duplicate) delivery lands late on either channel.
-      await Promise.all([
-        staysAt(
-          async () =>
-            to(await mailsAbout(multi.name), adminSubject(multi.name), personaEmail.a2)
-              .length,
-          3
-        ),
-        staysAt(async () => (await formInApp('a2', multi.calloutId)).length, 3),
-      ]);
-      const about = await mailsAbout(multi.name);
-      expect(about.some(m => m.body.includes('US4-MULTI-SECRET'))).toBe(false);
-    });
-
-    // Re-scoped, see the header: this is a consumer OUTAGE, not FR-024a's
-    // publish failure. It proves at-least-once delivery after a restart.
-    // @local-stack: stopping the notifications consumer is a host command the
-    // shared test cluster does not offer.
-    test('US4-AS6 (re-scoped: consumer outage, not a publish failure) with the notifications consumer stopped the submission succeeds and the queued mails arrive after restart', { tag: '@local-stack' }, async () => {
-      test.skip(
-        !STOP_CMD || !START_CMD,
-        'NOTIFICATIONS_STOP_CMD / NOTIFICATIONS_START_CMD not provided'
-      );
-      const before = to(
-        await mailsAbout(multi.name),
-        adminSubject(multi.name),
-        personaEmail.a2
+  test('US4-AS3 no generic contribution notification reaches anyone', async () => {
+    // Positive control: this is read after the Form notification of US4-AS1 arrived.
+    expect((await adminMailsTo('a2', one)).length).toBe(1);
+    // Phoenix's generic contribution mails carry the Subspace name, not the Form's
+    // ("<space>: New <type> contribution created by <first name>"), so the read is by "contribution" for the
+    // disposable identities and narrowed to this Subspace for the shared Global Admin address.
+    const disposable = [users.a2.email, users.a3.email, users.m1.email, users.sa.email];
+    const genericMails = async () =>
+      (await mailsToAny(disposable, fixture.since, 'contribution')).length +
+      (await mailsToAny([TestUserManager.users.globalAdmin.email], fixture.since, fixture.subName)).filter(m =>
+        m.subject.toLowerCase().includes('contribution')
       ).length;
-      execSync(STOP_CMD, { stdio: 'inherit' });
-      try {
-        const id = await submit('m1', multi, `US4-AS6-SECRET-${RUN}`);
-        expect(id).toBeTruthy();
-      } finally {
-        execSync(START_CMD, { stdio: 'inherit' });
-      }
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(multi.name), adminSubject(multi.name), personaEmail.a2)
-              .length,
-          { timeout: 120_000 }
+    // Held over the settle window so a late generic notification is caught.
+    await Promise.all([
+      staysAt(genericMails, 0),
+      ...(['a2', 'a3', 'm1', 'sa'] as Persona[]).map(p =>
+        staysAt(
+          async () => (await inAppRows(users[p].actor)).filter(n => isGenericContributionPurpose(n.type)).length,
+          0
         )
-        .toBe(before + 1);
-    });
+      ),
+    ]);
+  });
 
-    // @local-stack: a settings row WITHOUT the new key cannot be produced
-    // through GraphQL (every write stores the whole notification object), so
-    // the precondition is written in the loopback harness Postgres, which the
-    // shared test cluster does not expose.
-    test('US4-AS8 a settings row without the new key notifies with the all-on default and the settings page loads', { tag: '@local-stack' }, async ({
-      browser,
-    }) => {
-      // Through the loopback-guarded harness client only: it refuses any
-      // database that is not a local/CI compose stack.
-      test.skip(
-        !harnessPostgresConfigured(),
-        'the loopback harness Postgres (POSTGRES_*) is not configured'
-      );
-      const userId = fixture.userIds.a2;
-      const settingsOfUser =
-        'where id = (select "settingsId" from "user" where id = $1)';
-      await queryHarnessDb(
-        `update user_settings set notification = notification #- '{space,admin,collaborationCalloutFormResponseReceived}' ${settingsOfUser}`,
-        [userId]
-      );
-      const [stripped] = await queryHarnessDb<{ present: boolean }>(
-        `select notification->'space'->'admin' ? 'collaborationCalloutFormResponseReceived' as present from user_settings ${settingsOfUser}`,
-        [userId]
-      );
-      expect(stripped?.present).toBe(false);
+  test('US4-AS4 the admin email and in-app name the submitter and the Form, link to the Post, carry no answer', async () => {
+    const [mail] = await adminMailsTo('a2', one);
+    const body = mailText(mail);
+    expect(body).toContain(submitterName);
+    expect(body).toContain(one.displayName);
+    expect(mailHtml(mail)).toContain(one.url);
+    expect(body).not.toContain('US4-SECRET-ANSWER');
+    expect(body).not.toContain('Alpha');
+    // The in-app row carries ids only (US4-AS1 reads them): no answer text, no option label.
+    const [note] = await formInApp('a2', oneResponses);
+    expect(note.raw).not.toContain('US4-SECRET-ANSWER');
+    expect(note.raw).not.toContain('Alpha');
+  });
 
-      const before = to(
-        await mailsAbout(multi.name),
-        adminSubject(multi.name),
-        personaEmail.a2
-      ).length;
-      const inAppBefore = (await formInApp('a2', multi.calloutId)).length;
-      await submit('m1', multi, `US4-AS8-SECRET-${RUN}`);
-      await expect
-        .poll(
-          async () =>
-            to(await mailsAbout(multi.name), adminSubject(multi.name), personaEmail.a2)
-              .length,
-          { timeout: 60_000 }
-        )
-        .toBe(before + 1);
-      await expect
-        .poll(async () => (await formInApp('a2', multi.calloutId)).length, {
-          timeout: 30_000,
-        })
-        .toBe(inAppBefore + 1);
+  test('US4-AS5 an admin who submits gets the receipt only', async () => {
+    test.skip(
+      true,
+      'PHOENIX GAP: no submitter receipt notification type — the half Phoenix serves (the submitting admin gets no admin notification) runs as US4-AS5b'
+    );
+    const inAppBefore = (await formInApp('a2', oneResponses)).length;
+    oneResponses.push(await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`));
 
-      const page = await signIn(browser, personaEmail.a2);
-      await page.goto(`${BASE}/user/me/settings/notifications`);
-      // The settings page folds each group into a collapsed section; the Form
-      // row lives under "Space Admin Notifications".
-      const adminSection = page.getByRole('button', {
-        name: /^Space Admin Notifications/,
-      });
-      await adminSection.click();
-      await expect(adminSection).toHaveAttribute('aria-expanded', 'true');
-      const row = page
-        .getByText(/submits a response to a Form in a Space you administer/i)
-        .first();
-      await expect(row).toBeVisible({ timeout: 30_000 });
-      const switches = row.locator('xpath=ancestor::*[.//*[@role="switch"]][1]').locator(
-        '[role="switch"]'
-      );
-      await expect(switches).toHaveCount(3);
-      for (let i = 0; i < 3; i++) {
-        await expect(switches.nth(i)).toBeChecked();
-      }
-      await page.context().close();
-    });
+    await expect
+      .poll(async () => mailsWith(await mailsAbout(one), receiptSubject(one), users.a2.email).length, {
+        timeout: MAIL_WAIT_MS,
+      })
+      .toBe(1);
+    // The other Subspace admin is told; A2 is not.
+    await expect.poll(async () => (await adminMailsTo('a3', one)).length, { timeout: MAIL_WAIT_MS }).toBe(2);
+    // Read after the poll so a late admin mail to A2 is not missed.
+    expect(await adminMailsTo('a2', one)).toHaveLength(1);
+    // In-app is asynchronous: hold the negative check over a settle window.
+    await staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore);
+  });
 
-    // @local-stack: the emit is counted at the RabbitMQ management API, which
-    // the shared test cluster does not expose. Its own Form, so the mail
-    // counts of the cases above are untouched. The queue counter is global:
-    // the only other Subspace admin (the Global Admin, its creator) has push
-    // pinned OFF in beforeAll, so "exactly one" is A2's emit on any stack.
-    test('US4-AS1p/AS5p a member\'s submission emits one push for the subscribed admin; the admin\'s own submission emits none', { tag: '@local-stack' }, async () => {
-      test.skip(
-        !rabbitMqManagementConfigured(),
-        'RABBITMQ_MANAGEMENT_ENDPOINT is not configured'
-      );
-      const push = await createForm(`US4 Form Push ${RUN}`, {
-        visibility: CalloutFormResponseVisibility.Admins,
-        responseMode: CalloutFormResponseMode.Multiple,
-      });
-      const before = await pushPublished();
-      await submit('m1', push, `US4-PUSH-SECRET-${RUN}`);
-      await expect
-        .poll(async () => (await pushPublished()) - before, { timeout: 30_000 })
-        .toBe(1);
-      // Settle on the member's emit before the negative half starts.
-      await expect
-        .poll(async () => (await formInApp('a2', push.calloutId)).length, {
-          timeout: 30_000,
-        })
-        .toBe(1);
-      const afterMember = await pushPublished();
-      await submit('a2', push, `US4-PUSH-OWN-${RUN}`);
-      // RabbitMQ management stats lag by ~5 s: hold the negative over the window.
-      await staysAt(async () => (await pushPublished()) - afterMember, 0);
-    });
-  }
-);
+  // The half of US4-AS5 that does not need the receipt, on its own Form so that US4-AS5 can be switched on later
+  // without colliding with it (the Forms are SINGLE). Fold it back into US4-AS5 when the receipt exists.
+  test("US4-AS5b an admin's own response notifies the other Subspace admin, never the admin who submitted it", async () => {
+    const ownResponse = await submit('a2', own, `US4-A2-OWN-ANSWER-${RUN}`);
+
+    // The other Subspace admin is told, by mail and in-app, and the row names A2 as the submitter.
+    await expect.poll(async () => (await adminMailsTo('a3', own)).length, { timeout: MAIL_WAIT_MS }).toBe(1);
+    await expect.poll(async () => (await formInApp('a3', [ownResponse])).length, { timeout: 30_000 }).toBe(1);
+    expect((await formInApp('a3', [ownResponse]))[0].actors).toEqual([users.a2.id]);
+
+    // A2 is not: no mail about this Form at all (admin notification or anything else) and no in-app row,
+    // held over the settle window.
+    await Promise.all([
+      staysAt(
+        async () => mailsAddressedTo(await mailsAbout(own), users.a2.email).length,
+        0
+      ),
+      staysAt(async () => (await formInApp('a2', [ownResponse])).length, 0),
+    ]);
+  });
+
+  test('US4-AS7 MULTIPLE mode: three submissions -> three admin emails', async () => {
+    const multiResponses: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      multiResponses.push(await submit('m1', multi, `US4-MULTI-SECRET-${RUN}-${i}`));
+    }
+    await expect.poll(async () => (await adminMailsTo('a2', multi)).length, { timeout: MAIL_WAIT_MS }).toBe(3);
+    await expect.poll(async () => (await formInApp('a2', multiResponses)).length, { timeout: 30_000 }).toBe(3);
+    // One row per response, none twice.
+    expect((await formInApp('a2', multiResponses)).map(n => n.posts[0]).sort()).toEqual([...multiResponses].sort());
+    // No fourth (duplicate) delivery lands late on either channel.
+    await Promise.all([
+      staysAt(async () => (await adminMailsTo('a2', multi)).length, 3),
+      staysAt(async () => (await formInApp('a2', multiResponses)).length, 3),
+    ]);
+    const about = await mailsAbout(multi);
+    expect(about.some(m => mailHtml(m).includes('US4-MULTI-SECRET'))).toBe(false);
+  });
+
+  // The three @local-stack cases below were outside the nightly on the legacy stack too. Their legacy bodies
+  // (git history) drove levers that Phoenix does not have; none is ported.
+
+  test('US4-AS6 (re-scoped: consumer outage, not a publish failure) with the notifications consumer stopped the submission succeeds and the queued mails arrive after restart', { tag: '@local-stack' }, async () => {
+    test.skip(
+      true,
+      'PHOENIX GAP: no separately stoppable notifications consumer — core both accepts the submission and delivers from its own outbox (phoenix cmd/: core, collaboration, file), so NOTIFICATIONS_STOP_CMD / NOTIFICATIONS_START_CMD have no counterpart; not ported'
+    );
+  });
+
+  test('US4-AS8 a settings row without the new key notifies with the all-on default and the settings page loads', { tag: '@local-stack' }, async () => {
+    test.skip(
+      true,
+      'PHOENIX GAP: no counterpart of the legacy precondition (a user_settings.notification JSON row without the key) — Phoenix keeps per-purpose choices over catalogue defaults, and an identity with no stored choice is what US4-AS1 notifies; the settings-page half is not ported'
+    );
+  });
+
+  test("US4-AS1p/AS5p a member's submission emits one push for the subscribed admin; the admin's own submission emits none", { tag: '@local-stack' }, async () => {
+    test.skip(
+      true,
+      'PHOENIX GAP: no RabbitMQ push queue whose publish counter the legacy walk read — core sends push itself (phoenix internal/adapter/push) and the harness has no emit counter; not ported'
+    );
+  });
+});

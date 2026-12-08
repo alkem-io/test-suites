@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { readCalloutsSetCalloutResponses } from '@alkemio/tests-lib';
+import { readSpacePosts } from '@alkemio/tests-lib';
 import {
   must,
   sessionActor,
@@ -56,19 +56,15 @@ export const verifyCalloutCommentsSetting = async (
   await page.keyboard.press('Escape');
   await expect(editDialog).toBeHidden();
 
+  // Phoenix: the callouts set is the space (calloutsSetId = space id); a callout is a top-level post and its
+  // comments setting is `Post.commentsEnabled`.
   const set = must(
-    await readCalloutsSetCalloutResponses(
-      calloutsSetId,
-      await sessionActor(page)
-    ),
-    'read back the callouts set'
+    await readSpacePosts({ space: calloutsSetId, first: 100 }, await sessionActor(page)),
+    'read back the space posts'
   );
-  const stored = (set.lookup.calloutsSet?.callouts ?? []).filter(
-    c => c.framing.profile.displayName === templateData.calloutTitle
-  );
+  const stored = set.spacePosts.edges
+    .map(e => e.node)
+    .filter(post => post.about.displayName === templateData.calloutTitle);
   expect(stored, 'one stored callout made from the template').toHaveLength(1);
-  expect(
-    stored[0].settings.framing.commentsEnabled,
-    'stored commentsEnabled'
-  ).toBe(templateData.commentsEnabled);
+  expect(stored[0].commentsEnabled, 'stored commentsEnabled').toBe(templateData.commentsEnabled);
 };

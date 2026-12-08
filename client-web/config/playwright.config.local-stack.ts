@@ -21,6 +21,8 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *     contribution-notify-switch US2-AS1 (task path)
  *   PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS (<= 120, set on the SERVER too):
  *     organization-email-invitations US3-AS3
+ *   Elasticsearch on the SERVER (ELASTICSEARCH_URL), re-ingested by the walk:
+ *     explore-platform search count
  *   RABBITMQ_MANAGEMENT_* plus the nine MESSAGING_DIGEST_* variables (same
  *   values on the SERVER, see the suite's test plan):
  *     messaging-notifications US1 and US2 (whole walks), US3-AS3 and US3-AS4
@@ -36,6 +38,8 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *   Matrix (synapse + matrix-adapter) plus the nine MESSAGING_DIGEST_* variables
  *   (same values on the SERVER):
  *     contact-leads US3 (Space "Contact Leads": 1:1 chats + direct-message digest)
+ *   Synapse and the matrix-adapter of the local quickstart (nothing else):
+ *     forum-discussions J3-1, J3-2, E5-1 (both files run whole)
  */
 export default defineConfig(
   baseConfig({
@@ -68,6 +72,27 @@ export default defineConfig(
         testMatch: ['/content-editing/us1-whiteboard-draw-reopen.spec.ts'],
         tier: 'extended',
         capture: 'off',
+      }),
+      suite({
+        // Spaces search count (server#3700) and W2 journey 8 (global and
+        // sidebar search): need Elasticsearch, which the shared test cluster
+        // does not run; each file re-ingests it.
+        name: 'Local stack — search',
+        testMatch: [
+          '/explore-platform/explore-spaces-search-count.spec.ts',
+          '/search/us1-global-and-sidebar-search.spec.ts',
+        ],
+        tier: 'long',
+      }),
+      suite({
+        // W2 journey 11 N4 (message attachments): chat goes browser → Matrix, which
+        // the shared test cluster cannot offer (no reachable homeserver), so the
+        // nightly drops these tagged cases. Each skips with the probe's reason
+        // when the local homeserver does not answer.
+        name: 'Local stack — message attachments',
+        testMatch: ['/file-uploads/us3-message-attachment.spec.ts'],
+        grep: LOCAL_STACK_TAG,
+        tier: 'extended',
       }),
       suite({
         // workspace#080: US4's three tagged cases stand alone on the file's
@@ -108,6 +133,16 @@ export default defineConfig(
         name: 'Local stack — messaging digests',
         testMatch: ['/messaging-notifications/*.spec.ts'],
         tier: 'long',
+      }),
+      suite({
+        // W2 journey 12: forum comments, thread answers and mentions are sent
+        // through the discussion's Matrix room and their notifications ride
+        // the inbound Matrix event, which the shared test cluster does not
+        // deliver (plan R-1). The comment cases build on US1's discussion, so
+        // both files run whole here.
+        name: 'Local stack — forum comments',
+        testMatch: ['/forum-discussions/*.spec.ts'],
+        tier: 'extended',
       }),
       suite({
         // W2 journey 10 (audit row F3): "Contact Leads" fans out 1:1 Matrix

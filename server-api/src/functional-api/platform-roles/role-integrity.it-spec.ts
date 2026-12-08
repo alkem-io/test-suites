@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import { harnessPostgresConfigured, queryHarnessDb } from '@alkemio/tests-lib';
+import { queryHarnessDb } from '@alkemio/tests-lib';
+import { harnessPostgresConfigured } from './_support/legacy';
 import { PLATFORM_ROLES } from './capabilities.data';
 import {
   createDisposableUser,
@@ -20,7 +21,8 @@ const ctx = inject('platformRoles');
  * globalSetup already refuses to start on a contaminated user; this is the same
  * check as a reported result, so a plan reader sees it was made.
  */
-describe('X1.single-role-fixtures', () => {
+// PHOENIX GAP: checks the legacy role-set (roleNames, legacy role names, retired surfaces, root-cascade credentials); Phoenix has no role-set, credentials or those surfaces.
+describe.skip('X1.single-role-fixtures', () => {
   test('positive: every role user’s myRoles is exactly [its role, REGISTERED]', async () => {
     const held: Record<string, string[]> = {};
     const expected: Record<string, string[]> = {};
@@ -59,7 +61,8 @@ describe('X1.single-role-fixtures', () => {
  * introspection because this repo has no database access; a retired value that
  * survived in the schema would be a live legacy grant path (FR-007(d)).
  */
-describe('L2.legacy-roles-gone', () => {
+// PHOENIX GAP: checks the legacy role-set (roleNames, legacy role names, retired surfaces, root-cascade credentials); Phoenix has no role-set, credentials or those surfaces.
+describe.skip('L2.legacy-roles-gone', () => {
   const LEGACY_ROLE_NAMES = [
     'GLOBAL_ADMIN',
     'GLOBAL_SUPPORT',
@@ -198,7 +201,8 @@ describe('L2.legacy-roles-gone', () => {
  * The successors are asserted beside them, so a renamed Mutation type or an
  * empty introspection answer cannot pass the absence check by accident.
  */
-describe('L3.retired-surfaces-gone', () => {
+// PHOENIX GAP: checks the legacy role-set (roleNames, legacy role names, retired surfaces, root-cascade credentials); Phoenix has no role-set, credentials or those surfaces.
+describe.skip('L3.retired-surfaces-gone', () => {
   const RETIRED_MUTATIONS = [
     // FR-022 — generic credential writes past the rule engine
     'grantCredentialToUser',
@@ -244,7 +248,8 @@ describe('L3.retired-surfaces-gone', () => {
  * each negative below first PROVES the cascaded privilege is held on the very
  * entity, then shows the administrative action on it is still refused.
  */
-describe('X2.root-cascade-limits', () => {
+// PHOENIX GAP: checks the legacy role-set (roleNames, legacy role names, retired surfaces, root-cascade credentials); Phoenix has no role-set, credentials or those surfaces.
+describe.skip('X2.root-cascade-limits', () => {
   const contentFullAccess = ctx.tokens.PLATFORM_CONTENT_FULL_ACCESS;
   let host: DisposableUser;
   let spaceId: string | undefined;

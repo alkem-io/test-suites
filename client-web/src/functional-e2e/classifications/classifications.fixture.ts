@@ -21,29 +21,28 @@
  * entries a case only reads) is created through the API.
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import {
-  addClassificationEntryFromTemplate,
-  ClassificationCardinality,
-  createClassificationTemplate,
-  deleteOrganization,
-  deleteSpace,
-  readSpaceClassifications,
-  readSpaceTemplatesManager,
-  readTemplatesSetClassificationTemplates,
-  TemplateType,
-  TestScenarioFactory,
-  UniqueIDGenerator,
-  updateTagsetTags,
-  type GraphqlActor,
-  type GraphqlReturnWithError,
-} from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { addClassification, createTemplate, readSpace, TemplateKind, TestUser, UniqueIDGenerator, updateClassification, updateSpace, type GraphqlActor, type GraphqlResult, readClassificationTemplates } from '@alkemio/tests-lib';
 import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
-import { deleteFixtureTree } from '../subspaces-callout/subspaces-callout.helpers';
 import { attachConsoleGuard, type ConsoleGuard } from './console-guard';
+import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
-export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+/*
+ * PHOENIX port. A classification template is a Template of kind CLASSIFICATION whose body is a choice set
+ * (`init.choiceSet`, settings `{ selection: 'one' | 'many' }`); its values read back as the template About's
+ * `core/classification` facet. An entry is a Space `Classification`, its settings
+ * `{ display_label, visible, selection, max }`. The Space's "templates set" is the space itself (templates are scoped
+ * to it). Spaces cannot be deleted (PHOENIX GAP), so teardown is a no-op.
+ *
+ * Value identity. A choice has two identities: its `id` (a UUID, new for every copy — addClassification snapshots the
+ * template's choice set under new choice ids; selections are written against these) and its local `key`
+ * (`TemplateChoiceInit.key`, read back as `settings.key`), which the author sets and every copy carries verbatim.
+ * The key is what workspace spec 024 calls the stable value id (FR-002c, FR-010c): `TemplateRead.values[].id` below is
+ * that key, while `EntryRead.values[].id` stays the choice id a selection needs (the entry-side keys are read by
+ * `entryValueKeys` in classifications.phoenix.ts). A choice written without a key answers to its own id as key
+ * (phoenix internal/app/template_write.go, planTemplateChoices).
+ */
+
+export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 export const EDITOR = TestUser.SPACE_ADMIN;
 export const VIEWER = TestUser.SPACE_MEMBER;
@@ -55,6 +54,7 @@ export type ClassificationsFixture = {
   scenario: OrganizationWithSpaceModel;
   spaceId: string;
   spaceUrl: string;
+  /** Phoenix: templates are scoped to the space itself, so this is the space id. */
   templatesSetId: string;
   /** The Space's freeform Tags, seeded so the coexistence checks own them. */
   tags: string[];
@@ -93,11 +93,11 @@ export type GqlError = {
 };
 export type GqlResult<T> = { data: T | null; errors: GqlError[] };
 
-/** The lib actor a persona maps to; omitted = anonymous on the private endpoint. */
-const actorOf = (as?: TestUser): GraphqlActor => as ?? { anonymous: 'private' };
+/** The lib actor a persona maps to; omitted = anonymous. */
+const actorOf = (as?: TestUser): GraphqlActor => as ?? 'anonymous';
 
 /** A lib `{ data } | { error }` result as the `{ data, errors[] }` shape the negatives inspect. */
-export function toGqlResult<T>(result: GraphqlReturnWithError<T>): GqlResult<T> {
+export function toGqlResult<T>(result: GraphqlResult<T>): GqlResult<T> {
   return {
     data: result.data ?? null,
     errors: (result.error?.errors ?? []) as unknown as GqlError[],
@@ -105,7 +105,7 @@ export function toGqlResult<T>(result: GraphqlReturnWithError<T>): GqlResult<T> 
 }
 
 /** A set-up step that must simply work: the data, or a throw naming the errors. */
-export function okOr<T>(result: GraphqlReturnWithError<T>): T {
+export function okOr<T>(result: GraphqlResult<T>): T {
   const { data, errors } = toGqlResult(result);
   if (errors.length > 0 || !data) {
     throw new Error(
@@ -125,18 +125,39 @@ export type EntryRead = {
   values: { id: string; label: string }[];
 };
 
-/** A Space's classification entries through the read API, in the order the API returns them. */
+type PhoenixClassification = {
+  id: string;
+  label: string;
+  settings?: { visible?: boolean | null; selection?: string | null; order?: number | null } | null;
+  values: { id: string; value: string }[];
+  selected: { id: string; value: string }[];
+};
+
+const toEntry = (c: PhoenixClassification, index: number): EntryRead => ({
+  id: c.id,
+  displayLabel: c.label,
+  display: c.settings?.visible !== false,
+  sortOrder: c.settings?.order ?? index,
+  cardinality: c.settings?.selection === 'one' ? 'SINGLE_SELECT' : 'MULTI_SELECT',
+  selectedValueIDs: c.selected.map(v => v.id),
+  values: c.values.map(v => ({ id: v.id, label: v.value })),
+});
+
+/** A Space's classification entries through the read API, in the order the API returns them (legacy result shape). */
 export async function readEntries(
   spaceId: string,
   as: TestUser | undefined = EDITOR
 ): Promise<
   GqlResult<{ lookup: { space: { about: { classifications: EntryRead[] } } } }>
 > {
-  return toGqlResult(
-    await readSpaceClassifications(spaceId, actorOf(as))
-  ) as GqlResult<{
-    lookup: { space: { about: { classifications: EntryRead[] } } };
-  }>;
+  const result = toGqlResult(await readSpace(spaceId, actorOf(as)));
+  const node = result.data?.node as unknown as { classifications?: PhoenixClassification[] | null } | null | undefined;
+  return {
+    errors: result.errors,
+    data: node
+      ? { lookup: { space: { about: { classifications: (node.classifications ?? []).map(toEntry) } } } }
+      : null,
+  };
 }
 
 /** Entries as seen by the editor; throws on any error. */
@@ -148,6 +169,20 @@ export async function entriesOf(spaceId: string): Promise<EntryRead[]> {
   return res.data.lookup.space.about.classifications;
 }
 
+/** Replaces an entry's selection (legacy updateClassificationEntrySelection). */
+export async function selectEntryValues(entryId: string, valueIds: string[], as: TestUser = EDITOR) {
+  return okOr(await updateClassification(entryId, { selected: valueIds }, as));
+}
+
+/** The Space's display name and freeform tags (legacy readSpaceAbout). */
+export async function spaceAboutOf(spaceId: string, as: TestUser = EDITOR) {
+  const node = okOr(await readSpace(spaceId, as)).node as unknown as {
+    about: { displayName: string };
+    tags: string[];
+  };
+  return { displayName: node.about.displayName, tags: node.tags };
+}
+
 export type TemplateRead = {
   id: string;
   profile: { displayName: string };
@@ -157,14 +192,40 @@ export type TemplateRead = {
   } | null;
 };
 
-/** The classification templates of a library, through the API. */
+type ChoiceSetFacet = {
+  choiceSet?: {
+    settings?: { selection?: string | null } | null;
+    values?: { id: string; value: string; sortOrder?: number; settings?: { key?: string | null } | null }[];
+  };
+};
+
+/**
+ * The classification templates of a library (Phoenix: of the space scope), through the API. Each value's `id` is its
+ * stable value id — the choice key — not the choice's own UUID.
+ */
 export async function libraryTemplates(
   templatesSetId: string
 ): Promise<TemplateRead[]> {
   const data = okOr(
-    await readTemplatesSetClassificationTemplates(templatesSetId, EDITOR)
-  );
-  return data.lookup.templatesSet!.classificationTemplates as TemplateRead[];
+    await readClassificationTemplates(templatesSetId, EDITOR)
+  ) as {
+    templates: { id: string; about: { displayName: string; facets: { name: string; value: unknown }[] } }[];
+  };
+  return data.templates.map(t => {
+    const facet = t.about.facets.find(f => f.name === 'classification')?.value;
+    const set = (Array.isArray(facet) ? facet[0] : facet) as ChoiceSetFacet | undefined;
+    return {
+      id: t.id,
+      profile: { displayName: t.about.displayName },
+      classification: set?.choiceSet
+        ? {
+            cardinality: set.choiceSet.settings?.selection === 'one' ? 'SINGLE_SELECT' : 'MULTI_SELECT',
+            // `id` is the stable value id of spec 024: the choice key (see "Value identity" above).
+            values: (set.choiceSet.values ?? []).map(v => ({ id: v.settings?.key || v.id, label: v.value })),
+          }
+        : null,
+    };
+  });
 }
 
 /** Create a classification template in the Space library (set-up only — the UI create is covered by TL-04). */
@@ -178,25 +239,28 @@ export async function createTemplateApi(
   }
 ): Promise<TemplateRead> {
   const data = okOr(
-    await createClassificationTemplate(
+    await createTemplate(
       {
-        templatesSetID: fixture.templatesSetId,
-        type: TemplateType.Classification,
-        profileData: {
+        scope: fixture.templatesSetId,
+        kind: TemplateKind.Classification,
+        about: {
           displayName: spec.name,
-          description:
-            spec.description ?? `e2e024 fixture template ${spec.name}`,
+          description: spec.description ?? `e2e024 fixture template ${spec.name}`,
         },
-        classificationData: {
-          cardinality: (spec.cardinality ??
-            'MULTI_SELECT') as ClassificationCardinality,
-          values: spec.values.map(label => ({ label })),
+        init: {
+          choiceSet: {
+            settings: { selection: spec.cardinality === 'SINGLE_SELECT' ? 'one' : 'many' },
+            values: spec.values.map((value, i) => ({ key: `v${i}`, value })),
+          },
         },
       },
       EDITOR
     )
   );
-  return data.createTemplate as TemplateRead;
+  const id = data.createTemplate.node.id;
+  const created = (await libraryTemplates(fixture.templatesSetId)).find(t => t.id === id);
+  if (!created) throw new Error(`created template ${id} is not listed in its scope`);
+  return created;
 }
 
 /** Step A through the API (set-up for cases that only read an entry). */
@@ -205,13 +269,11 @@ export async function addEntryApi(
   templateId: string,
   displayLabel?: string
 ): Promise<EntryRead> {
-  const data = okOr(
-    await addClassificationEntryFromTemplate(
-      { spaceID: spaceId, templateID: templateId, displayLabel },
-      EDITOR
-    )
-  );
-  return data.addClassificationEntryFromTemplate;
+  const before = new Set((await entriesOf(spaceId)).map(e => e.id));
+  okOr(await addClassification(spaceId, templateId, EDITOR, displayLabel));
+  const added = (await entriesOf(spaceId)).find(e => !before.has(e.id));
+  if (!added) throw new Error(`addClassification(${spaceId}, ${templateId}) added no entry`);
+  return added;
 }
 
 /* ------------------------------------------------------------------ */
@@ -250,7 +312,7 @@ export async function seedClassificationsSpace(
     scenario,
     spaceId: scenario.space.id,
     spaceUrl: spaceUrlValue,
-    templatesSetId: '',
+    templatesSetId: scenario.space.id,
     tags: [`e2e024-innovation-${runId}`, `e2e024-sustainability-${runId}`],
     ...(subspace
       ? {
@@ -259,68 +321,15 @@ export async function seedClassificationsSpace(
         }
       : {}),
   };
-
-  // The tree exists from here on. If the rest of the seed fails, the spec never
-  // receives the fixture and its afterAll has nothing to delete — so roll the
-  // tree back here, then surface the original failure.
-  try {
-    const ids = okOr(
-      await readSpaceTemplatesManager(fixture.spaceId, TestUser.GLOBAL_ADMIN)
-    );
-    fixture.templatesSetId =
-      ids.lookup.space!.templatesManager!.templatesSet!.id;
-    const tagsetId = ids.lookup.space!.about.profile.tagset?.id;
-    if (!tagsetId) throw new Error('seeded Space About has no default tagset');
-    okOr(
-      await updateTagsetTags(
-        { ID: tagsetId, tags: fixture.tags },
-        TestUser.GLOBAL_ADMIN
-      )
-    );
-  } catch (error) {
-    try {
-      await teardownClassificationsSpace(fixture);
-    } catch (rollbackError) {
-      throw new Error(
-        `classifications seed failed: ${String(error)}\nrollback of the half-seeded tree also failed: ${String(rollbackError)}`
-      );
-    }
-    throw error;
-  }
+  okOr(await updateSpace(fixture.spaceId, { tags: fixture.tags }, TestUser.GLOBAL_ADMIN));
   return fixture;
 }
 
-/**
- * Delete the subspace, then the Space, then the scenario organization; attempt every
- * entity and throw once listing anything left behind (a swallowed teardown leaks a
- * Space per run until the hosting account hits capacity — harness.md).
- */
+/** PHOENIX GAP: spaces cannot be deleted; the seeded tree stays (its handle is run-unique). */
 export async function teardownClassificationsSpace(
-  fixture: ClassificationsFixture | undefined
+  _fixture: ClassificationsFixture | undefined
 ): Promise<void> {
-  if (!fixture) return;
-  const failures: string[] = [];
-  try {
-    await deleteFixtureTree(
-      {
-        spaceId: fixture.spaceId,
-        subspaceIds: fixture.subspaceId ? [fixture.subspaceId] : [],
-      },
-      async id => {
-        const res = await deleteSpace(id);
-        if (res.error) throw new Error(JSON.stringify(res.error));
-      }
-    );
-  } catch (error) {
-    failures.push(String(error));
-  }
-  const org = await deleteOrganization(fixture.scenario.organization.id);
-  if (org.error) failures.push(`organization: ${JSON.stringify(org.error)}`);
-  if (failures.length > 0) {
-    throw new Error(
-      `classifications fixture teardown failed:\n${failures.join('\n')}`
-    );
-  }
+  await TestScenarioFactory.cleanUpBaseScenario();
 }
 
 /* ------------------------------------------------------------------ */

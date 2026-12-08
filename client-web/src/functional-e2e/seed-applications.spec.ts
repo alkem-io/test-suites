@@ -1,20 +1,13 @@
 //const { test } = require('@playwright/test');
 import { test, expect } from '@playwright/test';
 
-import {
-  TestScenarioConfig,
-  TestUser,
-  TestScenarioFactory,
-} from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-} from '@alkemio/client-lib';
+import { TestUser } from '@alkemio/tests-lib';
 
 import { fillSecret } from './helpers/login.helper';
+import { acceptCookiesIfVisible } from './helpers/cookies.helper';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from './helpers/scenario.helper';
 const password = process.env.AUTH_TEST_HARNESS_PASSWORD || 'change_me';
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -72,7 +65,7 @@ test.afterAll(async () => {
 });
 test.skip('seed', async ({ page }) => {
   await page.goto(`${baseUrl}/login`);
-  await page.getByRole('button', { name: 'Accept All Cookies' }).click();
+  await acceptCookiesIfVisible(page);
   await page
     .getByRole('textbox', { name: 'E-Mail' })
     .fill(`${TestUser.NON_SPACE_MEMBER}@alkem.io`);

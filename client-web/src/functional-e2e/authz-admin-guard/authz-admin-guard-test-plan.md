@@ -41,17 +41,18 @@ Registered in the nightly config as project **Authz admin guard**.
 | 4.1, 4.2 | Org Associates tab as GLOBAL_SUPPORT (workspace#090): the Invite control and the row editor's Admin switch are offered, enabled AND honoured by the server — "not offered" or "gated off" is now the regression (through Slice B it was the expected outcome). 4.1 invites a run-unique address and finds it in the pending table; the invitation is revoked in `afterAll` | `global.support` | same |
 | 4.1, 4.2 | Platform Global Roles: add / remove a user on `GLOBAL_COMMUNITY_READER`; persists; no denied toast | `admin` | `platform-global-roles.spec.ts` |
 | 4.3 | Platform Global Roles as GLOBAL_SUPPORT: admin area unreachable, or Add gated off with the tooltip | `global.support` | same |
-| 5.1 | Unverifiable: every read of this role set's authorization answered without `myPrivileges` → the Community tab lists no members and offers no Actions menu (READ is gone too); a reload without the fault restores it | `space.admin` + route fault | `unverifiable-and-denied.spec.ts` |
+| 5.1 | Unverifiable: the Community tab's verdict read (`SpaceCommunityAdmin`) answered as the server answers a verdict it could not compute (`unavailable` on `can.manageMembers`) → members still listed; Lead/Admin/Remove each disabled with the tooltip "Permissions could not be verified."; a reload without the fault restores it | `space.admin` + route fault | `unverifiable-and-denied.spec.ts` |
 | 5.2 | Denied by derivation: privileges present but without the assign token → Lead/Admin/Remove each disabled with the tooltip "You don't have permission to change members of this role." | `space.admin` + route fault | same |
-| 6.1 | Denied toast: `AssignRoleToUser` answered with FORBIDDEN → "You don't have permission to make this change. The change was not saved."; nothing applied after reload | `space.admin` + route fault | same |
+| 6.1 | Denied toast: `AssignRoleToUser` answered with FORBIDDEN_POLICY and the generic "This is not available…" message → "You don't have permission to make this change. The change was not saved."; nothing applied after reload | `space.admin` + route fault | same |
 | 13.1 | Memo dialog with the entitlement off: no "Sign memo", no "Signed copies" | `space.admin` | `memo-sign-action-gate.spec.ts` |
 | 14.1 | Memo dialog with the entitlement granted (license plan assigned via API): still no "Sign memo" — identity gate | `space.admin` | same |
 
 ## Not covered — known gaps
 
 - The **add-member (invite) path** on the Community tab: a different feature (invitations), not a role change.
-- A real **`unverifiable` tooltip** on the Community tab cannot be reached: a role set without readable
-  privileges has no READ either, so the tab shows no members. 5.1 asserts that fail-closed outcome instead.
+- A Space read **answered without a selected field** (`can.manageMembers` deleted from the answer): not a state
+  a GraphQL server can produce, and the client keeps its loader up on it. 5.1 fails the verdict read with a
+  server-shaped error instead.
 - **Overlay layout and memo dialog visuals** (Release 75 rows 7, 8 and the memo UI): manual, by decision.
 - **Sign flow past the gate** (Cleverbase identity + trust gateway): not reachable with harness personas and
   deliberately not deployed on ACC/PROD in Release 75.
@@ -66,7 +67,7 @@ Registered in the nightly config as project **Authz admin guard**.
 - Org Admin/Owner candidates are drawn from the organization's **associates**: keep "add associate"
   before any Admin case and "remove associate" after.
 - `TestUserManager.users` is populated by `createBaseScenario`; a file without a scenario must call
-  `TestUserManager.populateUserModelMap()` first, and persona emails for `createPersonaTest` must be literals
+  `TestUserManager.ensure()` first, and persona emails for `createPersonaTest` must be literals
   (the map is empty at module load).
 - Faults are injected with `page.route` on `**/api/private/graphql` keyed on `operationName`
   (`AssignRoleToUser`); always `unroute` before asserting the healthy state.

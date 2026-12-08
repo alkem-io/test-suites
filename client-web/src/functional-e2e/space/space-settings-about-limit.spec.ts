@@ -16,14 +16,17 @@
 // `callouts/0.10callout-description-limit.spec.ts`.
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import { readSpaceAbout, TestScenarioFactory, TestUser } from '@alkemio/tests-lib';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { readSpace, TestUser } from '@alkemio/tests-lib';
+import {
+  TestScenarioFactory,
+  type OrganizationWithSpaceModel,
+  type TestScenarioConfig,
+} from '../helpers/scenario.helper';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must } from '../helpers/lib-actor.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const test = createPersonaTest('space.admin@alkem.io');
 
 // client-web `LONG_MARKDOWN_TEXT_LENGTH` / `SPACE_ABOUT_TEXT_LENGTH`; server `about.why`/`who` limit.
@@ -172,15 +175,16 @@ const expectTooltip = async (
 const aboutLengths = async (
   spaceId: string
 ): Promise<{ what: number; why: number; who: number }> => {
-  const data = must(
-    await readSpaceAbout(spaceId, TestUser.GLOBAL_ADMIN),
-    `read about of space ${spaceId}`
-  );
-  const a = data.lookup.space!.about;
+  const space = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `read about of space ${spaceId}`).node as {
+    about: { description: string | null };
+    aboutFacets: { facets: { name: string; value: unknown }[] };
+  };
+  // Phoenix: What is the About description; Why and Who are the About's `core.purpose` facet ({ why, who }).
+  const purpose = (space.aboutFacets.facets.find(f => f.name === 'purpose')?.value ?? {}) as { why?: string; who?: string };
   return {
-    what: a.profile.description?.length ?? 0,
-    why: a.why?.length ?? 0,
-    who: a.who?.length ?? 0,
+    what: space.about.description?.length ?? 0,
+    why: purpose.why?.length ?? 0,
+    who: purpose.who?.length ?? 0,
   };
 };
 
@@ -248,6 +252,8 @@ test.describe('Space settings About — description limits (client-web#9972)', (
   // contract #10422 delivered for #9972: an inline over-limit error and no
   // persisted save. Assertions below are the expected behaviour; drop the
   // skip when #10452 lands.
+  // Re-checked 2026-12-07 on the Phoenix client (60a2f211f): still true. Run unskipped, AL-1b and AL-2b both fail
+  // at the inline error ("This text exceeds the length limits for this field." never shows); client-web#10452 is open.
   test.skip('AL-1b What over 50,000: inline over-limit error, nothing persists (client-web#10452)', async ({
     page,
   }) => {

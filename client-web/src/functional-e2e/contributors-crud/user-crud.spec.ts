@@ -6,13 +6,7 @@
 // the reloaded tab AND the record read back over the API.
 
 import { test, expect } from '@playwright/test';
-import {
-  createOrganizationOrAdopt,
-  getUserData,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { must } from '../helpers/lib-actor.helper';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import {
   openPersonaPage,
   type PersonaPage,
@@ -29,13 +23,14 @@ import {
   expectAccessibleNames,
   expectSettingsTabs,
   organizationIdByNameId,
+  readUserRecord,
   registerDisposableUser,
   runCleanup,
   runId,
-  seedOrganizationScenario,
-  teardownScenario,
+  seedOrganization,
   userSettingsUrl,
   type DisposableUser,
+  type TestOrganization,
 } from './contributors-crud.helpers';
 
 const RUN = runId();
@@ -51,15 +46,25 @@ const USER_SETTINGS_TABS = [
   'Security',
 ];
 
-let scenario: OrganizationWithSpaceModel | undefined;
+let organization: TestOrganization | undefined;
 let user: DisposableUser | undefined;
 let self: PersonaPage | undefined;
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  scenario = await seedOrganizationScenario(`user-crud-${RUN}`);
+  // The persona records (id, handle, displayName) are filled per worker on provisioning.
+  await TestUserManager.ensure([
+    TestUser.GLOBAL_ADMIN,
+    TestUser.SPACE_ADMIN,
+    TestUser.ORGANIZATION_ADMIN,
+    TestUser.GLOBAL_BETA_TESTER,
+    TestUser.SPACE_MEMBER,
+  ]);
+  // A run-owned organisation the user is an Associate of (1.4, 1.7). On
+  // Phoenix the platform admin creates it and invites the user, who accepts.
+  organization = await seedOrganization(`Crud User Org ${RUN}`);
   user = await registerDisposableUser(`user ${RUN}`);
-  await associateUser(user.id, scenario.organization.roleSetId);
+  await associateUser(user, organization.id);
   self = await openPersonaPage(browser, user.email);
 });
 
@@ -68,7 +73,7 @@ test.afterAll(async () => {
   await runCleanup([
     ['close self', () => self?.close() ?? Promise.resolve()],
     ['delete user', () => deleteDisposableUser(user)],
-    ['teardown scenario', () => teardownScenario(scenario)],
+    ['delete organisation', () => deleteOrganizationIfPresent(organization?.nameID)],
   ]);
 });
 
@@ -87,20 +92,18 @@ test.describe('Contributors CRUD — User', () => {
     await profile.goto(user!.nameId);
     await profile.fillField('Display Name', newName);
     await profile.openSection('About You');
-    await profile.fillField('Tagline', newTagline);
+    // The phoenix client labels the tagline field "Headline"; it is stored as
+    // the user's `about.tagline`.
+    await profile.fillField('Headline', newTagline);
     await profile.saveChanges();
 
     await profile.reload();
     await expect(profile.field('Display Name')).toHaveValue(newName);
     await profile.openSection('About You');
-    await expect(profile.field('Tagline')).toHaveValue(newTagline);
+    await expect(profile.field('Headline')).toHaveValue(newTagline);
 
-    const stored = must(await getUserData(user!.id), 'user after update').user
-      .profile;
-    expect([stored?.displayName, stored?.tagline]).toEqual([
-      newName,
-      newTagline,
-    ]);
+    const stored = (await readUserRecord(user!.id)).about;
+    expect([stored.displayName, stored.tagline]).toEqual([newName, newTagline]);
 
     const viewer = await openPersonaPage(
       browser,
@@ -130,11 +133,17 @@ test.describe('Contributors CRUD — User', () => {
   test('1.3 the Account tab shows each resource block with used / available counts for an unlicensed user', async () => {
     const page = self!.page;
     await page.goto(userSettingsUrl(user!.nameId, 'account'));
-    await expect(accountSection(page, 'Hosted Spaces 0/0')).toBeVisible();
+    // An account without a plan reads 0/0 for hosted spaces, virtual
+    // contributors and template packs (phoenix client 7a3ff3eca, as legacy).
+    await expect(
+      accountSection(page, 'Hosted Spaces 0/0')
+    ).toBeVisible();
     await expect(
       accountSection(page, 'Virtual Contributors 0/0')
     ).toBeVisible();
-    await expect(accountSection(page, 'Template Packs 0/0')).toBeVisible();
+    await expect(
+      accountSection(page, 'Template Packs 0/0')
+    ).toBeVisible();
     // Custom homepages need CREATE_INNOVATION_HUB, which only a platform
     // licence manager holds: an account owner reads "Not available".
     await expect(
@@ -157,14 +166,16 @@ test.describe('Contributors CRUD — User', () => {
     ).toBeVisible();
     const row = myOrganisations();
     await expect(row).toHaveCount(1);
+    // Phoenix serves the organisation's url relative (`/organization/<handle>`),
+    // so the link's resolved target is compared, not the attribute text.
     await expect(
       row.getByRole('link', {
-        name: scenario!.organization.profile.displayName,
+        name: organization!.displayName,
         exact: true,
       })
-    ).toHaveAttribute(
+    ).toHaveJSProperty(
       'href',
-      `${baseUrl}/organization/${scenario!.organization.nameId}`
+      `${baseUrl}/organization/${organization!.nameID}`
     );
     await expect(row.getByText('Associate', { exact: true })).toBeVisible();
   });
@@ -173,8 +184,10 @@ test.describe('Contributors CRUD — User', () => {
     const page = self!.page;
     const label =
       'Toggle Email notification for: Receive a notification when a Post is published in a community I am a member of';
-    const before = must(await getUserData(user!.id), 'settings before').user
-      .settings.notification.space.collaborationCalloutPublished.email;
+    const postPublishedEmail = async () =>
+      (await readUserRecord(user!.id)).notificationPrefs.post_published
+        ?.email ?? false;
+    const before = await postPublishedEmail();
 
     await page.goto(userSettingsUrl(user!.nameId, 'notifications'));
     await page
@@ -187,11 +200,7 @@ test.describe('Contributors CRUD — User', () => {
     await expect(toggle).toBeChecked({ checked: !before });
 
     await expect
-      .poll(
-        async () =>
-          must(await getUserData(user!.id), 'settings after').user.settings
-            .notification.space.collaborationCalloutPublished.email
-      )
+      .poll(postPublishedEmail)
       .toBe(!before);
     await page.reload();
     await page
@@ -214,13 +223,10 @@ test.describe('Contributors CRUD — User', () => {
     await toggle.click();
     await expect(toggle).not.toBeChecked();
 
+    // Phoenix stores it as `settings.user_contact` ('any_registered' by default).
     await expect
-      .poll(
-        async () =>
-          must(await getUserData(user!.id), 'settings after').user.settings
-            .communication.allowOtherUsersToSendMessages
-      )
-      .toBe(false);
+      .poll(async () => (await readUserRecord(user!.id)).settings.user_contact)
+      .not.toBe('any_registered');
     await page.reload();
     await expect(
       page.getByRole('switch', { name: label, exact: true })
@@ -231,13 +237,10 @@ test.describe('Contributors CRUD — User', () => {
     browser,
   }) => {
     const name = `Crud Doomed ${RUN}`;
-    const nameId = `crud-doomed-${RUN}`;
-    const created = must(
-      await createOrganizationOrAdopt(name, nameId),
-      'create doomed org'
-    ).createOrganization;
+    const created = await seedOrganization(name);
+    const nameId = created.nameID;
     try {
-      await associateUser(user!.id, created.roleSet.id);
+      await associateUser(user!, created.id);
 
       // Positive control: both organisations are listed before the delete.
       const page = self!.page;
@@ -249,6 +252,15 @@ test.describe('Contributors CRUD — User', () => {
         myOrganisations().getByRole('link', { name, exact: true })
       ).toBeVisible();
 
+      // Gone, by three reads: the platform admin reads the organisation now,
+      // its Organisations list drops the row (`deleteOrganizationInAdmin`),
+      // and the same read then finds nothing. On Phoenix the admin's Delete
+      // parks the organisation (parkActor, SCRUB), after which its URL no
+      // longer resolves.
+      expect(
+        (await organizationIdByNameId(nameId)) === created.id,
+        'the organisation reads back before the delete'
+      ).toBe(true);
       const admin = await openPersonaPage(
         browser,
         TestUserManager.users.globalAdmin.email
@@ -269,7 +281,7 @@ test.describe('Contributors CRUD — User', () => {
       ).toHaveCount(0);
       await expect(
         myOrganisations().getByRole('link', {
-          name: scenario!.organization.profile.displayName,
+          name: organization!.displayName,
           exact: true,
         })
       ).toBeVisible();
@@ -290,14 +302,14 @@ test.describe('Contributors CRUD — User', () => {
       browser,
     }) => {
       const { email, id } = persona();
-      const stored = must(await getUserData(id), `${role} record`).user;
+      const stored = await readUserRecord(id);
       const viewer = await openPersonaPage(browser, email);
       try {
         const profile = new UserProfileSettingsPage(viewer.page);
-        await profile.goto(stored.nameID);
+        await profile.goto(stored.handle);
         await expectSettingsTabs(viewer.page, USER_SETTINGS_TABS);
         await expect(profile.field('Display Name')).toHaveValue(
-          stored.profile?.displayName ?? ''
+          stored.about.displayName
         );
         await expect(profile.field('Display Name')).toBeEditable();
         await expect(profile.field('First Name')).toBeEditable();

@@ -276,6 +276,21 @@ _Searched 2026-11-09, branch `qa/w2-journey-6` off test-suites `origin/develop` 
 
 **Search again with:** `rg -n -i "moveContributionToCallout|updateCalloutsSortOrder|updateContributionsSortOrder|readContribution|Move to Top|Move Up|Post location|Post actions|'Move to'|classification" client-web/src server-api/src lib/src --glob '!**/generated/**'` and `rg -n 'updateInnovationFlowState\(' server-api/src --glob '*.it-spec.ts'` (renames: check whether callouts exist BEFORE the rename).
 
+## Task boards and community guidelines (W2 extras, test-suites#722)
+
+_Searched 2026-11-12, branch `qa/w2-extras-read-back` off test-suites `origin/develop` @ `ef405cc0`; product read at client-web `develop` @ `25ded1467`, server `develop` @ `e120d25a1`. Plans: `client-web/src/functional-e2e/task-boards/task-boards-test-plan.md`, `client-web/src/functional-e2e/community-guidelines/community-guidelines-test-plan.md`._
+
+| Behaviour | Coverage | Where |
+| --- | --- | --- |
+| Create a Tasks board (UI) | **None, proven absent** (now covered: `task-boards/us1-create-board-add-task` TB-1) | server-api `orphan-free-deletion/callout-delete-owned-records` CD-2 creates one over the API only to delete it |
+| Add a task to a column; move it across columns; reorder in a column (`moveTaskToColumn`, `updateContributionsSortOrder` on a board) | **None, proven absent** (now covered: TB-2, `us2-move-task` TB-3, TB-4) | — |
+| Who may move a task (MOVE_TASK) | **None, proven absent** (now covered: TB-5, UI + server refusal) | — |
+| Column administration (create/rename/delete/reorder columns) | **None** — still a gap | — |
+| Edit a Space's community guidelines by hand (title, body, links) | **None, proven absent** (now covered: `community-guidelines/us1-edit-guidelines` CG-1, CG-2) | applying a template: `templates-CRD/.../community-guidelines-template.spec.ts` 1.4/1.5 |
+| `removeCommunityGuidelinesContent` | **None**; no UI calls it | — |
+
+**Search again with:** `rg -n -i "task ?board|TaskColumn|moveTask|taskColumn|MOVE_TASK|communityGuidelines|community guidelines" client-web/src server-api/src lib/src --glob '!**/generated/**'`.
+
 ## How to search this area again
 
 `rg -n 'innovationFlow|minimumNumberOfStates|maximumNumberOfStates|L0_FIXED_INNOVATION|L0_MIN_INNOVATION' server-api/src/functional-api` — the conversion/callout-transfer/templates directories are the load-bearing ones; also check the server repo's own `*.spec.ts` unit suites before proposing a new system-level case, several risk-relevant assertions live there only.
@@ -326,6 +341,20 @@ are load-bearing:
 | A migration spec under `src/migrations/__tests__/`                                                                                                                                   | Asserts the text of its own SQL                                                                                                                                                                                               | 2026-09-02 · 10178, reconfirmed 055                               |
 | client-web `messaging-notifications/us2-group-message-notifications.spec.ts` › US2-AS4, and server-api `notifications/messaging/conversation-messages-negative.it-spec.ts` › US2-AS4 | They prove that a removed member stops being **notified**, not that their **access** is revoked. The client spec says so in its own scope warning                                                                             | 2026-10-15 · server#6329                                          |
 
+## Search — global overlay and Space sidebar search (W2 journey 8)
+
+_Searched 2026-11-12, test-suites `origin/develop` @ `ef405cc0` with #700 rebased on it, against client-web `origin/develop` @ `25ded1467` and server `origin/develop` @ `e120d25a1`. Plan: `client-web/src/functional-e2e/search/search-test-plan.md`._
+
+| Behaviour | Before | After (uncommitted, `qa/w2-journey-8`) |
+|---|---|---|
+| Global search overlay (header Search): own Spaces found, another run's not | none | GS-1 (`@local-stack`) |
+| Global search, Posts category | none | GS-2 (`@local-stack`) |
+| Global search scoped to the current Space, widened to the platform | API only (`search.it-spec.ts`, `searchInSpaceFilter`) | GS-3 (`@local-stack`) |
+| Sidebar search: this tab's post only, count, clear | presence of the box only (`sidebar-widgets/us1`, `space-settings-write/us3`) | SB-1, SB-2 (`@local-stack`) |
+| `searchInFlowStateFilter` (API) | none | SB-1, SB-2 read-back via lib `searchCallouts` |
+
+**Search again with:** `git grep -n -E "search\(|searchInFlowStateFilter|FlowStateSearch|Platform Search|Search posts" <ref> -- server-api/src client-web/src lib/src ':!lib/src/core/generated'`.
+
 ## Profile editing — Space About, own profile, organisation create/edit (W2 journey 7)
 
 _Searched 2026-11-09, branch `qa/w2-journey-7` off `origin/develop` @ `afbefaf2`, against client-web `develop` @ `907103f5f` and server `develop` @ `51eb90878`. Plan: `client-web/src/functional-e2e/profile-editing/profile-editing-test-plan.md` (Approved with provisional rulings; 10 cases, 8 live: H1-3 skipped on a reproduced server defect, H1-2b on a reproduced client defect, R-7)._
@@ -361,6 +390,21 @@ _Searched 2026-11-12, branch `qa/w2-journey-10` off `origin/develop` @ `ef405cc0
 | Legacy lead email (`sendMessageToCommunityLeads`) | API only; **no UI caller left** | server-api `notifications/space/communication/user-to-community-leads-*.it-spec.ts` |
 
 **Search again with:** `git grep -n -E "sendMessageToOrganization|sendMessageToCommunityLeads|sendDirectMessageToUsers|Contact Leads|adminMessageReceived|sent a message to your" <ref> -- client-web/src server-api/src/functional-api lib/src/scenario ':!lib/src/core/generated'`.
+
+## File uploads — reference file, media gallery, message attachment (W2 journey 11)
+
+_Searched 2026-11-12, branch `qa/w2-journey-11` off `origin/develop` @ `ef405cc0`, against client-web `develop` @ `25ded1467` and server `develop` @ `e120d25a1`. Plan: `client-web/src/functional-e2e/file-uploads/file-uploads-test-plan.md` (Draft; 6 cases, MA-1/2 `@local-stack`)._
+
+| Behaviour | Coverage | Where |
+| --- | --- | --- |
+| Upload a file as a post reference through the UI, read back from storage | **None** before J11; API-only uploads in `server-api/…/storage/uploads.it-spec.ts` | `file-uploads/us1-reference-file.spec.ts` › RF-1 |
+| A refused file type on a reference | **None** in the UI | `us1-reference-file.spec.ts` › RF-2 |
+| Add an image to a media gallery, read back from storage | **None** at any level (`addVisualToMediaGallery` unreached, catalogue CT-9) | `file-uploads/us2-media-gallery.spec.ts` › MG-1, MG-2 |
+| Chat (conversation) attachment stored in the conversation bucket and served to members only | **None**. Comment images (`client-web/tests/comment-images-*`) send through the same media route, with no storage read-back | `file-uploads/us3-message-attachment.spec.ts` › MA-1, MA-2 (`@local-stack`) |
+| Download refused to a signed-in outsider | API matrix in `server-api/…/storage/auth/*`; UI-driven uploads: J11 | RF-1, MG-1, MA-1 |
+| Size limits, relocation on create, deletion of stored files | **None** in the UI | gap (plan § Not covered) |
+
+**Search again with:** `git grep -n -E "uploadFileOnStorageBucket|uploadImageOnVisual|addVisualToMediaGallery|messaging/media/upload|rest/storage/document|readCalloutStoredFiles|downloadStoredFile" <ref> -- client-web/src client-web/tests server-api/src lib/src/scenario ':!lib/src/core/generated'`.
 
 ## Orphan-free deletion: owned records and policies after a delete (server#6614 / #6637)
 

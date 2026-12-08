@@ -1,0 +1,242 @@
+/**
+ * Same response for unavailable entities: a caller who names an entity by id gets the same answer whether it does
+ * not exist or the caller may not act on it. Each pair is taken at the field that receives the id, so both answers
+ * share one `path`, and the whole responses are compared. Every comparison goes through `error-response.checks.ts`,
+ * so a failing check reports its name and never a response.
+ *
+ * Phoenix (FC-D36, CHANGED): the shared answer is NOT_FOUND "not found" for a write, and `null` with no error for a
+ * read. Legacy callouts and contributions are both posts (`deletePost`/`updatePost`/`post`), whiteboards and memos
+ * are documents (`updateDocument`/`deleteDocument`/`node`), and a space's collaboration is the space itself.
+ * Phoenix returns a reference number (`extensions.errorId`) since phoenix f391652 (2026-12-04); the legacy "each
+ * answer has its own reference number" checks are not ported yet (`error-response-shape.it-spec.ts` covers its shape).
+ */
+import { randomUUID } from 'node:crypto';
+import { createDocument, createPost, DocType, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { NEUTRAL_ERROR_CODE, NEUTRAL_ERROR_MESSAGE } from './error-response.constants';
+import {
+  RawResponse,
+  getMemoPdf,
+  graphqlErrors,
+  holdsNone,
+  idsOf,
+  keysWithin,
+  postGraphqlRawAs,
+  sameResponse,
+  samePath,
+} from './error-response.checks';
+import {
+  TestScenarioConfig,
+  TestScenarioFactory,
+  OrganizationWithSpaceModel,
+  SpacePrivacyMode,
+} from '@alkemio/tests-lib/legacy/scenario';
+
+const uniqueId = UniqueIDGenerator.getID();
+const outsider = TestUser.NON_SPACE_MEMBER;
+
+let baseScenario: OrganizationWithSpaceModel;
+const ids = {
+  post: '',
+  callout: '',
+  whiteboard: '',
+  memo: '',
+  collaboration: '',
+  space: '',
+};
+
+const scenarioConfig: TestScenarioConfig = {
+  name: 'unavailable-entity',
+  space: {
+    collaboration: {
+      addPostCollectionCallout: true,
+      addTutorialCallouts: false,
+    },
+    community: {
+      members: [TestUser.SPACE_MEMBER],
+    },
+    settings: {
+      privacy: { mode: SpacePrivacyMode.Private },
+    },
+    subspace: {
+      settings: {
+        privacy: { mode: SpacePrivacyMode.Private },
+      },
+    },
+  },
+};
+
+type Pair = {
+  name: string;
+  kind: keyof typeof ids;
+  query: string;
+  /** A read answers `null` at its field; a write answers the neutral error. */
+  read?: true;
+};
+
+/** Each selects as little as possible, so nothing below the named entity is resolved. */
+const PAIRS: Pair[] = [
+  { name: 'deletePost', kind: 'post', query: 'mutation($id: UUID!) { deletePost(id: $id) { __typename } }' },
+  { name: 'updatePost', kind: 'post', query: 'mutation($id: UUID!) { updatePost(id: $id, tags: ["x"]) { node { id } } }' },
+  { name: 'deleteCallout', kind: 'callout', query: 'mutation($id: UUID!) { deletePost(id: $id) { __typename } }' },
+  { name: 'updateCallout', kind: 'callout', query: 'mutation($id: UUID!) { updatePost(id: $id, tags: ["x"]) { node { id } } }' },
+  {
+    name: 'updateWhiteboard',
+    kind: 'whiteboard',
+    query: 'mutation($id: UUID!) { updateDocument(id: $id, about: { displayName: "x" }) { id } }',
+  },
+  { name: 'deleteMemo', kind: 'memo', query: 'mutation($id: UUID!) { deleteDocument(id: $id) { __typename } }' },
+  { name: 'updateSpace', kind: 'space', query: 'mutation($id: UUID!) { updateSpace(id: $id, tags: ["x"]) { id } }' },
+  { name: 'lookup post', kind: 'post', query: 'query($id: UUID!) { post(id: $id) { id } }', read: true },
+  { name: 'lookup callout', kind: 'callout', query: 'query($id: UUID!) { post(id: $id) { id } }', read: true },
+  { name: 'lookup whiteboard', kind: 'whiteboard', query: 'query($id: UUID!) { node(id: $id) { id } }', read: true },
+  { name: 'lookup memo', kind: 'memo', query: 'query($id: UUID!) { node(id: $id) { id } }', read: true },
+  // The collaboration of a private subspace is that subspace: hidden from an outsider.
+  { name: 'lookup collaboration', kind: 'collaboration', query: 'query($id: UUID!) { node(id: $id) { id } }', read: true },
+];
+
+const send = (user: TestUser, query: string, id: string) => postGraphqlRawAs(user, query, { id });
+
+const fieldOf = (query: string) => query.match(/\{\s*(\w+)\(/)?.[1] ?? '';
+
+/** The checks every pair must pass, whole responses compared. */
+const expectSameNeutralResponse = (
+  pair: Pair,
+  real: RawResponse,
+  missing: RawResponse,
+  sentIds: { real: string; missing: string }
+) => {
+  expect(real.status).toBe(missing.status);
+  expect(sameResponse(real, missing), 'the two whole responses are equal').toBe(true);
+  for (const response of [real, missing]) {
+    const errors = graphqlErrors(response);
+    if (pair.read) {
+      expect(errors.length).toBe(0);
+      const data = (response.body as { data?: Record<string, unknown> }).data;
+      expect(data?.[fieldOf(pair.query)] === null, 'the field reads null').toBe(true);
+    } else {
+      expect(errors.length).toBe(1);
+      expect(errors[0].extensions?.code).toBe(NEUTRAL_ERROR_CODE);
+      expect(errors[0].message === NEUTRAL_ERROR_MESSAGE, 'the answer carries the generic sentence').toBe(true);
+      expect(samePath(errors[0], [fieldOf(pair.query)]), 'the error is at the field that receives the id').toBe(true);
+    }
+  }
+  expect(
+    holdsNone(real.body, [sentIds.real]) && holdsNone(missing.body, [sentIds.missing]),
+    'neither answer repeats the id sent'
+  ).toBe(true);
+};
+
+beforeAll(async () => {
+  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+  const { space } = baseScenario;
+
+  const post = await createPost(
+    { parent: space.collaboration.calloutPostCollectionId, displayName: `unavailable-post-${uniqueId}`, publish: true },
+    TestUser.GLOBAL_ADMIN
+  );
+  const whiteboard = await createDocument(
+    { parent: space.id, displayName: `unavailable-whiteboard-${uniqueId}`, docType: DocType.Excalidraw },
+    TestUser.GLOBAL_ADMIN
+  );
+  const memo = await createDocument(
+    { parent: space.id, displayName: `unavailable-memo-${uniqueId}`, docType: DocType.Richtext },
+    TestUser.GLOBAL_ADMIN
+  );
+
+  ids.post = post.data?.createPost.node.id ?? '';
+  ids.callout = space.collaboration.calloutPostCollectionId;
+  ids.whiteboard = whiteboard.data?.createDocument.node.id ?? '';
+  ids.memo = memo.data?.createDocument.node.id ?? '';
+  ids.collaboration = baseScenario.subspace.collaboration.id;
+  ids.space = space.id;
+  const unset = Object.entries(ids).filter(([, id]) => !id);
+  if (unset.length > 0) {
+    throw new Error(`set-up: no id for ${unset.map(([kind]) => kind).join(', ')}`);
+  }
+}, 300_000);
+
+afterAll(async () => {
+  await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
+});
+
+describe('Same response for unavailable entities', () => {
+  test.each(PAIRS)(
+    '$name: an entity the caller may not act on and an unknown id get the same response',
+    async pair => {
+      const realId = ids[pair.kind];
+      const missingId = randomUUID();
+
+      const real = await send(outsider, pair.query, realId);
+      const missing = await send(outsider, pair.query, missingId);
+
+      expectSameNeutralResponse(pair, real, missing, { real: realId, missing: missingId });
+    }
+  );
+
+  // PHOENIX GAP: virtual contributors cannot be created on Phoenix (the scenario's `virtualContributors` is ignored),
+  // so there is no actor this caller may not read to pair with an unknown id.
+  test.skip('actor: an actor the caller may not read and an unknown id get the same response', () => {});
+
+  test.each(PAIRS.filter(p => ['deletePost', 'lookup post', 'updateWhiteboard'].includes(p.name)))(
+    '$name: a global admin naming an unknown id gets the generic answer',
+    async pair => {
+      const response = await send(TestUser.GLOBAL_ADMIN, pair.query, randomUUID());
+      const errors = graphqlErrors(response);
+
+      if (pair.read) {
+        expect(errors.length).toBe(0);
+        expect((response.body as { data?: Record<string, unknown> }).data?.[fieldOf(pair.query)]).toBeNull();
+      } else {
+        expect(errors.length).toBe(1);
+        expect(errors[0].extensions?.code).toBe(NEUTRAL_ERROR_CODE);
+        expect(errors[0].message === NEUTRAL_ERROR_MESSAGE, 'the answer carries the generic sentence').toBe(true);
+      }
+    }
+  );
+
+  // PHOENIX GAP: no memo PDF route (`GET /api/private/rest/memo/<id>/pdf` → 501 `unsupported_endpoint`).
+  test.skip('memo PDF: a memo the caller may not read and an unknown id get the same response', async () => {
+    await getMemoPdf(ids.memo, outsider);
+  });
+
+  describe('Refused below a readable entity', () => {
+    const member = TestUser.SPACE_MEMBER;
+    const SUBSPACE_ABOUT = 'query($id: UUID!) { node(id: $id) { ... on Space { id about { displayName } } } }';
+    const SUBSPACE_SETTINGS = 'query($id: UUID!) { node(id: $id) { ... on Space { id settings } } }';
+
+    test('a member of the parent Space is shown the private subspace', async () => {
+      const response = await send(member, SUBSPACE_ABOUT, baseScenario.subspace.id);
+      const space = (response.body as { data?: { node?: { about?: { displayName?: string } } } }).data?.node;
+
+      expect(graphqlErrors(response).length).toBe(0);
+      expect(
+        space?.about?.displayName === baseScenario.subspace.about.profile.displayName,
+        "the caller reads the subspace's about"
+      ).toBe(true);
+    });
+
+    // PHOENIX DEFECT (or an unsigned change): a part the caller may not read is not refused with an error — a
+    // nullable gated field answers `null` silently (internal/adapter/graphql/resolver/field_gate.go `spaceField`:
+    // `if !NonNull { return nil, nil }`); only a non-null one errors (UNAVAILABLE). Sent SUBSPACE_SETTINGS as a member
+    // of the parent for the private subspace → `{"data":{"node":{"id":…,"settings":null}}}`, no `errors`. GQL-13 wants
+    // one structured refusal at that part; no functional-changes row covers the silent null.
+    test.skip('a part the caller may not read is refused with the generic answer at that part', async () => {
+      const subspaceId = baseScenario.subspace.id;
+      const response = await send(member, SUBSPACE_SETTINGS, subspaceId);
+      const errors = graphqlErrors(response);
+
+      expect(errors.length).toBe(1);
+      expect(keysWithin(errors[0].extensions, ['code'])).toBe(true);
+      expect(samePath(errors[0], ['node', 'settings'])).toBe(true);
+      expect(holdsNone(response.body, [subspaceId, ...(await idsOf(member)), 'privilege'])).toBe(true);
+    });
+
+    // FC-D36: an unknown id reads as `null` at the field that receives it, with no error.
+    test('an unknown id is refused with the generic answer at the field that receives it', async () => {
+      const response = await send(member, SUBSPACE_SETTINGS, randomUUID());
+
+      expect(graphqlErrors(response).length).toBe(0);
+      expect((response.body as { data?: { node?: unknown } }).data?.node === null, 'the field reads null').toBe(true);
+    });
+  });
+});

@@ -1,267 +1,81 @@
-import { TestUser } from '@alkemio/tests-lib';
-import { graphqlRequestAuth } from '@alkemio/tests-lib/utils/graphql.request';
+ 
+import {
+  attachFile,
+  createPngFixture,
+  detachFile,
+  execute,
+  readPlatformConfig,
+  TestUser,
+  uploadFile,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
+import { readFileSync } from 'fs';
 
 /**
- * Raw GraphQL operations for the adjustable-banner feature (server#6346,
- * client-web#10121, Release 71).
+ * Visuals on Phoenix.
  *
- * These use `graphqlRequestAuth` rather than the generated client for the same
- * reason feature 029 does: the lib's committed codegen output predates the 6346
- * schema, so `UpdateVisualInput.aspectRatio` and
- * `Config.defaultVisualTypeConstraints` are not in the generated types yet.
- *
- * IMPORTANT — the two sources of truth are deliberately BOTH exposed here,
- * because the whole feature hinges on them being different things:
- *
- *   getVisualTypeConstraints()  reads the CONSTANTS
- *                               (DEFAULT_VISUAL_CONSTRAINTS, compiled in).
- *                               Correct whether or not the R71 data migration
- *                               `WidenSpaceBannerVisualConstraints` ever ran.
- *
- *   getSpaceBannerVisual()      reads the STORED ROW, which is what
- *                               VisualService.validateImageWidth/Height
- *                               actually enforces on upload. Only correct if
- *                               the migration ran.
- *
- * A deployment where the first is right and the second is stale is exactly the
- * "code shipped, migration didn't" failure mode, and it is invisible to any
- * check that looks at only one of them.
- *
- * By contrast `validateAspectRatio` reads the CONSTANTS, not the row — so the
- * ratio range works with or without the migration. That asymmetry is the point
- * of this file.
+ * Legacy: a profile owned typed Visual rows (AVATAR, BANNER, BANNER_WIDE, CARD) with their own stored constraints and
+ * a free `uri` written by `updateVisual`. Phoenix: an image is a stored file attached to its owner (a space, a post, a
+ * user) in a slot (`avatar`, `banner`, `banner_wide`, `card`, `gallery`): uploaded with `requestUpload` + PUT
+ * (destination = slot), or an existing file attached with `attachFile(owner, file, destination, aspectRatio, alt)`,
+ * removed with `detachFile`. The slot's bounds are one platform table, `config.visualConstraints` (no per-row copy),
+ * and it is read back as the owner's `About.facets` entry `{ namespace: 'profile', name: <slot>, value: { file_id,
+ * alt, aspect_ratio } }`. There is no free image address: only a stored file id can be attached.
  */
 
-/** Bounds for a visual TYPE, from the platform config (the constants). */
-export const getVisualTypeConstraints = async (
-  visualType: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'VisualTypeConstraints',
-      query: `query VisualTypeConstraints($type: VisualType!) {
-        platform {
-          configuration {
-            defaultVisualTypeConstraints(type: $type) {
-              minWidth
-              maxWidth
-              minHeight
-              maxHeight
-              aspectRatio
-              minAspectRatio
-              maxAspectRatio
-            }
-          }
-        }
-      }`,
-      variables: { type: visualType },
-    },
-    userRole
-  );
+export type ImageSlot = 'avatar' | 'banner' | 'banner_wide' | 'card';
+export type StoredImage = { file_id: string; alt: string | null; aspect_ratio: number | null } | null;
+
+const FACETS = `query ImageFacets($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on Space { about { facets(namespace: "profile") { namespace name value } } }
+    ... on User { about { facets(namespace: "profile") { namespace name value } } }
+  }
+}`;
+
+/** The image stored in `slot` of `owner`, as `actor` reads it (null when empty or unreadable). */
+export const readImage = async (owner: string, slot: ImageSlot, actor: GraphqlActor = TestUser.GLOBAL_ADMIN): Promise<StoredImage> => {
+  const res = await execute<any, any>(FACETS, { id: owner }, actor);
+  if ('error' in res && res.error) throw new Error(`facets of ${owner}: ${JSON.stringify(res.error.errors)}`);
+  const facet = ((res as any).data?.node?.about?.facets ?? []).find((f: any) => f.namespace === 'profile' && f.name === slot);
+  return (facet?.value ?? null) as StoredImage;
 };
 
-/** A Space's BANNER visual as STORED (the row the upload validator reads). */
-export const getSpaceBannerVisual = async (
-  spaceId: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'SpaceBannerVisual',
-      query: `query SpaceBannerVisual($spaceId: UUID!) {
-        lookup {
-          space(ID: $spaceId) {
-            about {
-              profile {
-                visual(type: BANNER) {
-                  id
-                  uri
-                  aspectRatio
-                  minWidth
-                  maxWidth
-                  minHeight
-                  maxHeight
-                }
-              }
-            }
-          }
-        }
-      }`,
-      variables: { spaceId },
-    },
-    userRole
-  );
+/** A slot's bounds from the platform configuration (`config.visualConstraints`). */
+export const getVisualTypeConstraints = async (slot: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
+  const res = await readPlatformConfig(actor);
+  return { error: res.error, constraints: res.data?.config.visualConstraints.find(c => c.name === slot) };
 };
 
-/**
- * Set a visual's aspect ratio. The mutation under test.
- *
- * NOTE: `UpdateVisualInput.uri` is `String!` — REQUIRED — so a caller that only
- * wants to change the shape must still round-trip the current uri. Omitting it
- * fails at GraphQL variable coercion (`BAD_USER_INPUT`) BEFORE any of the
- * server's own aspect-ratio validation runs, which makes a forgotten uri look
- * exactly like a rejected ratio. Hence `uri` is an explicit parameter here.
- */
-export const updateVisualAspectRatio = async (
-  visualID: string,
-  aspectRatio: number,
-  uri: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'UpdateVisualAspectRatio',
-      query: `mutation UpdateVisualAspectRatio($updateData: UpdateVisualInput!) {
-        updateVisual(updateData: $updateData) {
-          id
-          aspectRatio
-        }
-      }`,
-      variables: { updateData: { visualID, aspectRatio, uri } },
-    },
-    userRole
-  );
+/** A PNG of the given size, as bytes. */
+export const png = (width: number, height: number): Buffer =>
+  readFileSync(createPngFixture({ width, height }) as unknown as string);
+
+/** Uploads `content` into `slot` of `owner`; `{ id }` or `{ error }` (the file container's refusal). */
+export const uploadImage = async (
+  owner: string,
+  slot: ImageSlot | 'attachment',
+  content: Buffer,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN,
+  mime = 'image/png'
+): Promise<{ id?: string; url?: string; mime?: string; error?: string }> => {
+  try {
+    const up = await uploadFile({ owner, mime, content, fileName: `image.${mime.split('/')[1]}`, displayName: slot, destination: slot }, actor);
+    return { id: up.id, url: up.url, mime: up.mime };
+  } catch (e) {
+    return { error: String((e as Error).message ?? e) };
+  }
 };
 
-/**
- * A Space's activityScore (server#6326). Pass no `userRole` for an ANONYMOUS
- * request — that is the leak case the R71 risk profile calls out.
- */
-export const getSpaceActivityScore = async (
-  spaceId: string,
-  userRole?: TestUser
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'SpaceActivityScore',
-      query: `query SpaceActivityScore($spaceId: UUID!) {
-        lookup {
-          space(ID: $spaceId) {
-            id
-            activityScore
-          }
-        }
-      }`,
-      variables: { spaceId },
-    },
-    userRole
-  );
-};
+/** Attaches the stored file `file` to `slot` of `owner` (legacy updateVisual uri / aspectRatio / alternativeText). */
+export const attachImage = (
+  owner: string,
+  slot: ImageSlot,
+  file: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN,
+  extra: { aspectRatio?: number; alt?: string } = {}
+) => attachFile({ owner, file, destination: slot, displayName: slot, ...extra }, actor);
 
-/** The actor-scoped most-active ranking (server#6326). Anonymous when no role. */
-export const getExploreSpaces = async (userRole?: TestUser, limit = 30) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'ExploreSpaces',
-      query: `query ExploreSpaces($limit: Float!) {
-        exploreSpaces(options: { limit: $limit }) {
-          id
-          nameID
-          activityScore
-        }
-      }`,
-      variables: { limit },
-    },
-    userRole
-  );
-};
-
-/** A callout's contributors map camera (server#6313 / workspace#034). */
-export const updateCalloutMapView = async (
-  calloutID: string,
-  mapView: { longitude: number; latitude: number; zoom: number } | null,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'UpdateCalloutMapView',
-      query: `mutation UpdateCalloutMapView($calloutData: UpdateCalloutEntityInput!) {
-        updateCallout(calloutData: $calloutData) {
-          id
-          settings {
-            framing {
-              contributors {
-                defaultView
-                mapView { longitude latitude zoom }
-              }
-            }
-          }
-        }
-      }`,
-      variables: {
-        calloutData: {
-          ID: calloutID,
-          settings: { framing: { contributors: { mapView } } },
-        },
-      },
-    },
-    userRole
-  );
-};
-
-/** Read back a callout's stored contributors map camera. */
-export const getCalloutMapView = async (
-  calloutID: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'CalloutMapView',
-      query: `query CalloutMapView($calloutID: UUID!) {
-        lookup {
-          callout(ID: $calloutID) {
-            id
-            settings {
-              framing {
-                contributors { defaultView mapView { longitude latitude zoom } }
-              }
-            }
-          }
-        }
-      }`,
-      variables: { calloutID },
-    },
-    userRole
-  );
-};
-
-/**
- * Create a CONTRIBUTORS-framed callout.
- *
- * The shared `createCalloutOnCalloutsSet` helper cannot do this: its
- * `settings.framing` only models `commentsEnabled`, while a CONTRIBUTORS callout
- * additionally requires `settings.framing.contributors.contributorTypes`
- * (non-null). Without the right framing type the `contributors` settings group
- * is never materialised and every mapView read returns null.
- */
-export const createContributorsCallout = async (
-  calloutsSetID: string,
-  displayName: string,
-  userRole: TestUser = TestUser.GLOBAL_ADMIN
-) => {
-  return graphqlRequestAuth(
-    {
-      operationName: 'CreateContributorsCallout',
-      query: `mutation CreateContributorsCallout($calloutData: CreateCalloutOnCalloutsSetInput!) {
-        createCalloutOnCalloutsSet(calloutData: $calloutData) { id }
-      }`,
-      variables: {
-        calloutData: {
-          calloutsSetID,
-          framing: { profile: { displayName }, type: 'CONTRIBUTORS' },
-          settings: {
-            framing: {
-              contributors: {
-                contributorTypes: ['USER', 'ORGANIZATION'],
-                defaultContributorType: 'USER',
-                defaultView: 'MAP',
-              },
-            },
-          },
-        },
-      },
-    },
-    userRole
-  );
-};
+export const detachImage = (owner: string, slot: ImageSlot, file: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  detachFile(owner, file, slot, actor);

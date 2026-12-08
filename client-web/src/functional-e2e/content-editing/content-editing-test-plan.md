@@ -87,7 +87,7 @@ Techniques: **UC** use-case walk · **EP** viewer partition (author / second per
 | Scenario | Why not automated | Where it belongs |
 |---|---|---|
 | Actually signing a memo | **Deferred.** No harness persona has a Cleverbase identity, and there is no signing stub; signing leaves through `continueMemoSigning.authorizeUrl` | deferred.md; release checklist (manual sign on ACC) |
-| Whiteboard guest share (E8 second half; the Guest Contributions toggle deferred here by `space-settings-write`) | **Out of this cut** (ruling L-6). Anonymous context, share dialog, guest name: a case of its own | follow-up J5b, P2 |
+| Whiteboard guest share (E8 second half; the Guest Contributions toggle deferred here by `space-settings-write`) | **Out of this cut** (ruling L-6). Anonymous context, share dialog, guest name: a case of its own | built as J5b: `whiteboard-guest-share/` |
 | Collabora text visible in the second browser | **Impossible as a DOM oracle.** COOL renders document tiles on canvas inside the iframe. E9-2's save-through-the-second-session is the falsifiable substitute | — |
 | Create a Collabora document through the UI | Audit E1 (callout creation), not journey 5 | journey-1 follow-up of `callouts/0.5` |
 | Cold load on the nightly cluster (idle release 30 s) | **Rejected as a fixed wait** under the conventions. Wire-level cold rehydrate is #545's | L-2 |
@@ -142,7 +142,7 @@ The original rulings follow, unchanged.
 - **Evidence.**
   - The server answers `collaboraEditorUrl` with `AxiosError: Request failed with status code 401` (GraphQL `UNSPECIFIED`). The editor dialog shows "The document editor is temporarily unavailable. Request failed with status code 401".
   - wopi-service's own log shows `POST /wopi/token` and `GET /wopi/files/<id>/lock-status` answered `401` in microseconds, from the Docker gateway address.
-  - The host-run server process has no `WOPI_SERVICE_URL` set, so `storage.collabora.wopi_service_url` falls back to its default `http://localhost:3000`, the Traefik gateway, which strips the trusted `X-Alkemio-Actor-Id` header the token endpoint requires.
+  - The host-run server process has no `WOPI_SERVICE_URL` set, so `storage.collabora.wopi_service_url` falls back to its default `http://localhost:3400`, the Traefik gateway, which strips the trusted `X-Alkemio-Actor-Id` header the token endpoint requires.
   - Calling wopi-service directly on its mapped port with that header returns a token and editor URL.
 - **Attribution.** Environment: the local server's configuration. Not a product defect (the config default is for the in-cluster layout).
 - **Needed to run E9 on this stack.** Set `WOPI_SERVICE_URL=http://localhost:<host port of alkemio_dev_wopi_service>` on the host-run server and restart it (`docker port alkemio_dev_wopi_service`; 32783 on the day of the build, an ephemeral port). Then run `pnpm -C server-api run test:collabora` (it must go green first) and `--project='Content editing'`.

@@ -1,8 +1,5 @@
 import { expect } from 'vitest';
-import {
-  LicensingCredentialBasedCredentialType,
-  LicensingCredentialBasedPlanType,
-} from '@alkemio/tests-lib/core/generated/alkemio-schema';
+import { LicensingCredentialBasedCredentialType, LicensingCredentialBasedPlanType } from '../legacy';
 import { allowedRoles, CAPABILITIES } from '../../capabilities.data';
 import type { PlatformRole } from '../../capabilities.data';
 import { rawRead } from '../raw-request';

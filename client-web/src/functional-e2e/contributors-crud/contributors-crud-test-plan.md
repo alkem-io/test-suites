@@ -4,6 +4,22 @@
 - **Suite:** `client-web/src/functional-e2e/contributors-crud/` — nightly project **"Contributors CRUD"**, tier `extended`. Shared set-up in `contributors-crud.helpers.ts`.
 - **Status:** rewritten against the CRD client (client-web `develop` @ `a47c8b36d`, server release-80 build) on 2026-11-04 and run twice through the nightly project on the local stack (≈ 4.8 min each): 22 green, 4 `test.skip` on product defects (3.2, 3.3, 3.8 → client-web#10125; 3.7b → QA-PF-02, issue pending — drop each skip when fixed), 1 skipped (3.0, recorded flow). Not yet run on `test-alkem.io`.
 
+## Phoenix port status (2026-12-07)
+
+Run against the Phoenix local stack (server `78226a9`, client `60a2f211f`). The rest of this plan describes the legacy walks; where Phoenix differs, this section is what holds today.
+
+| Cases | State on Phoenix | Why |
+| --- | --- | --- |
+| 1.2 – 1.8 | green | The Profile tab is native again (`V2UserProfileTab`, saved with `updateActor`; the tagline field is labelled **Headline**). 1.4 / 1.7 use a run-owned organisation: the platform admin creates it (`createOrganization`), invites the disposable user, who accepts. Deleting an organisation in Administration parks it (`parkActor`, SCRUB); its URL then no longer resolves. |
+| 2.1 | green | Created through Administration › New organisation and deleted from the list. After the create the client opens the organisation's page, which is the error page (DEFECT-1); the walk does not look at that page. |
+| 2.2 – 2.6 | skipped — **DEFECT-1** | Every `/organization/<handle>` page and settings tab shows the error page: the client selects `Organization.can.invite`, which Phoenix answers UNAVAILABLE. |
+| 3.1, 3.4, 3.5, 3.7 | green | VCs are seeded with `createAgent` on a run-owned **user** account (plan `ACCOUNT_LICENSE_PLUS` through `assignPlan`), not on a scenario organisation; 3.1 therefore walks the user's Account tab. A VC joins the Space by invitation (a Space admin invites, the host accepts). |
+| 3.0 | skipped | Recorded click path through the creation wizard, which is paused (client-web#10398). |
+| 3.2, 3.3 | skipped — **DEFECT-15** | The knowledge-base page offers its host no Add action: `subtree` reports only READ / READ_META on the knowledge base, `node` reports CREATE_CALLOUT. Posts created over the API do render (client-web#10125 no longer applies). |
+| 3.6, 3.8 | skipped — **DEFECT-14** | A VC's profile and knowledge base are "Access Restricted" to every viewer but its host and platform admins, and a host's profile lists no VC (`hosted` is answered UNAVAILABLE). |
+| 3.7b | skipped — client gap | The "Hide knowledge-base content from non-members" switch is not wired: no stored value is read, a click only says "This content is not available yet." |
+| 3.9 | skipped — Phoenix gap | A VC cannot be deleted: the client sends the legacy `deleteVirtualContributor` (refused), and `parkActor` does not take an agent. Seeded VCs therefore stay after a run. |
+
 ## Overview
 
 The story walks each contributor type through create → read → update → delete. Every write here is checked from two angles: the reloaded page shows the new value, and the record read back over the API (`getUserData`, `readOrganization`, `readRoleSetUsersInRole`, `readVirtualContributor`, `readCalloutsSetCallouts`) holds it. "Toast shown" or "dialog closed" is never the oracle, and every absence is asserted next to a positive control on the same page.
@@ -70,7 +86,7 @@ Techniques: **UC** use-case walk with the postcondition read back, **ST** state 
 | 3.7 | › 3.7 the host sets a VC to Hidden on its Settings tab | ST | `searchVisibility` HIDDEN in the API; Hidden radio after reload | green |
 | 3.7b | › 3.7b the "Hide knowledge-base content from non-members" switch reads ON exactly when the content is hidden | EG, ST | switch checked ⇔ `knowledgeBaseContentVisible` false, before and after a toggle | **skipped** — switch inverted (QA-PF-02, issue pending; red when unskipped) |
 | 3.8 | › 3.8 a signed-in user visits the Body of Knowledge from the VC profile | UC | Visit → KB page, no Add for a visitor; seeded post title and body listed; Back returns to the profile | **skipped** — client-web#10125 (red when unskipped) |
-| 3.9 | › 3.9 the host deletes a VC from the Account tab | UC, NC | confirm names the VC; card gone, other VC still listed; API lookup ENTITY_NOT_FOUND (present before) | green |
+| 3.9 | › 3.9 the host deletes a VC from the Account tab | UC, NC | confirm names the VC; card gone, other VC still listed; gone by three API reads: the admin's lookup returns it before, the account's VC list no longer holds it, the same lookup then answers nothing (null, or exactly one `FORBIDDEN_POLICY`) | green |
 
 ## Covered elsewhere (not duplicated here)
 

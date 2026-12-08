@@ -1,18 +1,12 @@
 // spec: client-web/src/functional-e2e/plans/memberships-test-plan.md
 
 import { expect } from '@playwright/test';
-import {
-  CommunityMembershipPolicy,
-  SpacePrivacyMode,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-  type TestScenarioConfig,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
+import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -104,6 +98,9 @@ const scenarioConfig: TestScenarioConfig = {
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(60_000);
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+  // PHOENIX DEFECT: a new subspace gets no sidebar (see the helper). The sidebar's Community entry is this walk's
+  // proof of member access, so the subsubspace is given the list an imported one has.
+  await seedSubspaceSidebar(baseScenario.subsubspace.id);
   await setupAuthentication(
     browser,
     TestUserManager.users.subsubspaceMember.email

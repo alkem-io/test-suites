@@ -20,17 +20,12 @@
 // E1 turns "the race was not reached" into an INCONCLUSIVE failure instead of a pass.
 
 import { test, expect } from '@playwright/test';
-import {
-  connectWhiteboardPeer,
-  TestUser,
-  TestUserManager,
-  UniqueIDGenerator,
-  type RawElement,
-  type WhiteboardPeer,
-} from '@alkemio/tests-lib';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { openPersonaPage, teardownScenario, type PersonaPage } from '../helpers/space-access.helper';
 import {
+  connectWhiteboardPeer,
+  type RawElement,
+  type WhiteboardPeer,
   closePeers,
   collectPageErrors,
   dragOnCanvas,
@@ -41,6 +36,7 @@ import {
   type WhiteboardSpace,
   waitForCollaborators,
 } from './whiteboard-collaboration.helpers';
+import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 let scenario: OrganizationWithSpaceModel | undefined;
 let space: WhiteboardSpace;

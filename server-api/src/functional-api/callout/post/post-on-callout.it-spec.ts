@@ -6,26 +6,57 @@ import {
   updatePost,
   getPostData,
 } from './post.request.params';
+import { readPost, TestUser, TestUserManager, UniqueIDGenerator, matrixUserId } from '@alkemio/tests-lib';
 import {
-  TestScenarioConfig,
-  TestScenarioFactory,
-  TestUser,
-  TestUserManager,
-} from '@alkemio/tests-lib';
-import {
-  removeMessageOnRoom,
-  sendMessageToRoom,
-} from '@functional-api/communications/communication.params';
-import { errorAuthUpdatePost } from '../../templates/post/post-template-testdata';
-import {
-  createReferenceOnProfile,
-  deleteReferenceOnProfile,
-} from '@functional-api/references/references.request.params';
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
-import { delay } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+  commentRoomOf,
+  commentTexts,
+  deleteLink,
+  redactCommentRaw,
+  sendCommentRaw,
+  upsertReference,
+} from '../phoenix-posts.helpers';
+import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
+
+/**
+ * Phoenix: a contribution is a text post under the callout post; its comments are the post's Matrix room; its
+ * references are `reference` links (`upsertLink` / `deleteLink`). A refusal is FORBIDDEN, or NOT_FOUND when the
+ * caller may not even see the target (FC-D36); messages are generic ("forbidden" / "not found").
+ */
+type ErrorResult = { error?: { errors: Array<Record<string, unknown>> } };
+
+/** The caller is refused: FORBIDDEN, or NOT_FOUND for a target it may not see (FC-D36). */
+const expectRefused = (res: ErrorResult) => {
+  expect(['FORBIDDEN', 'NOT_FOUND']).toContain(res.error?.errors[0]?.code);
+};
+
+/** The legacy-shaped fields that do not depend on which read returned the post. */
+const stable = (p: any) => (p ? { id: p.id, nameID: p.nameID, profile: p.profile } : p);
+
+/** The global admin's read returns the post, with no error. */
+const expectPostReadable = async (postId: string) => {
+  const before = await getPostData(postId);
+  expect(
+    before.error === undefined && before.data?.lookup?.post?.id === postId,
+    'the post is readable before the delete'
+  ).toBe(true);
+};
+
+/**
+ * The same global-admin read that returned the post before the delete now
+ * returns no post, and any error it carries has the generic code. That read
+ * succeeding beforehand shows this token may read the post, so the generic
+ * answer afterwards means the post is gone rather than refused.
+ */
+const expectPostGone = async (postId: string) => {
+  const after = await getPostData(postId);
+  expect(
+    after.data?.lookup?.post == null,
+    'no post is returned after the delete'
+  ).toBe(true);
+  expect((after.error?.errors ?? []).map(e => e.code).filter(code => code !== 'NOT_FOUND')).toEqual([]);
+};
 
 let spacePostId = '';
 let subspacePostId = '';
@@ -35,7 +66,6 @@ let postDisplayName = '';
 let roomIdSpace = '';
 let roomIdSubspace = '';
 //let msessageId = '';
-const spaceCalloutId = '';
 
 let baseScenario: OrganizationWithSpaceModel;
 
@@ -121,12 +151,12 @@ describe('Posts - Create', () => {
       TestUser.SPACE_MEMBER
     );
     const data =
-      postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
+      postsData.data?.lookup?.callout?.contributions?.find(
         (c: { post?: { id: string } }) => c.post && c.post.id === spacePostId
       )?.post;
 
     // Assert
-    expect(data).toEqual(postDataCreate);
+    expect(stable(data)).toEqual(stable(postDataCreate));
   });
 
   test('GA should create post on space callout without setting nameId', async () => {
@@ -154,9 +184,7 @@ describe('Posts - Create', () => {
     );
 
     // Assert
-    expect(JSON.stringify(resPostonSpace)).toContain(
-      `Authorization: unable to grant 'contribute' privilege: create contribution on callout: ${spaceCalloutId}`
-    );
+    expectRefused(resPostonSpace);
   });
 
   test('ChA should create post on subspace callout', async () => {
@@ -176,7 +204,7 @@ describe('Posts - Create', () => {
     const post = await getPostData(subspacePostId, TestUser.SUBSPACE_ADMIN);
 
     // Assert
-    expect(post.data?.lookup.post).toEqual(postDataCreate);
+    expect(stable(post.data?.lookup.post)).toEqual(stable(postDataCreate));
   });
 
   test('GA should create post on subsubspace callout', async () => {
@@ -195,7 +223,7 @@ describe('Posts - Create', () => {
     const post = await getPostData(subsubspacePostId, TestUser.GLOBAL_ADMIN);
 
     // Assert
-    expect(post.data?.lookup.post).toEqual(postDataCreate);
+    expect(stable(post.data?.lookup.post)).toEqual(stable(postDataCreate));
   });
 });
 
@@ -224,7 +252,7 @@ describe('Posts - Update', () => {
     );
 
     // Assert
-    expect(JSON.stringify(resPostonSpace)).toContain(errorAuthUpdatePost);
+    expectRefused(resPostonSpace);
   });
 
   test('NON-HM should NOT update post created on space callout from GA', async () => {
@@ -237,7 +265,7 @@ describe('Posts - Update', () => {
     );
 
     // Act
-    expect(JSON.stringify(resPostonSpace)).toContain(errorAuthUpdatePost);
+    expectRefused(resPostonSpace);
   });
 
   test('HA should update post created on space callout from GA', async () => {
@@ -257,13 +285,13 @@ describe('Posts - Update', () => {
       TestUser.SPACE_ADMIN
     );
     const data =
-      postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
+      postsData.data?.lookup?.callout?.contributions?.find(
         (c: { post?: { id: string } }) =>
           c.post && c.post.id === postDataUpdate?.id
       )?.post;
 
     // Assert
-    expect(data).toEqual(postDataUpdate);
+    expect(stable(data)).toEqual(stable(postDataUpdate));
   });
   test('GA should update post created on space callout from GA', async () => {
     // Arrange
@@ -281,13 +309,13 @@ describe('Posts - Update', () => {
       baseScenario.space.collaboration.calloutPostCollectionId
     );
     const data =
-      postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
+      postsData.data?.lookup?.callout?.contributions?.find(
         (c: { post?: { id: string } }) =>
           c.post && c.post.id === postDataUpdate?.id
       )?.post;
 
     // Assert
-    expect(data).toEqual(postDataUpdate);
+    expect(stable(data)).toEqual(stable(postDataUpdate));
   });
 });
 
@@ -320,12 +348,12 @@ test('HM should update post created on space callout from HM', async () => {
     TestUser.SPACE_MEMBER
   );
   const data =
-    postsData.data?.lookup?.space?.collaboration?.calloutsSet.callouts?.[0].contributions?.find(
+    postsData.data?.lookup?.callout?.contributions?.find(
       (c: { post?: { id: string } }) => c.post && c.post.id === spacePostIdEM
     )?.post;
 
   // Assert
-  expect(data).toEqual(postDataUpdate);
+  expect(stable(data)).toEqual(stable(postDataUpdate));
 
   await deletePost(spacePostIdEM);
 });
@@ -351,9 +379,7 @@ describe('Posts - Delete', () => {
     );
 
     // Assert
-    expect(responseRemove.error?.errors[0].message).toContain(
-      `Authorization: unable to grant 'delete' privilege: delete post: ${spacePostId}`
-    );
+    expectRefused(responseRemove);
     expect(postsData).toHaveLength(1);
     await deletePost(spacePostId);
   });
@@ -425,7 +451,7 @@ describe('Posts - Delete', () => {
       baseScenario.space.collaboration.calloutPostCollectionId
     );
     // Assert
-    expect(responseRemove.error?.errors[0].code).toContain('FORBIDDEN_POLICY');
+    expectRefused(responseRemove);
     expect(postsData).toHaveLength(1);
     await deletePost(spacePostId);
   });
@@ -439,15 +465,13 @@ describe('Posts - Delete', () => {
     );
     subspacePostId =
       resPostonSubspace.data?.createContributionOnCallout.post?.id ?? '';
+    await expectPostReadable(subspacePostId);
 
     // Act
     await deletePost(subspacePostId, TestUser.SUBSPACE_ADMIN);
-    const data = await getPostData(subspacePostId);
 
     // Assert
-    expect(data.error?.errors[0].message).toEqual(
-      `Not able to locate post with the specified ID: ${subspacePostId}`
-    );
+    await expectPostGone(subspacePostId);
   });
 
   test('HA should delete post created on subspace callout from ChA', async () => {
@@ -461,15 +485,13 @@ describe('Posts - Delete', () => {
 
     subspacePostId =
       resPostonSubspace.data?.createContributionOnCallout.post?.id ?? '';
+    await expectPostReadable(subspacePostId);
 
     // Act
     await deletePost(subspacePostId, TestUser.SPACE_ADMIN);
-    const data = await getPostData(subspacePostId);
 
     // Assert
-    expect(data.error?.errors[0].message).toEqual(
-      `Not able to locate post with the specified ID: ${subspacePostId}`
-    );
+    await expectPostGone(subspacePostId);
   });
 
   test('ChA should delete post created on subsubspace callout from OM', async () => {
@@ -482,15 +504,13 @@ describe('Posts - Delete', () => {
     );
     subsubspacePostId =
       resPostonSubsubspace.data?.createContributionOnCallout.post?.id ?? '';
+    await expectPostReadable(subsubspacePostId);
 
     // Act
     await deletePost(subsubspacePostId, TestUser.SUBSPACE_ADMIN);
-    const data = await getPostData(subsubspacePostId);
 
     // Assert
-    expect(data.error?.errors[0].message).toEqual(
-      `Not able to locate post with the specified ID: ${subsubspacePostId}`
-    );
+    await expectPostGone(subsubspacePostId);
   });
 
   test('ChM should not delete post created on subspace callout from ChA', async () => {
@@ -514,9 +534,7 @@ describe('Posts - Delete', () => {
     const dataPost = await getPostData(subspacePostId);
 
     // // Assert
-    expect(responseRemove?.error?.errors[0].message).toContain(
-      `Authorization: unable to grant 'delete' privilege: delete post: ${dataPost?.data?.lookup?.post?.id}`
-    );
+    expectRefused(responseRemove);
     expect(dataPost?.data?.lookup?.post?.id).toEqual(subspacePostId);
     await deletePost(subspacePostId);
   });
@@ -531,15 +549,13 @@ describe('Posts - Delete', () => {
     );
     subsubspacePostId =
       resPostonSubsubspace.data?.createContributionOnCallout.post?.id ?? '';
+    await expectPostReadable(subsubspacePostId);
 
     // Act
     await deletePost(subsubspacePostId, TestUser.SUBSUBSPACE_MEMBER);
-    const data = await getPostData(subsubspacePostId);
 
     // Assert
-    expect(data.error?.errors[0].message).toEqual(
-      `Not able to locate post with the specified ID: ${subsubspacePostId}`
-    );
+    await expectPostGone(subsubspacePostId);
   });
 
   test('GA should delete own post on subsubspace callout', async () => {
@@ -552,20 +568,31 @@ describe('Posts - Delete', () => {
     );
     subsubspacePostId =
       resPostonSubsubspace.data?.createContributionOnCallout.post?.id ?? '';
+    await expectPostReadable(subsubspacePostId);
 
     // Act
     await deletePost(subsubspacePostId, TestUser.GLOBAL_ADMIN);
-    const data = await getPostData(subsubspacePostId);
 
     // Assert
-    expect(data.error?.errors[0].message).toEqual(
-      `Not able to locate post with the specified ID: ${subsubspacePostId}`
-    );
+    await expectPostGone(subsubspacePostId);
   });
 });
 
 describe('Posts - Messages', () => {
   let messageId: string;
+  /** The comments of a post as the admin reads them: id, text and sender (Matrix user id). */
+  const comments = async (roomId: string) =>
+    (await (await import('@alkemio/tests-lib')).matrixClient(TestUser.GLOBAL_ADMIN).textMessages(roomId)).map((m: any) => ({
+      id: m.eventId,
+      message: m.body,
+      sender: m.sender,
+    }));
+  const send = async (roomId: string, text: string, actor: TestUser) => {
+    const res = await sendCommentRaw(roomId, text, actor);
+    expect(res.status).toBe(200);
+    return res.body.event_id as string;
+  };
+
   describe('Send Message - Post created by GA on Space callout', () => {
     beforeAll(async () => {
       const resPostonSpace = await createPostOnCallout(
@@ -573,24 +600,16 @@ describe('Posts - Messages', () => {
         { displayName: `asp-nspace-mess-${uniqueId}` },
         `asp-dspace-mess-${uniqueId}`
       );
-
-      spacePostId =
-        resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
-      roomIdSpace =
-        resPostonSpace.data?.createContributionOnCallout.post?.comments.id ??
-        '';
+      spacePostId = resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
+      roomIdSpace = (await commentRoomOf(spacePostId, TestUser.GLOBAL_ADMIN)) ?? '';
 
       const resPostonSubspace = await createPostOnCallout(
         baseScenario.subspace.collaboration.calloutPostCollectionId,
         { displayName: `asp-nchal-mess-${uniqueId}` },
         `asp-dchal-mess-${uniqueId}`
       );
-
-      subspacePostId =
-        resPostonSubspace.data?.createContributionOnCallout.post?.id ?? '';
-      roomIdSubspace =
-        resPostonSubspace.data?.createContributionOnCallout.post?.comments.id ??
-        '';
+      subspacePostId = resPostonSubspace.data?.createContributionOnCallout.post?.id ?? '';
+      roomIdSubspace = (await commentRoomOf(subspacePostId, TestUser.GLOBAL_ADMIN)) ?? '';
     });
 
     afterAll(async () => {
@@ -599,120 +618,56 @@ describe('Posts - Messages', () => {
     });
 
     afterEach(async () => {
-      await delay(1000);
-      await removeMessageOnRoom(roomIdSpace, messageId, TestUser.GLOBAL_ADMIN);
+      if (messageId) await redactCommentRaw(roomIdSpace, messageId, TestUser.GLOBAL_ADMIN);
     });
 
     test('ChA should send comment on post created on subspace callout from GA', async () => {
-      // Arrange
-      const messageRes = await sendMessageToRoom(
-        roomIdSubspace,
-        'test message on subspace post',
-        TestUser.SUBSPACE_ADMIN
-      );
-      messageId = messageRes?.data?.sendMessageToRoom.id;
-      await delay(1000);
-      const postsData = await getPostData(subspacePostId);
+      messageId = await send(roomIdSubspace, 'test message on subspace post', TestUser.SUBSPACE_ADMIN);
 
-      // Assert
-      expect(postsData.data?.lookup.post?.comments).toEqual({
-        id: roomIdSubspace,
-        messagesCount: 1,
-        messages: [
-          {
-            id: messageId,
-            message: 'test message on subspace post',
-            sender: { id: TestUserManager.users.subspaceAdmin.id },
-          },
-        ],
-      });
-      await removeMessageOnRoom(
-        roomIdSubspace,
-        messageId,
-        TestUser.SUBSPACE_ADMIN
-      );
+      expect(await comments(roomIdSubspace)).toEqual([
+        {
+          id: messageId,
+          message: 'test message on subspace post',
+          sender: await matrixUserId(TestUserManager.users.subspaceAdmin.id),
+        },
+      ]);
+      await redactCommentRaw(roomIdSubspace, messageId, TestUser.SUBSPACE_ADMIN);
     });
 
     test('HM should send comment on post created on space callout from GA', async () => {
-      // Arrange
-      const messageRes = await sendMessageToRoom(
-        roomIdSpace,
-        'test message',
-        TestUser.SPACE_MEMBER
-      );
-      messageId = messageRes?.data?.sendMessageToRoom.id;
-      await delay(1000);
+      messageId = await send(roomIdSpace, 'test message', TestUser.SPACE_MEMBER);
 
-      const postsData = await getPostData(spacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post?.comments).toEqual({
-        id: roomIdSpace,
-        messagesCount: 1,
-        messages: [
-          {
-            id: messageId,
-            message: 'test message',
-            sender: { id: TestUserManager.users.spaceMember.id },
-          },
-        ],
-      });
+      expect(await comments(roomIdSpace)).toEqual([
+        { id: messageId, message: 'test message', sender: await matrixUserId(TestUserManager.users.spaceMember.id) },
+      ]);
+      const post = (await readPost(spacePostId, TestUser.GLOBAL_ADMIN)).data?.post;
+      expect(post?.room?.messageCount).toBe(1);
     });
 
     test('NON-HM should NOT send comment on post created on space callout from GA', async () => {
-      // Arrange
-      const messageRes = await sendMessageToRoom(
-        roomIdSpace,
-        'test message',
-        TestUser.NON_SPACE_MEMBER
-      );
-      // Assert
-      expect(messageRes.error?.errors[0].message).toContain(
-        `Authorization: unable to grant 'create-message' privilege: room message operation: ${roomIdSpace}`
-      );
+      const res = await sendCommentRaw(roomIdSpace, 'test message', TestUser.NON_SPACE_MEMBER);
+      // Phoenix: the Matrix C-S API refuses with M_FORBIDDEN.
+      expect(res.status).toBe(403);
+      expect(res.errcode).toBe('M_FORBIDDEN');
     });
 
     describe('Messages - GA Send/Remove flow', () => {
       test('GA should send comment on post created on space callout from GA', async () => {
-        // Act
-        const messageRes = await sendMessageToRoom(
-          roomIdSpace,
-          'test message',
-          TestUser.GLOBAL_ADMIN
-        );
-        messageId = messageRes?.data?.sendMessageToRoom.id;
-        await delay(1000);
+        messageId = await send(roomIdSpace, 'test message', TestUser.GLOBAL_ADMIN);
 
-        const postsData = await getPostData(spacePostId);
-
-        // Assert
-        expect(postsData.data?.lookup.post?.comments).toEqual({
-          id: roomIdSpace,
-          messagesCount: 1,
-          messages: [
-            {
-              id: messageId,
-              message: 'test message',
-              sender: { id: TestUserManager.users.globalAdmin.id },
-            },
-          ],
-        });
+        expect(await comments(roomIdSpace)).toEqual([
+          { id: messageId, message: 'test message', sender: await matrixUserId(TestUserManager.users.globalAdmin.id) },
+        ]);
       });
 
       test('GA should remove comment on post created on space callout from GA', async () => {
-        // Act
-        await removeMessageOnRoom(
-          roomIdSpace,
-          messageId,
-          TestUser.GLOBAL_ADMIN
-        );
-        const postsData = await getPostData(spacePostId);
-
-        // Assert
-        expect(postsData.data?.lookup.post?.comments.messages).toHaveLength(0);
+        const res = await redactCommentRaw(roomIdSpace, messageId, TestUser.GLOBAL_ADMIN);
+        expect(res.status).toBe(200);
+        expect(await comments(roomIdSpace)).toHaveLength(0);
       });
     });
   });
+
   describe('Delete Message - Post created by HM on Space callout', () => {
     beforeAll(async () => {
       const resPostonSpace = await createPostOnCallout(
@@ -721,20 +676,9 @@ describe('Posts - Messages', () => {
         `em-asp-n-spa-mess-${uniqueId}`,
         TestUser.SPACE_MEMBER
       );
-      spacePostId =
-        resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
-      roomIdSpace =
-        resPostonSpace.data?.createContributionOnCallout.post?.comments.id ??
-        '';
-
-      const messageRes = await sendMessageToRoom(
-        roomIdSpace,
-        'test message',
-        TestUser.GLOBAL_ADMIN
-      );
-
-      messageId = messageRes?.data?.sendMessageToRoom.id;
-      await delay(1000);
+      spacePostId = resPostonSpace.data?.createContributionOnCallout.post?.id ?? '';
+      roomIdSpace = (await commentRoomOf(spacePostId, TestUser.GLOBAL_ADMIN)) ?? '';
+      messageId = await send(roomIdSpace, 'test message', TestUser.GLOBAL_ADMIN);
     });
 
     afterAll(async () => {
@@ -742,58 +686,27 @@ describe('Posts - Messages', () => {
     });
 
     test('HM should NOT delete comment sent from GA', async () => {
-      // Act
-      const removeMessageRes = await removeMessageOnRoom(
-        roomIdSpace,
-        messageId,
-        TestUser.SPACE_MEMBER
-      );
-
-      // Assert
-      expect(removeMessageRes.error?.errors[0].message).toContain(
-        `Authorization: unable to grant 'delete' privilege: room remove message: ${roomIdSpace}`
-      );
+      const res = await redactCommentRaw(roomIdSpace, messageId, TestUser.SPACE_MEMBER);
+      expect(res.status).toBe(403);
+      expect(await commentTexts(roomIdSpace, TestUser.GLOBAL_ADMIN)).toEqual(['test message']);
     });
 
     test('NON-HM should NOT delete comment sent from GA', async () => {
-      // Act
-      const removeMessageRes = await removeMessageOnRoom(
-        roomIdSpace,
-        messageId,
-        TestUser.NON_SPACE_MEMBER
-      );
-
-      // Assert
-      expect(removeMessageRes.error?.errors[0].message).toContain(
-        `Authorization: unable to grant 'delete' privilege: room remove message: ${roomIdSpace}`
-      );
+      const res = await redactCommentRaw(roomIdSpace, messageId, TestUser.NON_SPACE_MEMBER);
+      expect(res.status).toBe(403);
+      expect(await commentTexts(roomIdSpace, TestUser.GLOBAL_ADMIN)).toEqual(['test message']);
     });
 
     test('GA should remove comment sent from GA', async () => {
-      // Act
-      await removeMessageOnRoom(roomIdSpace, messageId, TestUser.GLOBAL_ADMIN);
-      const postsData = await getPostData(spacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post?.comments.messages).toHaveLength(0);
+      await redactCommentRaw(roomIdSpace, messageId, TestUser.GLOBAL_ADMIN);
+      expect(await commentTexts(roomIdSpace, TestUser.GLOBAL_ADMIN)).toHaveLength(0);
     });
 
     test('HM should delete own comment', async () => {
-      const messageRes = await sendMessageToRoom(
-        roomIdSpace,
-        'test message',
-        TestUser.SPACE_MEMBER
-      );
-
-      messageId = messageRes?.data?.sendMessageToRoom.id;
-      await delay(1000);
-
-      // Act
-      await removeMessageOnRoom(roomIdSpace, messageId, TestUser.SPACE_MEMBER);
-      const postsData = await getPostData(spacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post?.comments.messages).toHaveLength(0);
+      messageId = await send(roomIdSpace, 'test message', TestUser.SPACE_MEMBER);
+      const res = await redactCommentRaw(roomIdSpace, messageId, TestUser.SPACE_MEMBER);
+      expect(res.status).toBe(200);
+      expect(await commentTexts(roomIdSpace, TestUser.GLOBAL_ADMIN)).toHaveLength(0);
     });
   });
 });
@@ -801,19 +714,16 @@ describe('Posts - Messages', () => {
 describe('Posts - References', () => {
   const refname = 'brum';
   let refId = '';
-  let postProfileId = '';
+  const references = async () =>
+    ((await readPost(spacePostId, TestUser.GLOBAL_ADMIN)).data?.post?.links ?? []).filter(l => l.role === 'reference');
 
   beforeAll(async () => {
     const resPostonSpace = await createPostOnCallout(
       baseScenario.space.collaboration.calloutPostCollectionId,
-
       { displayName: 'test' },
       `asp-n-id-up-${uniqueId}`
     );
-    spacePostId =
-      resPostonSpace?.data?.createContributionOnCallout?.post?.id ?? '';
-    postProfileId =
-      resPostonSpace?.data?.createContributionOnCallout?.post?.profile.id ?? '';
+    spacePostId = resPostonSpace?.data?.createContributionOnCallout?.post?.id ?? '';
   });
 
   afterAll(async () => {
@@ -821,64 +731,32 @@ describe('Posts - References', () => {
   });
 
   test('HM should NOT add reference to post created on space callout from GA', async () => {
-    // Arrange
-    const createRef = await createReferenceOnProfile(
-      postProfileId,
-      refname,
-      TestUser.SPACE_MEMBER
-    );
-
-    // Act
-    expect(createRef.error?.errors[0].message).toContain(
-      `Authorization: unable to grant 'create' privilege: profile: ${postProfileId}`
-    );
+    const createRef = await upsertReference(spacePostId, { uri: 'https://testref.io', title: refname }, TestUser.SPACE_MEMBER);
+    expectRefused(createRef);
+    expect(await references()).toHaveLength(0);
   });
 
   test('NON-HM should NOT add reference to post created on space callout from GA', async () => {
-    // Arrange
-    const createRef = await createReferenceOnProfile(
-      postProfileId,
-      refname,
-      TestUser.NON_SPACE_MEMBER
-    );
-
-    // Act
-    expect(createRef.error?.errors[0].message).toContain(
-      `Authorization: unable to grant 'create' privilege: profile: ${postProfileId}`
-    );
+    const createRef = await upsertReference(spacePostId, { uri: 'https://testref.io', title: refname }, TestUser.NON_SPACE_MEMBER);
+    expectRefused(createRef);
+    expect(await references()).toHaveLength(0);
   });
 
   describe('References - EA Create/Remove flow', () => {
     test('HA should add reference to post created on space callout from GA', async () => {
-      // Arrange
-      const createRef = await createReferenceOnProfile(
-        postProfileId,
-        refname,
-        TestUser.SPACE_ADMIN
-      );
-      refId = createRef?.data?.createReferenceOnProfile.id ?? '';
+      const createRef = await upsertReference(spacePostId, { uri: 'https://testref.io', title: refname }, TestUser.SPACE_ADMIN);
+      expect(createRef.error).toBeUndefined();
 
-      // Act
-      const postsData = await getPostData(spacePostId);
-
-      // Assert
-      expect(
-        postsData.data?.lookup.post?.profile.references?.[0]
-      ).toMatchObject({
-        id: refId,
-        name: refname,
-      });
+      const refs = await references();
+      expect(refs).toHaveLength(1);
+      expect(refs[0]).toMatchObject({ title: refname, uri: 'https://testref.io' });
+      refId = refs[0].id;
     });
 
     test('HA should remove reference from post created EA', async () => {
-      // Arrange
-      await deleteReferenceOnProfile(refId, TestUser.SPACE_ADMIN);
-
-      // Act
-      const postsData = await getPostData(spacePostId);
-
-      // Assert
-      expect(postsData.data?.lookup.post?.profile.references).toHaveLength(0);
+      const res = await deleteLink(refId, TestUser.SPACE_ADMIN);
+      expect(res.error).toBeUndefined();
+      expect(await references()).toHaveLength(0);
     });
   });
 });

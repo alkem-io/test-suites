@@ -1,18 +1,17 @@
 // spec: client-web/src/functional-e2e/plans/callouts-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
-import { readCalloutsSetCallouts, TestUserManager } from '@alkemio/tests-lib';
+import { TestUser } from '@alkemio/tests-lib';
+import { TestUserManager } from '@alkemio/tests-lib';
+import { readSpaceCallouts } from './callout-posts.helper';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { CollaborationPage } from './pages';
 import type { Page } from '@playwright/test';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'callout-deletion',
@@ -38,14 +37,7 @@ let baseScenario: OrganizationWithSpaceModel | undefined;
 
 /** The callouts the server holds for the space, read as the signed-in user. */
 async function readStoredCallouts(page: Page) {
-  const set = must(
-    await readCalloutsSetCallouts(
-      baseScenario!.space.collaboration.calloutsSetId,
-      await sessionActor(page)
-    ),
-    'read back the callouts set'
-  );
-  return set.lookup.calloutsSet?.callouts ?? [];
+  return readSpaceCallouts(baseScenario!.space.collaboration.calloutsSetId, await sessionActor(page));
 }
 
 /**
@@ -111,7 +103,7 @@ adminFixture.test.describe.serial('Callout Deletion', () => {
     // count is taken from the rendered feed itself, not from the API total.
     const storedBefore = await readStoredCallouts(page);
     const created = storedBefore.filter(
-      c => c.framing.profile.displayName === calloutToDelete
+      c => c.displayName === calloutToDelete
     );
     expect(created, 'the created callout is stored once').toHaveLength(1);
     const deletedId = created[0].id;
@@ -192,7 +184,7 @@ memberFixture.test.describe.serial('Callout Deletion - Member', () => {
           name: baseScenario!.space.collaboration.calloutPostDisplayName,
           exact: true,
         })
-      ).toBeVisible({ timeout: 5000 });
+      ).toBeVisible();
       await collaborationPage.clickCallout(
         baseScenario!.space.collaboration.calloutPostDisplayName
       );

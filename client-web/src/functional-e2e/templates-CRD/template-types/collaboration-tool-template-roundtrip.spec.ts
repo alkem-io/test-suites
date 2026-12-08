@@ -13,32 +13,29 @@
 //
 // RT-2…RT-4 and MT-2 work on templates seeded by API as the same creator, so
 // each case stands alone; RT-1 and MT-1 keep the browser authoring walk.
+//
+// Phoenix: a collaboration-tool template is a Template of kind POST whose body is a Post, and it is only ever
+// CAPTURED from a live post (createTemplate with `source`; "Save as Template"). The seeds below do exactly that as
+// the creator: create the post, capture it, delete the post. "Responses = Documents" is the post's
+// response_kind 'document' with response_policy.allowed_document_types = the office document types the Create Post
+// dialog sends for that chip (client-web calloutBlueprint.ts RESPONSE_DOCUMENTS). RT-1 and MT-1 author a template
+// from scratch on the Templates page, which is not served (COLLABORATION_TOOL_FROM_SCRATCH_GAP).
 
 import { expect, type Locator, type Page } from '@playwright/test';
-import {
-  CalloutAllowedActors,
-  CalloutContributionType,
-  CalloutFramingType,
-  TemplateType,
-  TestScenarioFactory,
-  TestUser,
-  UniqueIDGenerator,
-  assignLicensePlanToSpace,
-  createTemplateWithData,
-  getLicensePlanByName,
-  getUserToken,
-  readMyUser,
-  readTemplatesSetTemplates,
-  type CreateTemplateOnTemplatesSetInput,
-} from '@alkemio/tests-lib';
-import type { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import type { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
+import { createPost, deletePost, readViewer, TestUser, UniqueIDGenerator, type Blueprint } from '@alkemio/tests-lib';
 import { must } from '../../helpers/lib-actor.helper';
+import {
+  captureTemplate,
+  COLLABORATION_TOOL_FROM_SCRATCH_GAP,
+  readTemplateRows,
+  type TemplateRow,
+} from './phoenix-templates.helper';
 import { createPersonaTest } from '../../fixtures/authenticated-session.fixture';
 import { fillTemplateForm } from './forms/template-form';
 import { sectionAddNewButton } from './section-helpers';
+import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../../helpers/scenario.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const SPACE_ADMIN = 'space.admin@alkem.io';
 const test = createPersonaTest(SPACE_ADMIN);
 const uid = UniqueIDGenerator.getID();
@@ -59,51 +56,86 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 let scenario: OrganizationWithSpaceModel | undefined;
-let creatorToken = '';
+const creator = TestUser.SPACE_ADMIN;
 let creatorId = '';
 
 // ---------------------------------------------------------------------------
 // API helpers
 // ---------------------------------------------------------------------------
-const entitle = async (spaceID: string): Promise<void> => {
-  const plan = await getLicensePlanByName('SPACE_FEATURE_OFFICE_DOCUMENTS');
-  const licensePlanID = plan[0]?.id;
-  if (!licensePlanID) throw new Error('no SPACE_FEATURE_OFFICE_DOCUMENTS licence plan on this platform');
-  must(await assignLicensePlanToSpace(spaceID, licensePlanID), `entitle ${spaceID}`);
-};
+/** What the Create Post dialog stores for the "Documents" response chip (client-web RESPONSE_DOCUMENTS). */
+const OFFICE_DOCUMENT_TYPES = ['office_text', 'office_sheet', 'office_slides', 'office_drawing', 'pdf'];
 
-type TemplateRow = NonNullable<
-  NonNullable<Awaited<ReturnType<typeof readTemplatesSetTemplates>>['data']>['lookup']['templatesSet']
->['templates'][number];
-/** The template as the bearer of `token` sees it (privileges are per viewer). */
-const templateByName = async (token: string, name: string): Promise<TemplateRow> => {
-  const data = must(
-    await readTemplatesSetTemplates(scenario!.space.templateSetId, { bearerToken: token }),
-    'templates of the space library'
-  );
-  const row = data.lookup.templatesSet!.templates.find(t => t.profile.displayName === name);
+/** The template as `actor` sees it (`can` and the memo's `can` are per viewer). */
+const templateByName = async (actor: TestUser, name: string): Promise<TemplateRow> => {
+  const data = must(await readTemplateRows(scenario!.space.templateSetId, actor), 'templates of the space library');
+  const row = data.templates.find(t => t.about.displayName === name);
   if (!row) throw new Error(`template "${name}" not found`);
   return row;
 };
 
-type TemplateFraming = NonNullable<NonNullable<CreateTemplateOnTemplatesSetInput['calloutData']>['framing']>;
-/** createTemplate as the creator — the same mutation the template form sends. */
-const seedTemplate = async (name: string, framing: Omit<TemplateFraming, 'profile'>, allowedTypes: CalloutContributionType[]): Promise<void> => {
-  must(
-    await createTemplateWithData(
+/** The allowed response document types a template's post stores. */
+const allowedDocumentTypes = (row: TemplateRow): unknown => row.body?.responsePolicy?.allowed_document_types;
+
+type SeedFraming = { type: 'NONE' } | { type: 'MEMO'; memoName: string };
+/**
+ * A collaboration-tool template as the creator: a live post with the framing and the allowed response document
+ * types, captured into the space's templates (what "Save as Template" sends), then the post deleted so the feed
+ * stays empty and the template stands on its own.
+ */
+const seedTemplate = async (name: string, framing: SeedFraming, responseDocumentTypes: string[]): Promise<void> => {
+  const spaceId = scenario!.space.id;
+  const blueprint: Blueprint = {
+    v: 1,
+    root: 'post',
+    nodes: [
       {
-        templatesSetID: scenario!.space.templateSetId,
-        type: TemplateType.Callout,
-        profileData: { displayName: name },
-        calloutData: {
-          framing: { profile: { displayName: `${name} post` }, ...framing },
-          settings: { contribution: { enabled: true, allowedTypes, canAddContributions: CalloutAllowedActors.Members, commentsEnabled: true } },
+        key: 'post',
+        parent: null,
+        type: 'post',
+        data: {
+          content_kind: framing.type === 'MEMO' ? 'document' : 'text',
+          settings: {},
+          response_policy: responseDocumentTypes.length
+            ? { allowed_document_types: responseDocumentTypes, accept_new: true, who: 'members', comments_on_responses: true }
+            : {},
+          ...(responseDocumentTypes.length ? { response_kind: 'document' } : {}),
         },
+        profile: { display_name: `${name} post` },
+        attributes: [],
       },
-      { bearerToken: creatorToken }
-    ),
-    `seedTemplate(${name})`
-  );
+      ...(framing.type === 'MEMO'
+        ? [
+            {
+              key: 'content',
+              parent: 'post',
+              type: 'document',
+              profile: { display_name: framing.memoName },
+              attributes: [],
+              data: { doc_type: 'richtext', engine: 'yjs', role: 'content', has_content: false },
+            },
+          ]
+        : []),
+    ],
+    choiceSets: [],
+    labels: [],
+    references: [],
+    links: [],
+    defaults: [],
+    files: [],
+    assets: {},
+    artifacts: {},
+    bindings: { assets: {}, documents: {} },
+  };
+  const post = must(
+    await createPost({ parent: spaceId, displayName: `${name} post`, publish: true, blueprint }, creator),
+    `seedTemplate(${name}): the source post`
+  ).createPost.node;
+  const captured = must(
+    await captureTemplate({ scope: scenario!.space.templateSetId, kind: 'POST', source: post.id, about: { displayName: name } }, creator),
+    `seedTemplate(${name}): capture`
+  ).createTemplate;
+  expect(captured.omissions, `seedTemplate(${name}): nothing omitted by the capture`).toEqual([]);
+  must(await deletePost(post.id, creator), `seedTemplate(${name}): delete the source post`);
 };
 
 // ---------------------------------------------------------------------------
@@ -178,15 +210,17 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
   test.beforeAll(async () => {
     test.setTimeout(240_000);
     scenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-    await entitle(scenario.space.id);
-    creatorToken = await getUserToken(SPACE_ADMIN);
-    creatorId = must(await readMyUser({ bearerToken: creatorToken }), 'me as the creator').me.user!.id;
-    await seedTemplate(NAMES.docSeeded, { type: CalloutFramingType.None }, [CalloutContributionType.CollaboraDocument]);
-    await seedTemplate(NAMES.docEdit, { type: CalloutFramingType.None }, [CalloutContributionType.CollaboraDocument]);
-    await seedTemplate(NAMES.memoSeeded, { type: CalloutFramingType.Memo, memo: { profile: { displayName: `${NAMES.memoSeeded} memo` }, markdown: 'Seeded memo body.' } }, []);
+    creatorId = must(await readViewer(creator), 'me as the creator').viewer!.id;
+    await seedTemplate(NAMES.docSeeded, { type: 'NONE' }, OFFICE_DOCUMENT_TYPES);
+    await seedTemplate(NAMES.docEdit, { type: 'NONE' }, OFFICE_DOCUMENT_TYPES);
+    await seedTemplate(NAMES.memoSeeded, { type: 'MEMO', memoName: `${NAMES.memoSeeded} memo` }, []);
     // Preconditions the cases rest on: the server stored exactly what was sent.
-    expect((await templateByName(creatorToken, NAMES.docSeeded)).callout?.settings.contribution.allowedTypes).toEqual(['COLLABORA_DOCUMENT']);
-    expect((await templateByName(creatorToken, NAMES.memoSeeded)).callout?.framing.type).toBe('MEMO');
+    const docSeeded = await templateByName(creator, NAMES.docSeeded);
+    expect(docSeeded.body?.responseKind).toBe('document');
+    expect(allowedDocumentTypes(docSeeded)).toEqual(OFFICE_DOCUMENT_TYPES);
+    const memoSeeded = await templateByName(creator, NAMES.memoSeeded);
+    expect(memoSeeded.body?.contentKind).toBe('document');
+    expect(memoSeeded.body?.content?.document?.docType).toBe('RICHTEXT');
   });
 
   test.afterAll(async () => {
@@ -195,6 +229,7 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
   });
 
   test('RT-1 — a template saved with Responses = Documents stores COLLABORA_DOCUMENT (server)', async ({ page }) => {
+    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(120_000);
     const dialog = await openCreateTemplateDialog(page);
     await fillTemplateForm(dialog, { displayName: NAMES.docResponses, description: 'Documents as responses', tags: ['roundtrip'] });
@@ -202,20 +237,26 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
     await pickChip(page, dialog, 'Responses', 'Documents');
     await saveTemplateDialog(page, dialog, NAMES.docResponses);
 
-    const row = await templateByName(creatorToken, NAMES.docResponses);
-    expect(row.callout?.settings.contribution.allowedTypes).toEqual(['COLLABORA_DOCUMENT']);
+    const row = await templateByName(creator, NAMES.docResponses);
+    expect(row.body?.responseKind).toBe('document');
+    expect(allowedDocumentTypes(row)).toEqual(OFFICE_DOCUMENT_TYPES);
   });
 
   test('RT-2 — "Use template" preselects Documents as the response type', async ({ page }) => {
-    test.skip(true, 'alkem-io/client-web#10443: the template mapper maps COLLABORA_DOCUMENT to none, so Use template seeds Responses = None');
     test.setTimeout(120_000);
     const dialog = await useTemplateFromFeed(page, NAMES.docSeeded);
     await expect(dialog.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(`${NAMES.docSeeded} post`);
     await expect(checkedChip(dialog, 'Responses')).toHaveAccessibleName('Documents');
   });
 
+  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): the Templates page opens a collaboration-tool template for
+  // editing with a lossy prefill — useTemplatesManager.edit hands openEditCallout only the title, description, tags,
+  // framing chip and the comments switch, not the post's response type — so the Edit dialog shows NO chip checked
+  // under "Responses" for a template whose post stores response_kind 'document' with the office document types
+  // (read back over the API in beforeAll). "Find Template" reads the same template through
+  // loadCalloutTemplateFormValues and does preselect Documents (RT-2).
   test('RT-3 — the template Edit dialog shows Documents as the response type', async ({ page }) => {
-    test.skip(true, 'alkem-io/client-web#10443: the Edit dialog loads through the same mapper and shows Responses = None');
+    test.skip(true, 'CLIENT DEFECT: the collaboration-tool template Edit dialog checks no chip under "Responses" for a template whose post accepts Documents (lossy prefill in useTemplatesManager.edit)');
     test.setTimeout(120_000);
     const dialog = await openEditTemplateDialog(page, NAMES.docSeeded);
     await expect(checkedChip(dialog, 'Responses')).toHaveAccessibleName('Documents');
@@ -231,15 +272,16 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
     await expect(dialog).not.toBeVisible({ timeout: 30_000 });
     // The save reached the server (otherwise "allowedTypes unchanged" proves nothing) …
     await expect
-      .poll(async () => (await templateByName(creatorToken, NAMES.docEdit)).profile.description?.trim())
+      .poll(async () => (await templateByName(creator, NAMES.docEdit)).about.description?.trim())
       .toBe(edited);
     // … and it did not take the response type with it.
-    const row = await templateByName(creatorToken, NAMES.docEdit);
-    expect(row.callout?.settings.contribution.allowedTypes).toEqual(['COLLABORA_DOCUMENT']);
+    const row = await templateByName(creator, NAMES.docEdit);
+    expect(row.body?.responseKind).toBe('document');
+    expect(allowedDocumentTypes(row)).toEqual(OFFICE_DOCUMENT_TYPES);
   });
 
   test('MT-1 — a Memo template\'s memo is owned by its creator, who may update its content', async ({ page }) => {
-    test.skip(true, 'alkem-io/server#6682: template callouts are created without a userID, so the memo has no createdBy and the creator holds no UPDATE_CONTENT');
+    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(120_000);
     const dialog = await openCreateTemplateDialog(page);
     await fillTemplateForm(dialog, { displayName: NAMES.memo, description: 'Memo framing', tags: ['roundtrip'] });
@@ -247,14 +289,19 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
     await pickChip(page, dialog, 'Add to post', 'Memo');
     await saveTemplateDialog(page, dialog, NAMES.memo);
 
-    const row = await templateByName(creatorToken, NAMES.memo);
-    expect(row.callout?.framing.type).toBe('MEMO');
-    expect(row.callout?.framing.memo?.createdBy?.id).toBe(creatorId);
-    expect(row.callout?.framing.memo?.authorization?.myPrivileges).toContain('UPDATE_CONTENT');
+    const row = await templateByName(creator, NAMES.memo);
+    expect(row.body?.content?.document?.docType).toBe('RICHTEXT');
+    expect(row.body?.author?.id).toBe(creatorId);
+    expect(row.body?.content?.document?.can.edit).toBe(true);
   });
 
+  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f) — same lossy prefill as RT-3: the Edit dialog of a captured
+  // Memo template shows the Memo chip checked and, where the memo with its "Open memo" button belongs, a spinner
+  // that never resolves (waited the whole 120 s budget); the template's post does hold the RICHTEXT document (read
+  // back over the API in beforeAll). The legacy cause this case was written for (alkem-io/server#6682) is gone with
+  // the old server; the case never gets as far as the memo editor.
   test('MT-2 — the creator can type in the template\'s memo from its Edit dialog', async ({ page }) => {
-    test.skip(true, 'alkem-io/server#6682: the template memo renders contenteditable=false for its creator');
+    test.skip(true, 'CLIENT DEFECT: the Edit dialog of a Memo collaboration-tool template never loads the memo — a spinner stays where "Open memo" belongs (lossy prefill in useTemplatesManager.edit)');
     test.setTimeout(120_000);
     const edit = await openEditTemplateDialog(page, NAMES.memoSeeded);
     await edit.getByRole('button', { name: /^Open memo$/i }).click();

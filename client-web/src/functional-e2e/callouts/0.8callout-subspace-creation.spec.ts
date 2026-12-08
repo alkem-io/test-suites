@@ -1,16 +1,15 @@
 // spec: client-web/src/functional-e2e/plans/callouts-test-plan.md
 // seed: client-web/src/functional-e2e/seed-public-space.spec.ts
 
-import { TestUser } from '@alkemio/tests-lib/common/enums/test.user';
-import { TestScenarioConfig } from '@alkemio/tests-lib/scenario/config/test-scenario-config';
-import { OrganizationWithSpaceModel } from '@alkemio/tests-lib/scenario/models/OrganizationWithSpaceModel';
-import { TestScenarioFactory } from '@alkemio/tests-lib/scenario/TestScenarioFactory';
+import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { CollaborationPage } from './pages';
+import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 
-const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3000';
+const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'callout-subspace',
@@ -69,6 +68,10 @@ subspaceAdminFixture.test.describe.serial(
       subspaceAdminFixture.test.setTimeout(60_000);
       baseScenario =
         await TestScenarioFactory.createBaseScenario(scenarioConfig);
+      // PHOENIX DEFECT (recorded by the space-structure thread as D1, 2026-12-07): a subspace made by `createSpace`
+      // has no `settings.subspace_sidebar`, so its page renders no sidebar and hence no Add Post. This walk is about
+      // creating a post in a subspace, not about the sidebar, so the sidebar is seeded as the importer would set it.
+      await seedSubspaceSidebar(baseScenario.subspace.id);
       await subspaceAdminFixture.setupAuthentication(
         browser,
         TestUserManager.users.subspaceAdmin.email
