@@ -1,60 +1,84 @@
 // User Story 3: "Organization admin accepts or declines on behalf of the organization".
 // server-api coverage: server-api/src/functional-api/roleset/invitations/invitation-organization.it-spec.ts
-//   (Gate 0 — the organization admin's ACCOUNT_ADMIN-derived accept privilege —
-//   is also proven there against a mocked-then-live authorization graph.)
 //
-// forge-verify note (2026-09-04): every scenario below was independently walked
-// live via the GraphQL API against the running forge-061 stack in this same
-// session — including a fix verification pass for three defects landed
-// immediately before this spec was written (organization-invited email/in-app
-// crash — missing `profile` relation; the subspace organization Lead cap
-// silently defaulting to 9 instead of 2; and `eventOnInvitation(ACCEPT)`
-// checking only the generic UPDATE privilege instead of the ACCEPT-specific
-// one). This spec is the durable, UI-driven form of that same walk.
+// Not runnable on Phoenix today (re-checked on the local stack, 2026-12-07 — Phoenix 78226a9, client 60a2f211f).
+// Organizations exist now and the story works through the API: an organization admin sees the invitation in
+// `viewer.pendingInvitations` with the events accept / reject and `respondToRequest(id, 'accept')` makes the
+// organization a member (us1/us2 of this directory build their fixtures that way). What stops the walks:
 //
-// PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created.
-// Evidence: phoenix internal/adapter/graphql/schema/actors.graphql:6 "createOrganization is deferred"; the
-// scenario's organization is an empty placeholder (client-web/src/functional-e2e/helpers/scenario.helper.ts).
-// The pre-port file is in git history (git show HEAD:client-web/src/functional-e2e/organization-space-invitations/us3-org-accepts-declines.spec.ts).
+// PHOENIX DEFECT (DEFECT-1): AS1–AS7 and the associate half of AS8 are walks of the organization's own settings
+// (/organization/<nameID>/settings/invitations, …/settings/settings), and every organization page shows the error
+// page "Oops! Looks like something went wrong: unavailable": the client's NativeOrganizationProfile query selects
+// `can { … invite … }` on the organization and Phoenix answers the whole node UNAVAILABLE (walked as the
+// organization's admin on /organization/<handle>/settings/invitations, 2026-12-07).
+//
+// The platform-admin half of AS8 needs no organization page, but both of its steps are refused — see the skip.
+//
+// The pre-port file is in git history
+// (git show d0a79b7:client-web/src/functional-e2e/organization-space-invitations/us3-org-accepts-declines.spec.ts).
 
 import { test } from '@playwright/test';
 
+const DEFECT_1 =
+  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+
 test.describe('US3-AS1 — Invitations tab always present, empty state when none', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('an org admin with zero pending invitations sees the explanatory empty state', async () => {});
 });
 
 test.describe('US3-AS2 — Gate 0: org admin views and accepts a Member + Lead invitation', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('the row shows Space, invited-by, role "Member + Lead" and the message; accepting grants both roles', async () => {});
 });
 
 test.describe('US3-AS3 — declining a pending invitation', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('declining removes the row and the organization never becomes a member', async () => {});
 });
 
 test.describe('US3-AS4 — subspace invitation enumerates every Space that will be joined', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('the row lists the root Space and every intermediate Space; accepting joins exactly that set', async () => {});
 });
 
 test.describe('US3-AS6 — opting out never hides or blocks a pending invitation', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('after switching "Allow Spaces to invite this organisation" off, the pending row stays listed and actionable', async () => {});
 });
 
 test.describe('US3-AS7 — a granted Lead slot fills while the Lead invitation is pending', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  // Beyond DEFECT-1 the premise itself reads differently on Phoenix: an open Lead invitation holds a Lead slot
+  // (with one Lead organization and one open Member + Lead invitation on a top-level Space, a third Lead invitation
+  // answered ORGANIZATION_LEAD_ROLE_LIMIT_REACHED; probed 2026-12-07), so a slot cannot fill behind a pending
+  // invitation the way the legacy walk arranged it. To be re-read when the Invitations tab loads.
+  test.skip(true, DEFECT_1);
   test('accepting after both Lead slots are taken silently downgrades the organization to Member only', async () => {});
 });
 
 test.describe('US3-AS8 — a plain associate cannot see or act on the invitation', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('navigating to the Invitations tab redirects away from Settings entirely', async () => {});
 });
 
 test.describe('US3-AS8 — a platform admin can accept on the organization\'s behalf, and can revoke from Space settings', () => {
-  test.skip(true, 'PHOENIX GAP: inviting an organization to a Space needs an organization, and organizations cannot be created');
+  // Neither half runs, for two different reasons (both probed 2026-12-07 on an organization created by another
+  // user, so that the platform admin persona is not one of its admins):
+  //
+  // PHOENIX GAP (behaviour difference, defect candidate DEFECT-16 in the thread notes): `respondToRequest(id,
+  // 'accept')` as the platform admin answers FORBIDDEN, and the invitation is not in the platform admin's
+  // `viewer.pendingInvitations`; only an admin of the organization gets the accept / reject events. The legacy
+  // server allowed it (operator ruling 2026-09-10). Phoenix states its rule in the support-fallback mail of this
+  // very flow: "Only an administrator of <organisation> can answer this invitation — platform administrators
+  // cannot accept or decline it on the organisation's behalf" (phoenix internal/kind/notification_templates.go).
+  //
+  // CLIENT GAP: the revoke half works through the API (`respondToRequest(id, 'cancel')` as the platform admin →
+  // CANCELLED) but not through the page: the pending organisation row in /<space>/settings/community carries no
+  // Revoke button, because the client offers it for availableEvents containing 'CANCEL' and Phoenix answers
+  // 'cancel' (see US1-AS6 in us1-invite-organization.spec.ts).
+  test.skip(
+    true,
+    "PHOENIX GAP: a platform admin cannot accept an invitation on an organization's behalf (respondToRequest accept → FORBIDDEN); CLIENT GAP: no Revoke action on the pending organisation row — availableEvents case mismatch"
+  );
   test('accept succeeds via the API; revoke from Member Organisations succeeds', async () => {});
 });

@@ -21,7 +21,7 @@
  * entries a case only reads) is created through the API.
  */
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { addClassification, createTemplate, execute, readSpace, TemplateKind, TestUser, UniqueIDGenerator, updateClassification, updateTemplate, updateSpace, type GraphqlActor, type GraphqlResult, readClassificationTemplates } from '@alkemio/tests-lib';
+import { addClassification, createTemplate, readSpace, TemplateKind, TestUser, UniqueIDGenerator, updateClassification, updateSpace, type GraphqlActor, type GraphqlResult, readClassificationTemplates } from '@alkemio/tests-lib';
 import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
 import { attachConsoleGuard, type ConsoleGuard } from './console-guard';
 import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
@@ -29,9 +29,17 @@ import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers
 /*
  * PHOENIX port. A classification template is a Template of kind CLASSIFICATION whose body is a choice set
  * (`init.choiceSet`, settings `{ selection: 'one' | 'many' }`); its values read back as the template About's
- * `core/classification` facet. An entry is a Space `Classification` (addClassification snapshots the template's
- * choice set: new value ids), its settings `{ display_label, visible, selection, max }`. The Space's "templates set"
- * is the space itself (templates are scoped to it). Spaces cannot be deleted (PHOENIX GAP), so teardown is a no-op.
+ * `core/classification` facet. An entry is a Space `Classification`, its settings
+ * `{ display_label, visible, selection, max }`. The Space's "templates set" is the space itself (templates are scoped
+ * to it). Spaces cannot be deleted (PHOENIX GAP), so teardown is a no-op.
+ *
+ * Value identity. A choice has two identities: its `id` (a UUID, new for every copy — addClassification snapshots the
+ * template's choice set under new choice ids; selections are written against these) and its local `key`
+ * (`TemplateChoiceInit.key`, read back as `settings.key`), which the author sets and every copy carries verbatim.
+ * The key is what workspace spec 024 calls the stable value id (FR-002c, FR-010c): `TemplateRead.values[].id` below is
+ * that key, while `EntryRead.values[].id` stays the choice id a selection needs (the entry-side keys are read by
+ * `entryValueKeys` in classifications.phoenix.ts). A choice written without a key answers to its own id as key
+ * (phoenix internal/app/template_write.go, planTemplateChoices).
  */
 
 export const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
@@ -185,10 +193,16 @@ export type TemplateRead = {
 };
 
 type ChoiceSetFacet = {
-  choiceSet?: { settings?: { selection?: string | null } | null; values?: { id: string; value: string; sortOrder?: number }[] };
+  choiceSet?: {
+    settings?: { selection?: string | null } | null;
+    values?: { id: string; value: string; sortOrder?: number; settings?: { key?: string | null } | null }[];
+  };
 };
 
-/** The classification templates of a library (Phoenix: of the space scope), through the API. */
+/**
+ * The classification templates of a library (Phoenix: of the space scope), through the API. Each value's `id` is its
+ * stable value id — the choice key — not the choice's own UUID.
+ */
 export async function libraryTemplates(
   templatesSetId: string
 ): Promise<TemplateRead[]> {
@@ -206,7 +220,8 @@ export async function libraryTemplates(
       classification: set?.choiceSet
         ? {
             cardinality: set.choiceSet.settings?.selection === 'one' ? 'SINGLE_SELECT' : 'MULTI_SELECT',
-            values: (set.choiceSet.values ?? []).map(v => ({ id: v.id, label: v.value })),
+            // `id` is the stable value id of spec 024: the choice key (see "Value identity" above).
+            values: (set.choiceSet.values ?? []).map(v => ({ id: v.settings?.key || v.id, label: v.value })),
           }
         : null,
     };
@@ -246,20 +261,6 @@ export async function createTemplateApi(
   const created = (await libraryTemplates(fixture.templatesSetId)).find(t => t.id === id);
   if (!created) throw new Error(`created template ${id} is not listed in its scope`);
   return created;
-}
-
-/** Rename a classification template and replace its value set (the Templates-tab edit, through the API). */
-export async function updateTemplateApi(templateId: string, spec: { name: string; values: string[] }) {
-  return okOr(
-    await updateTemplate(
-      templateId,
-      {
-        about: { displayName: spec.name },
-        init: { choiceSet: { values: spec.values.map((value, i) => ({ key: `v${i}`, value })) } },
-      },
-      EDITOR
-    )
-  );
 }
 
 /** Step A through the API (set-up for cases that only read an entry). */

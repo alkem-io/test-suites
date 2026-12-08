@@ -18,7 +18,7 @@ import {
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
 /**
- * PHOENIX GAP: the Phoenix local stack deploys no documentation service — its
+ * ENVIRONMENT LIMIT (re-checked 2026-12-07): the Phoenix local stack deploys no documentation service — its
  * `config.links.documentation` (`<base>/documentation`) falls through to the
  * client SPA's index.html, so the docs iframe stays empty. The walks that
  * assert the iframe's content run only where real docs are served.
@@ -83,7 +83,7 @@ test.describe('Support Navigation Additional Tests', () => {
     test('Direct Documentation Access', async ({ page }) => {
       test.skip(
         !(await documentationServed()),
-        'PHOENIX GAP: no documentation service on this stack (/documentation serves the client SPA)'
+        'ENVIRONMENT LIMIT: the Phoenix local stack deploys no documentation site (phoenix/deploy/local has none and the gateway routes /documentation to the client SPA); runs where config.locations.documentation points at real docs'
       );
       // 1. Navigate directly to /docs
       await page.goto(`${baseUrl}/docs`);

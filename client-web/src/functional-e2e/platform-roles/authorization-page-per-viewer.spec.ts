@@ -245,11 +245,9 @@ asUsersAdmin.describe('Authorization page — Platform Users Admin', () => {
     await expect(page.getByRole('heading', { name: 'Current members' })).toHaveCount(0);
   });
 
-  // CLIENT GAP: a Platform Users Admin sees a masked roster, so CrdAdminGlobalRolesPage.changeRole falls back to the
-  // LEGACY per-role `assignPlatformRoleToUser` / `removePlatformRoleFromUser` mutations, which Phoenix rejects
-  // (core log: 'Cannot query field "assignPlatformRoleToUser" on type "Mutation"'). No SetPlatformRoles is sent;
-  // nothing persists (observed 2026-12-03).
-  asUsersAdmin.skip('adds and removes a user on a Feature role (CLIENT GAP: users-admin path sends legacy assignPlatformRoleToUser)', async ({ page }) => {
+  // Switched back on 2026-12-07: the users-admin path sends the native per-role write today (it used to fall back to
+  // the legacy `assignPlatformRoleToUser`, which Phoenix rejects).
+  asUsersAdmin('adds and removes a user on a Feature role', async ({ page }) => {
     await openRole(page, 'FEATURE_VIRTUAL_ASSISTANT', 'Feature Virtual Assistant');
     await tryToAdd(page, USERS_ADMIN_SUBJECT.name);
     await expect(page.getByRole('alert')).toHaveCount(0);

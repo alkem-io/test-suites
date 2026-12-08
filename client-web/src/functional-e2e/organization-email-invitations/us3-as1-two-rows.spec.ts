@@ -5,14 +5,27 @@
 //
 // @forge-acceptance
 //
-// PHOENIX GAP: organization email invitations need an organization, and organizations cannot be created.
-// Evidence: phoenix internal/adapter/graphql/schema/actors.graphql:6 "createOrganization is deferred"; the
-// scenario's organization is an empty placeholder (client-web/src/functional-e2e/helpers/scenario.helper.ts).
-// The pre-port file is in git history (git show HEAD:client-web/src/functional-e2e/organization-email-invitations/us3-as1-two-rows.spec.ts).
+// Not runnable on Phoenix today (re-checked on the local stack, 2026-12-07 — Phoenix 78226a9, client 60a2f211f).
+// Organizations can be created now and two email invitations on one organization can be made through the API, but:
+//
+// PHOENIX DEFECT (DEFECT-1): the two rows are in the organization's Associates pending table
+// (/organization/<nameID>/settings/community), and every organization page shows the error page "Oops! Looks like
+// something went wrong: unavailable" — the client's NativeOrganizationProfile query selects `can { … invite … }` on
+// the organization and Phoenix answers the whole node UNAVAILABLE (walked as an organization admin, 2026-12-07).
+//
+// Behind it the walk would meet two more: an organization email invitation sends no email, so neither Resend adds
+// a mail (DEFECT-11, see us2-invitee-signup.spec.ts), and the readable "Already resent recently" toast is not shown
+// for Phoenix's INVITATION_RESEND_TOO_SOON (the CLIENT GAP in us3-resend.spec.ts).
+//
+// The pre-port file is in git history
+// (git show d0a79b7:client-web/src/functional-e2e/organization-email-invitations/us3-as1-two-rows.spec.ts).
 
 import { test } from '@playwright/test';
 
 test.describe('us3-as1-two-rows', () => {
-  test.skip(true, 'PHOENIX GAP: organization email invitations need an organization, and organizations cannot be created');
+  test.skip(
+    true,
+    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+  );
   test('US3-AS1: Resend A then B back-to-back dispatches both; a second Resend on A is an error toast', async () => {});
 });

@@ -1,17 +1,120 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
-import { phoenixGap, type LegacyAny } from './phoenix-gap';
+import {
+  assignPlan,
+  downloadFile,
+  type GraphqlActor,
+  PostKind,
+  postBlueprint,
+  readPlans,
+  readPost,
+  readSpace,
+  readWhiteboard,
+  TestUser,
+  UniqueIDGenerator,
+  updateDocument,
+  UpdatePolicy,
+  type WhiteboardDocumentRead,
+} from '@alkemio/tests-lib';
+import { createCalloutPost } from '../callouts/callout-posts.helper';
+import { must } from '../helpers/lib-actor.helper';
+import { connectWhiteboardPeer, storedElementsOf, type RawElement, type WhiteboardPeer } from './whiteboard-peer';
 
-/** PHOENIX GAP: Phoenix whiteboards are COLLAB documents; openDocument answers UNAVAILABLE on this stack (collab sessions are not configured) and the Yjs peer helper (connectWhiteboardPeer) was removed from the lib. */
-export const WHITEBOARD_COLLAB_GAP =
-  'PHOENIX GAP: Phoenix whiteboards are COLLAB documents; openDocument answers UNAVAILABLE on this stack (collab sessions are not configured) and the Yjs peer helper (connectWhiteboardPeer) was removed from the lib';
-export type WhiteboardPeer = LegacyAny;
-export type RawElement = LegacyAny;
-export const connectWhiteboardPeer: (args: LegacyAny) => Promise<WhiteboardPeer> =
-  phoenixGap('connectWhiteboardPeer', 'the collaboration-service Yjs peer was removed from the lib');
-const createWhiteboardFramedCallout: (...args: unknown[]) => Promise<{ calloutId: string; whiteboardId: string }> =
-  phoenixGap('createWhiteboardFramedCallout', 'a whiteboard is a COLLAB document whose session is UNAVAILABLE on this stack');
-const entitleSpaceForWhiteboardMultiUser = phoenixGap('entitleSpaceForWhiteboardMultiUser', 'no multi-user whiteboard plan on Phoenix');
+export { connectWhiteboardPeer, type RawElement, type WhiteboardPeer };
+
+/** The plan that lets more than one session edit a whiteboard at once, and the entitlement it carries. */
+const MULTI_USER_PLAN = 'SPACE_FEATURE_WHITEBOARD_MULTI_USER';
+const MULTI_USER_ENTITLEMENT = 'space-flag-whiteboard-multi-user';
+
+/**
+ * A published document post framing an EMPTY whiteboard (legacy: a whiteboard-framed callout), editable by the
+ * Space's members: a blueprint document starts with `updatePolicy: ADMINS` on Phoenix, where the legacy framing
+ * whiteboard let contributors edit, so the seed states CONTRIBUTORS (a member is then admitted `write` to the room;
+ * with ADMINS the room admits them `read`, reason `no-update-access`).
+ */
+export const createWhiteboardPost = async (
+  spaceId: string,
+  displayName: string
+): Promise<{ calloutId: string; whiteboardId: string }> => {
+  const blueprint = postBlueprint({ displayName, kind: PostKind.DOCUMENT }) as { nodes: unknown[] };
+  blueprint.nodes.push({
+    key: 'doc',
+    parent: 'post',
+    type: 'document',
+    profile: { display_name: 'Whiteboard' },
+    attributes: [],
+    data: { has_content: false, role: 'content', doc_type: 'excalidraw', engine: 'yjs' },
+  });
+  const post = await createCalloutPost({ parent: spaceId, displayName, blueprint }, TestUser.SPACE_ADMIN);
+  const read = must(await readPost(post.id, TestUser.SPACE_ADMIN), `post ${post.id}`).post;
+  const whiteboardId = (read?.content as { document?: { id: string } } | null)?.document?.id;
+  if (!whiteboardId) throw new Error(`document post ${displayName} has no content document`);
+  await letContributorsEdit(whiteboardId);
+  return { calloutId: post.id, whiteboardId };
+};
+
+/** Set a whiteboard's update policy to CONTRIBUTORS (see `createWhiteboardPost`); the answer is checked. */
+export const letContributorsEdit = async (whiteboardId: string): Promise<void> => {
+  const updated = must(
+    await updateDocument(whiteboardId, { updatePolicy: UpdatePolicy.Contributors }, TestUser.SPACE_ADMIN),
+    `updateDocument(${whiteboardId}, CONTRIBUTORS)`
+  ).updateDocument;
+  expect(updated.updatePolicy, 'the whiteboard lets contributors edit').toBe(UpdatePolicy.Contributors);
+};
+
+/**
+ * Give the Space the multi-user whiteboard plan (legacy `entitleSpaceForWhiteboardMultiUser`): without it the room
+ * admits ONE writer and every further session `read`, reason `multi-user-not-allowed`, so a Node peer next to an
+ * open editor could not write. The plan is assigned by the platform admin and the Space's own entitlements are read
+ * back: the seed fails here, not as a refused write later.
+ */
+export const entitleSpaceForWhiteboardMultiUser = async (spaceId: string): Promise<void> => {
+  const plans = must(await readPlans(TestUser.GLOBAL_ADMIN), 'readPlans').plans;
+  const plan = plans.find(candidate => candidate.name === MULTI_USER_PLAN);
+  if (!plan) throw new Error(`this stack has no ${MULTI_USER_PLAN} plan`);
+  must(await assignPlan({ plan: plan.id, target: spaceId }, TestUser.GLOBAL_ADMIN), `assignPlan(${MULTI_USER_PLAN})`);
+  const space = must(await readSpace(spaceId, TestUser.GLOBAL_ADMIN), `readSpace(${spaceId})`).node as {
+    entitlements?: { name: string }[] | null;
+  } | null;
+  expect(
+    (space?.entitlements ?? []).map(entitlement => entitlement.name),
+    'the Space holds the multi-user whiteboard entitlement'
+  ).toContain(MULTI_USER_ENTITLEMENT);
+};
+/** What Phoenix serves of a whiteboard: a `Document` (legacy `lookup.whiteboard`). */
+export type WhiteboardDocument = WhiteboardDocumentRead;
+
+/**
+ * The whiteboard's document as `actor` reads it (legacy `readWhiteboardState`). Phoenix answers a board the actor
+ * may not read like one that does not exist: `undefined` here, never a throw; any other failure throws.
+ */
+export const readWhiteboardDocument = async (
+  whiteboardId: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<WhiteboardDocument | undefined> => {
+  const result = await readWhiteboard(whiteboardId, actor);
+  if (result.error) {
+    const codes = result.error.errors.map(error => error.code);
+    if (codes.length === 1 && (codes[0] === 'NOT_FOUND' || codes[0] === 'FORBIDDEN')) return undefined;
+    throw new Error(`readWhiteboardDocument(${whiteboardId}) failed: ${JSON.stringify(result.error.errors)}`);
+  }
+  return result.data.node ?? undefined;
+};
+
+/**
+ * The whiteboard's elements as STORED: its content file downloaded as `actor` and decoded (see `storedElementsOf`).
+ * A load from storage that needs no room release; `undefined` while the board was never saved.
+ */
+export const readStoredWhiteboard = async (
+  whiteboardId: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<{ contentVersion: number; elements: Record<string, RawElement> } | undefined> => {
+  const document = await readWhiteboardDocument(whiteboardId, actor);
+  if (!document?.contentFile) return undefined;
+  const file = await downloadFile(document.contentFile.id, actor);
+  if (file.status !== 200) throw new Error(`whiteboard ${whiteboardId}: content file answered ${file.status}`);
+  return { contentVersion: document.contentVersion, elements: storedElementsOf(new Uint8Array(file.body)) };
+};
+
 import { baseUrl } from '../helpers/space-access.helper';
 import { getWhiteboardEditorDialog } from '../templates-CRD/template-types/forms/whiteboards/whiteboard-dialog';
 import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
@@ -33,9 +136,8 @@ export type WhiteboardSpace = {
 
 /**
  * A fresh Space with the multi-user whiteboard plan and one callout framing an
- * empty whiteboard. Members: space.admin (admin), space.member, qa.user.
- * NB the factory's `addWhiteboardCallout` frames NO whiteboard, so the callout
- * is created here.
+ * empty whiteboard that contributors may edit. Members: space.admin (admin),
+ * space.member, qa.user.
  */
 export const seedWhiteboardSpace = async (
   name: string,
@@ -54,12 +156,8 @@ export const seedWhiteboardSpace = async (
   });
   record(scenario);
   const calloutTitle = `${name} ${uid} whiteboard callout`;
-  const { calloutId, whiteboardId } = await createWhiteboardFramedCallout(
-    scenario.space.collaboration.calloutsSetId,
-    calloutTitle,
-    `${name}-${uid}`
-  );
-  await entitleSpaceForWhiteboardMultiUser(scenario.space.id, calloutId);
+  const { calloutId, whiteboardId } = await createWhiteboardPost(scenario.space.id, calloutTitle);
+  await entitleSpaceForWhiteboardMultiUser(scenario.space.id);
   return { scenario, calloutId, whiteboardId, calloutTitle };
 };
 

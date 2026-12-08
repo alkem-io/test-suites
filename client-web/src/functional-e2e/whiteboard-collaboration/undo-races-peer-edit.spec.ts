@@ -24,7 +24,6 @@ import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib
 import { openPersonaPage, teardownScenario, type PersonaPage } from '../helpers/space-access.helper';
 import {
   connectWhiteboardPeer,
-  WHITEBOARD_COLLAB_GAP,
   type RawElement,
   type WhiteboardPeer,
   closePeers,
@@ -69,8 +68,6 @@ const peerLostConcurrently = (peer: WhiteboardPeer, elementId: string, key: stri
 test.describe('WC-01 undo racing a peer edit', () => {
   // A retry would hide a flaky ordering gate, which is exactly what this walk must not do.
   test.describe.configure({ retries: 0 });
-  // PHOENIX GAP: whiteboard collaboration sessions (see WHITEBOARD_COLLAB_GAP).
-  test.skip(true, WHITEBOARD_COLLAB_GAP);
 
   test.beforeAll(async () => {
     space = await seedWhiteboardSpace('wc01', created => {
@@ -168,7 +165,7 @@ test.describe('WC-01 undo racing a peer edit', () => {
       [0, 0],
       [width0, peerHeight],
     ];
-    await p.write((elements: Map<string, RawElement>) => {
+    await p.write(elements => {
       const x = elements.get(arrowId);
       x?.set('height', peerHeight);
       x?.set('points', peerPoints);

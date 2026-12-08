@@ -4,6 +4,7 @@
 import { TestUser } from '@alkemio/tests-lib';
 import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
@@ -63,6 +64,8 @@ const scenarioConfig: TestScenarioConfig = {
         membership: {
           policy: CommunityMembershipPolicy.Applications,
         },
+        // Phoenix creates a space with member video calls off (the legacy default was on); 5.4 expects the link.
+        collaboration: { allowMembersToVideoCall: true },
       },
       subspace: {
         community: {
@@ -89,6 +92,9 @@ test.describe('Subspace Navigation for Non-Members', () => {
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(60_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+    // PHOENIX DEFECT: a new subspace gets no sidebar (see the helper). 5.2 to 5.4 walk on through the L1 sidebar
+    // (its Subspaces list, Community and About entries), so the L1 is given the list an imported one has.
+    await seedSubspaceSidebar(baseScenario.subspace.id);
     await setupAuthentication(
       browser,
       TestUserManager.users.nonSpaceMember.email
@@ -101,8 +107,7 @@ test.describe('Subspace Navigation for Non-Members', () => {
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('5.1 Non-Member Can Navigate into Public Subspace', async ({ page }) => {
+  test('5.1 Non-Member Can Navigate into Public Subspace', async ({ page }) => {
     test.setTimeout(30_000);
     // Navigate to the public space as non-member (already authenticated)
     await page.goto(`${baseUrl}/${baseScenario.space.nameId}`);
@@ -159,8 +164,7 @@ test.describe('Subspace Navigation for Non-Members', () => {
     ).toBeVisible();
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('5.2 Non-Member Sees About Dialog When Accessing Private Sub-subspace', async ({
+  test('5.2 Non-Member Sees About Dialog When Accessing Private Sub-subspace', async ({
     page,
   }) => {
     test.setTimeout(30_000);
@@ -243,8 +247,7 @@ test.describe('Subspace Navigation for Non-Members', () => {
     }
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('5.3 Non-Member Can View Subspace Community and Leads', async ({
+  test('5.3 Non-Member Can View Subspace Community and Leads', async ({
     page,
   }) => {
     test.setTimeout(30_000);
@@ -293,8 +296,7 @@ test.describe('Subspace Navigation for Non-Members', () => {
     await expect(page).toHaveURL(/.*user.*/);
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('5.4 Non-Member Can View Subspace Content Without About Dialog', async ({
+  test('5.4 Non-Member Can View Subspace Content Without About Dialog', async ({
     page,
   }) => {
     test.setTimeout(30_000);

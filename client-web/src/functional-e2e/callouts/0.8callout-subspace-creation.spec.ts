@@ -7,6 +7,7 @@ import { expect } from '@playwright/test';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { CollaborationPage } from './pages';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
@@ -67,6 +68,10 @@ subspaceAdminFixture.test.describe.serial(
       subspaceAdminFixture.test.setTimeout(60_000);
       baseScenario =
         await TestScenarioFactory.createBaseScenario(scenarioConfig);
+      // PHOENIX DEFECT (recorded by the space-structure thread as D1, 2026-12-07): a subspace made by `createSpace`
+      // has no `settings.subspace_sidebar`, so its page renders no sidebar and hence no Add Post. This walk is about
+      // creating a post in a subspace, not about the sidebar, so the sidebar is seeded as the importer would set it.
+      await seedSubspaceSidebar(baseScenario.subspace.id);
       await subspaceAdminFixture.setupAuthentication(
         browser,
         TestUserManager.users.subspaceAdmin.email
@@ -79,11 +84,8 @@ subspaceAdminFixture.test.describe.serial(
       await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     });
 
-    // CLIENT GAP: the subspace page renders no sidebar, hence no Add Post button, for the subspace admin although
-    // Phoenix answers `space.can.createPost = true` for that persona on the subspace (read 2026-12-03); and the
-    // Create Post dialog itself sends legacy createCalloutOnCalloutsSet.
-    subspaceAdminFixture.test.skip(
-      '1.6 Create Callout in Subspace - As Subspace Admin (CLIENT GAP: no Add Post on the subspace page; create sends legacy createCalloutOnCalloutsSet)',
+    subspaceAdminFixture.test(
+      '1.6 Create Callout in Subspace - As Subspace Admin',
       async ({ page }) => {
         subspaceAdminFixture.test.setTimeout(45_000);
         const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -95,9 +97,20 @@ subspaceAdminFixture.test.describe.serial(
 
         await expect(collaborationPage.addCalloutButton).toBeVisible();
 
-        // CLIENT GAP: the Create Post dialog sends legacy createCalloutOnCalloutsSet (Phoenix: VALIDATION
-        // "invalid"), so the walk stops at the offered Add Post button.
-        void testCalloutName;
+        await collaborationPage.clickAddCallout();
+
+        await collaborationPage.selectCalloutType('post');
+
+        await collaborationPage.fillCalloutDetails(
+          testCalloutName,
+          'A callout created in the subspace by subspace admin'
+        );
+
+        await collaborationPage.saveCallout();
+
+        await expect(
+          page.getByRole('heading', { name: testCalloutName, exact: true })
+        ).toBeVisible({ timeout: 15000 });
       }
     );
 

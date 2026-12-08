@@ -1,31 +1,13 @@
-import {
-  expect,
-  type Browser,
-  type Locator,
-  type Page,
-} from '@playwright/test';
-import { type GraphqlActor } from '@alkemio/tests-lib';
-import { phoenixGap, type LegacyAny } from './phoenix-gap';
-
-/** PHOENIX GAP: Phoenix has no guest access (no guest share / allow_guests whiteboard rule, no public whiteboard route resolver in the schema) and whiteboards are COLLAB documents whose session is UNAVAILABLE on this stack. */
-export const GUEST_SHARE_GAP = 'PHOENIX GAP: Phoenix has no guest access (no guest share / allow_guests whiteboard rule, no public whiteboard route resolver in the schema) and whiteboards are COLLAB documents whose session is UNAVAILABLE on this stack';
-const AuthorizationPrivilege = { PublicShare: 'PUBLIC_SHARE', UpdateContent: 'UPDATE_CONTENT' } as const;
-const readWhiteboardGuestAccess: (
-  whiteboardId: string,
-  actor: GraphqlActor,
-  guestName?: string
-) => Promise<LegacyAny> = phoenixGap('readWhiteboardGuestAccess', 'Phoenix serves no whiteboard guest access');
-import {
-  baseUrl,
-  expectMutationAnswered,
-} from '../helpers/space-access.helper';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { readDocumentOffers, resolveActorCookie, testConfig, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
+import { baseUrl, expectMutationAnswered } from '../helpers/space-access.helper';
 import {
   openSettingsTab,
   saveSettings,
   serverSettings,
   settingSwitch,
 } from '../space-settings-write/space-settings-write.helpers';
-import { editorOf } from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
+import { editorOf, readWhiteboardDocument } from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
 
 /**
  * Whiteboard guest share (W2 journey 5b): the Space's "Guest Contributions"
@@ -34,14 +16,19 @@ import { editorOf } from '../whiteboard-collaboration/whiteboard-collaboration.h
  * user. The board itself, its editor and the raw-document oracle are journey 5's
  * (`content-editing/`, `whiteboard-collaboration/`).
  *
- * How the product gates it (server `whiteboard.guest-access.service.ts`,
- * `whiteboard.service.authorization.ts`, client `useWhiteboardGuestAccess`,
- * `CrdPublicWhiteboardPage`):
- *   - the Space setting `collaboration.allowGuestContributions` grants Space admins (and the board's creator)
- *     PUBLIC_SHARE on the board; only then does the share dialog render its guest section;
- *   - the share dialog's switch adds the board's `public-access` rule (GLOBAL_GUEST and GLOBAL_REGISTERED get READ,
- *     UPDATE_CONTENT, CONTRIBUTE), and only then shows the link;
- *   - turning the Space setting off resets the Space's authorization, which drops that rule.
+ * How Phoenix gates it (FC-A1, FC-OFFER-LINKS; server `internal/app/offer.go`,
+ * `internal/adapter/http/public_alias.go`; client `useWhiteboardGuestAccess`, `CrdPublicWhiteboardPage`):
+ *   - the Space setting `allow_guests` ("Guest Contributions") gives the Space's admins PUBLIC_SHARE on the board
+ *     (`Document.can.share`); only then does the share dialog render its guest section;
+ *   - the share dialog's switch issues an OFFER of the role `guest-contributor` on the board (`createOffer`) and
+ *     shows the link `/public/whiteboard/<id>#offer=<token>`; the token is returned once, when the offer is issued;
+ *   - whoever opens the link exchanges the token (`POST /api/auth/offers/exchange`): a visitor with no session gets
+ *     a GUEST session (its own actor, named "Guest"), a signed-in visitor keeps their session; either is granted
+ *     the offered role on the board, and the collaboration room admits them by that grant;
+ *   - switching the board's toggle off revokes its offers, and turning the Space setting off removes them: the
+ *     grants made through an offer go with it, at once (no policy cache in between).
+ * The bare URL without `#offer=` opens only for a viewer whose own grant reads the board (or a migrated legacy
+ * share): Phoenix has no "everyone with the URL" rule.
  */
 
 export const GUEST_PATH = '/public/whiteboard';
@@ -61,38 +48,72 @@ export const openAnonymousPage = async (
   return { page, close: () => context.close() };
 };
 
-/** The board as `actor` may see it, unwrapped to the facts the gate turns on. Never throws: a refusal is `refused`. */
-export const guestAccessAs = async (
+/** The role a board's guest offer carries. */
+export const GUEST_ROLE = 'guest-contributor';
+
+export type GuestAccess = { refused: false; canPublicShare: boolean; canUpdateContent: boolean } | { refused: true };
+
+/**
+ * The board as `actor` may see it, unwrapped to the facts the gate turns on. Never throws for a refusal: Phoenix
+ * answers a board the actor may not read like one that does not exist (FC-D36), which is `refused` here; a
+ * transport failure or an internal error still throws (`readWhiteboardDocument`).
+ */
+export const guestAccessAs = async (whiteboardId: string, actor: GraphqlActor): Promise<GuestAccess> => {
+  const document = await readWhiteboardDocument(whiteboardId, actor);
+  if (!document) return { refused: true };
+  const canPublicShare = document.can.privileges.includes('PUBLIC_SHARE');
+  // `can.share` is what the client gates the share dialog's guest section on: it must say the same.
+  expect(document.can.share, 'Document.can.share mirrors PUBLIC_SHARE').toBe(canPublicShare);
+  return { refused: false, canPublicShare, canUpdateContent: document.can.privileges.includes('UPDATE_CONTENT') };
+};
+
+/**
+ * The board's live offers as `actor` reads them: "is this board shared with guests". Only a holder of PUBLIC_SHARE
+ * is told (server `OfferService.List`); anyone else reads none, so read it as the Space admin.
+ */
+export const guestOffersOf = async (
   whiteboardId: string,
-  actor: GraphqlActor | LegacyAny,
-  guestName?: string
-): Promise<
-  | {
-      refused: false;
-      guestContributionsAllowed: boolean;
-      canPublicShare: boolean;
-      canUpdateContent: boolean;
-    }
-  | { refused: true; errors: string[] }
-> => {
-  const result = await readWhiteboardGuestAccess(
-    whiteboardId,
-    actor,
-    guestName
-  );
-  const whiteboard = result.data?.lookup.whiteboard;
-  if (!whiteboard) {
-    return {
-      refused: true,
-      errors: (result.error?.errors ?? []).map((e: LegacyAny) => `${e.code}: ${e.message}`),
-    };
+  actor: GraphqlActor = TestUser.SPACE_ADMIN
+): Promise<{ id: string; roles: string[]; state: string | null }[]> => {
+  const result = await readDocumentOffers(whiteboardId, actor);
+  if (result.error) throw new Error(`guestOffersOf(${whiteboardId}) failed: ${JSON.stringify(result.error.errors)}`);
+  return result.data.node?.offers ?? [];
+};
+
+/** The offer token an issued guest link carries in its fragment (`…#offer=<token>`); '' when it carries none. */
+export const offerTokenOf = (guestLink: string): string =>
+  new URLSearchParams(new URL(guestLink).hash.slice(1)).get('offer') ?? '';
+
+export type OfferExchange =
+  | { admitted: true; actorId: string; targetId: string; session?: { cookieHeader: string } }
+  | { admitted: false; status: number; error: string };
+
+/**
+ * Exchange an offer as the public route does (`POST /api/auth/offers/exchange`): the token of an issued link, or the
+ * bare whiteboard alias. `actor` is who opens the link: `'anonymous'` (no cookie) is answered with a GUEST session
+ * (returned as `session`, usable as a lib actor and by the Node peer), a signed-in actor keeps their own session and
+ * gets no cookie. A refusal carries the server's public reason (`offer_unavailable`, `invalid_offer`, …).
+ */
+export const exchangeOffer = async (
+  offer: { token: string } | { whiteboard: string },
+  actor: GraphqlActor = 'anonymous'
+): Promise<OfferExchange> => {
+  const cookie = await resolveActorCookie(actor);
+  const response = await fetch(`${testConfig.baseUrl}/api/auth/offers/exchange`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(offer),
+  });
+  const body = (await response.json().catch(() => ({}))) as { actorId?: string; targetId?: string; error?: string };
+  if (!response.ok || !body.actorId || !body.targetId) {
+    return { admitted: false, status: response.status, error: body.error ?? 'no error given' };
   }
-  const privileges = whiteboard.authorization?.myPrivileges ?? [];
+  const issued = response.headers.getSetCookie().map(header => header.split(';')[0]);
   return {
-    refused: false,
-    guestContributionsAllowed: whiteboard.guestContributionsAllowed,
-    canPublicShare: privileges.includes(AuthorizationPrivilege.PublicShare),
-    canUpdateContent: privileges.includes(AuthorizationPrivilege.UpdateContent),
+    admitted: true,
+    actorId: body.actorId,
+    targetId: body.targetId,
+    ...(issued.length > 0 ? { session: { cookieHeader: issued.join('; ') } } : {}),
   };
 };
 
@@ -148,7 +169,10 @@ export const guestSwitch = (dialog: Locator): Locator =>
 export const guestLinkField = (dialog: Locator): Locator =>
   dialog.getByRole('textbox', { name: 'Guest Access URL', exact: true });
 
-/** Turn the board's guest access on from the share dialog and return the link the dialog offers. */
+/**
+ * Turn the board's guest access on from the share dialog and return the link the dialog offers. The switch issues
+ * the board's guest offer (`createOffer`); the link carries its token, which the server returns only now.
+ */
 export const enableBoardGuestAccess = async (
   page: Page,
   dialog: Locator
@@ -159,7 +183,7 @@ export const enableBoardGuestAccess = async (
     guestLinkField(dialog),
     'no link before the board is shared'
   ).toHaveCount(0);
-  const answered = expectMutationAnswered(page, 'updateWhiteboardGuestAccess');
+  const answered = expectMutationAnswered(page, 'createOffer');
   await toggle.click();
   await answered();
   await expect(guestSwitch(dialog)).toHaveAttribute('aria-checked', 'true');
@@ -169,13 +193,9 @@ export const enableBoardGuestAccess = async (
 };
 
 /**
- * authorization-evaluation-service's policy cache TTL (its start-up log: "Policy cache initialized ... ttl 60"; no
- * environment configures the invalidation subject, so an entry lives its whole TTL). The collaboration service asks it
- * whether an actor may join a room, so a change to a board's policy reaches the room only after this long (KD-2).
+ * The LEGACY join: open `url` with no name in the session, give `name` to the name prompt, and join. The Phoenix
+ * client's public route has no name prompt (see G-3 in the spec), so only that skipped case calls this.
  */
-export const AES_POLICY_CACHE_TTL_MS = 60_000;
-
-/** Open `url` with no name in the session, give `name` to the name prompt, and join. */
 export const joinAsGuest = async (
   page: Page,
   url: string,
@@ -197,8 +217,8 @@ export const joinAsGuest = async (
 };
 
 /**
- * The public route's editor is mounted and editable: the toolbar exists only once the room admitted the session (a
- * refused session keeps a blank canvas with "Unavailable" in the footer).
+ * The public route's editor is mounted and editable: the toolbar exists only once the offer was exchanged, the
+ * board was read and the room admitted the session with write access.
  */
 export const expectGuestEditorReady = async (
   page: Page,
@@ -219,8 +239,8 @@ export const joinDialog = (page: Page): Locator =>
 /**
  * The public route's refusal: its full-page error state (`WhiteboardErrorState`, an h1) in place of the editor.
  * The product means it to read "Whiteboard Not Found" for a board that is not shared (spec 005 FR-013, FR-013a,
- * US "error messages" AC2), and that wording is pinned by its own case; today an authorization refusal reads
- * "Something Went Wrong" (see the plan's KD-1). Either heading is a refusal: no board content is served.
+ * US "error messages" AC2), and that wording is pinned by its own case (G-1a). Either heading is a refusal: no
+ * board content is served.
  */
 export const refusalState = (page: Page): Locator =>
   page.getByRole('heading', {

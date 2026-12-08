@@ -15,24 +15,34 @@
 // Mail: the invitee is registered through the real sign-up flow, so run with
 // one worker (the shared MailSlurper inbox).
 //
-// PHOENIX GAP: support repairing an organisation community needs an organization, and organizations cannot be created.
-// Evidence: phoenix internal/adapter/graphql/schema/actors.graphql:6 "createOrganization is deferred"; the
-// scenario's organization is an empty placeholder (client-web/src/functional-e2e/helpers/scenario.helper.ts).
-// The pre-port file is in git history (git show HEAD:client-web/src/functional-e2e/support-org-community-admin/us1-support-repairs-orphan.spec.ts).
+// PHOENIX DEFECT (DEFECT-1): every case of this file walks the organisation's own pages (the public profile and
+// /organization/<handle>/settings/associates), and each of them shows "Oops! Looks like something went wrong:
+// unavailable": the client's NativeOrganizationProfile selects `can.invite`, which Phoenix answers UNAVAILABLE for
+// an organisation. Walked on the local stack 2026-12-07 (Phoenix 78226a9, client 60a2f211f) as the Platform Support
+// persona (global.support@alkem.io) on a run-owned organisation: the profile, settings/associates and an unknown
+// settings path all ended on the error page with `NativeOrganizationProfile: UNAVAILABLE`; the same as an
+// organisation admin and as a plain associate.
+// The stale reason is gone: organisations CAN be created now (createOrganization; helpers/organization.helper.ts),
+// and the platform admin's `can.privileges` on a new organisation lists PLATFORM_SUPPORT_ORG_MEMBERSHIP, so the
+// subject of the walk exists; only its pages do not render.
+// The pre-port file is in git history (git show d0a79b7:client-web/src/functional-e2e/support-org-community-admin/us1-support-repairs-orphan.spec.ts).
 
 import { test } from '@playwright/test';
 
+const DEFECT_1 =
+  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+
 test.describe('W-01 — Support repairs an orphaned organisation: reach the tab and invite', () => {
-  test.skip(true, 'PHOENIX GAP: support repairing an organisation community needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('from the profile the settings link is offered; it lands on the Community tab as the only tab, empty, with Invite enabled; inviting a user offering Admin shows the pending row', async () => {});
 });
 
 test.describe('W-01 — the invitee accepts', () => {
-  test.skip(true, 'PHOENIX GAP: support repairing an organisation community needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('the invitee responds to the invitation from the organisation profile and accepts', async () => {});
 });
 
 test.describe('W-01 — Support sees the repaired organisation', () => {
-  test.skip(true, 'PHOENIX GAP: support repairing an organisation community needs an organization, and organizations cannot be created');
+  test.skip(true, DEFECT_1);
   test('reloading the Community tab lists the invitee as Associate + Admin, and the server agrees', async () => {});
 });

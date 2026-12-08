@@ -76,8 +76,7 @@ test.describe('Edge Cases and Error Handling', () => {
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('6.1 Non-Member Sees Appropriate UI When Space Has Default Callout', async ({
+  test('6.1 Non-Member Sees Appropriate UI When Space Has Default Callout', async ({
     page,
   }) => {
     test.setTimeout(30_000);
@@ -122,8 +121,7 @@ test.describe('Edge Cases and Error Handling', () => {
     ).toBeVisible();
   });
 
-  // PHOENIX GAP: Space.subspaces is empty (the Subspaces grid lists nothing although the space has subspaces).
-  test.skip('6.2 Non-Member Can Navigate Back to Space from Subspace Using Breadcrumbs', async ({
+  test('6.2 Non-Member Can Navigate Back to Space from Subspace Using Breadcrumbs', async ({
     page,
   }) => {
     test.setTimeout(30_000);
@@ -201,9 +199,13 @@ test.describe('Edge Cases and Error Handling', () => {
     ).toBeVisible();
 
     // Step 4: Navigate between tabs after session expiry
-    // PHOENIX GAP: Space.subspaces is empty, so the Subspaces grid cannot be asserted; the tab itself must open.
     await page.getByRole('tab', { name: 'Subspaces' }).click();
-    await expect(page.getByRole('tab', { name: 'Subspaces' })).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page
+        .getByRole('region', { name: 'Subspaces grid' })
+        .getByRole('heading', { name: baseScenario.subspace.about.profile.displayName, exact: true })
+        .first()
+    ).toBeVisible();
 
     await page.getByRole('tab', { name: 'community' }).click();
     await expect(

@@ -302,8 +302,7 @@ test.describe('Explore Alkemio Platform - Authenticated User Flow', () => {
     ).toBeVisible();
   });
 
-  // CLIENT GAP: the Template Library page (/innovation-library) is still on legacy GraphQL (platform.library.templatesPaginated) and its UrlResolverProvider resolve('/innovation-library') answers NOT_FOUND on Phoenix — signed in it renders 'Page not found', anonymous 'Access Restricted'
-  test.skip('12. Explore Template Library (CLIENT GAP: the Template Library page (/innovation-library) is still on legacy GraphQL (platform.library.templatesPaginated) and its UrlResolverProvider resolve(\'/innovation-library\') answers NOT_FOUND on Phoenix — signed in it renders \'Page not found\', anonymous \'Access Restricted\')', async ({ page }) => {
+  test('12. Explore Template Library', async ({ page }) => {
     await page.goto(`${baseUrl}/home`); // see case 1: `/` may redirect into a space
     await page.waitForURL('**/home');
 
@@ -337,8 +336,7 @@ test.describe('Explore Alkemio Platform - Authenticated User Flow', () => {
     ).toBeVisible();
   });
 
-  // CLIENT GAP: the Template Library page (/innovation-library) is still on legacy GraphQL (platform.library.templatesPaginated) and its UrlResolverProvider resolve('/innovation-library') answers NOT_FOUND on Phoenix — signed in it renders 'Page not found', anonymous 'Access Restricted'
-  test.skip('14. Click on Collaboration Tool Template filter (CLIENT GAP: the Template Library page (/innovation-library) is still on legacy GraphQL (platform.library.templatesPaginated) and its UrlResolverProvider resolve(\'/innovation-library\') answers NOT_FOUND on Phoenix — signed in it renders \'Page not found\', anonymous \'Access Restricted\')', async ({ page }) => {
+  test('14. Click on Collaboration Tool Template filter', async ({ page }) => {
     await page.goto(`${baseUrl}/innovation-library`);
 
     // Wait for page to load (heading "Template Library").

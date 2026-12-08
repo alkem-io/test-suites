@@ -19,11 +19,13 @@ import { mailsTo, type MailItem } from '../helpers/mail.helper';
  * Phoenix has one membership-request model for every resource: an email invitation is a `MembershipRequest` with
  * `email` set, created by `invite(resource, { emails })`, listed by `requests(resource)`, resent by
  * `resendInvitation(id)` and revoked by `respondToRequest(id, "cancel")`. The legacy role-set / platform-invitation
- * calls map onto those, so the helpers work for a space and (once one can exist) an organization alike.
+ * calls map onto those, so the helpers work for a space and an organization alike (the organization id is the
+ * resource, as the space id is). Organization fixtures come from ../helpers/organization.helper.
  *
- * PHOENIX GAP: organizations cannot be created, so every organization-bound walk in this directory is skipped;
- * the pre-port helpers (organization fixtures, domain verification, the legacy SDK) are in git history
- * (git show HEAD:client-web/src/functional-e2e/organization-email-invitations/organization-email-invitations.helpers.ts).
+ * Two things differ for an organization today (probed 2026-12-07; see the specs' PHOENIX DEFECT notes): an
+ * organization email invitation sends no email, and an organization invitation cannot offer Admin or Owner.
+ * The pre-port helpers (domain verification, the legacy SDK) are in git history
+ * (git show d0a79b7:client-web/src/functional-e2e/organization-email-invitations/organization-email-invitations.helpers.ts).
  *
  * A "token" is kept in the signatures for the external callers; on Phoenix it is the acting persona's email
  * (there are no bearer tokens — every call is a cookie session, resolved by `actorOf`).

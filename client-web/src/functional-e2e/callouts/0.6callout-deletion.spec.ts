@@ -80,7 +80,7 @@ adminFixture.test.describe.serial('Callout Deletion', () => {
     // The scenario is shared with the Member block below, which cleans it up.
   });
 
-  adminFixture.test.skip('4.1 Delete Callout - As Space Admin (CLIENT GAP: create sends legacy createCalloutOnCalloutsSet, delete sends legacy deleteCallout)', async ({ page }) => {
+  adminFixture.test('4.1 Delete Callout - As Space Admin', async ({ page }) => {
     adminFixture.test.setTimeout(45_000);
     const collaborationPage = new CollaborationPage(page, baseUrl);
     const calloutToDelete = `Callout to Delete ${Date.now()}`;

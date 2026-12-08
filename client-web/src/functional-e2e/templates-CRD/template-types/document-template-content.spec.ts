@@ -24,15 +24,39 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { type Browser, expect, type Locator, type Page } from '@playwright/test';
-import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
-import { phoenixGap, STRUCTURAL_TEMPLATE_PHOENIX_GAP, TEMPLATES_PAGE_CLIENT_GAP } from './phoenix-templates.helper';
+import {
+  assignPlan,
+  createDocument,
+  createPost,
+  createSpace,
+  deletePost,
+  DocDraftPurpose,
+  DocType,
+  downloadFile,
+  readDocument,
+  readPlans,
+  readPost,
+  readSpacePosts,
+  TestUser,
+  TestUserManager,
+  UniqueIDGenerator,
+  uploadFile,
+  type Blueprint,
+} from '@alkemio/tests-lib';
+import { must } from '../../helpers/lib-actor.helper';
+import {
+  createPackAsOrganizationAdmin,
+  deleteAccountPacks,
+  seedOrganizationScenario,
+  type PackScenario,
+} from '../../innovation-packs/innovation-packs.helpers';
+import { captureTemplate, COLLABORATION_TOOL_FROM_SCRATCH_GAP, readTemplateRows } from './phoenix-templates.helper';
 import { createPersonaTest, ensurePersonaState } from '../../fixtures/authenticated-session.fixture';
 import { fillTemplateForm } from './forms/template-form';
 import { sectionAddNewButton } from './section-helpers';
 import { TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../../helpers/scenario.helper';
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
-const ADMIN = 'admin@alkem.io';
 const SPACE_ADMIN = 'space.admin@alkem.io';
 const SPACE_MEMBER = 'space.member@alkem.io';
 const test = createPersonaTest(SPACE_ADMIN);
@@ -64,37 +88,131 @@ const scenarioConfig: TestScenarioConfig = {
   },
 };
 let scenario: OrganizationWithSpaceModel | undefined;
-let adminToken = '';
-let seeded = { templateId: '', documentId: '', previewUrl: '' };
-const toolbox = { packId: '', spaceId: '', spaceCalloutsSetId: '', calloutId: '' };
+const adminToken = TestUser.GLOBAL_ADMIN;
+let seeded: { templateId: string; documentId: string; fileId?: string | null } = { templateId: '', documentId: '' };
+const toolbox: { organization?: PackScenario['organization'] } = {};
 
 // ---------------------------------------------------------------------------
 // API helpers
 // ---------------------------------------------------------------------------
-type DocFields = { id: string; documentType: string; previewUrl?: string | null };
+// Phoenix: an office document is a Document (docType OFFICE_TEXT / PDF …) whose bytes are its `contentFile`; a
+// template that carries one is a POST template captured from a live post whose content is that document. `fileId`
+// stands where the legacy WOPI preview URL stood: the bytes are read from the file service as the platform admin.
+type DocFields = { id: string; documentType: string; fileId?: string | null };
 
-// PHOENIX GAP: none of the legacy seeds/reads has a Phoenix equivalent yet — the office-documents licence plan,
-// a DOCUMENT/POST template with an uploaded file (createTemplate needs a structural body), the legacy WOPI
-// preview/storage REST read of the bytes, and innovation packs. Kept as stubs so the walks read as before; the
-// file is skipped.
-const entitle = async (spaceID: string): Promise<void> => phoenixGap(`licence plan for ${spaceID}`);
+/** The office-documents feature on the space (legacy licence plan SPACE_FEATURE_OFFICE_DOCUMENTS). */
+const entitle = async (spaceID: string): Promise<void> => {
+  const plan = must(await readPlans(TestUser.GLOBAL_ADMIN), 'plans').plans.find(p => p.name === 'SPACE_FEATURE_OFFICE_DOCUMENTS');
+  if (!plan) throw new Error('no SPACE_FEATURE_OFFICE_DOCUMENTS plan on this platform');
+  must(await assignPlan({ plan: plan.id, target: spaceID }, TestUser.GLOBAL_ADMIN), `entitle ${spaceID}`);
+};
 
+/** A document's id, type and content file, as the platform admin reads them. */
+const docFields = async (documentId: string, what: string): Promise<DocFields> => {
+  const doc = must(await readDocument(documentId, TestUser.GLOBAL_ADMIN), what).node as
+    | { id: string; docType?: string; contentFile?: { id: string } | null }
+    | null;
+  if (!doc?.docType) throw new Error(`${what}: document ${documentId} not readable`);
+  return { id: doc.id, documentType: doc.docType, fileId: doc.contentFile?.id };
+};
+
+/**
+ * A collaboration-tool template holding a document with the file's bytes, the way the product makes one on Phoenix:
+ * the file is uploaded to the space, imported as a callout draft (createDocument with `file`, the client's
+ * useOfficeDocumentImport), a post adopts the draft as its content, and the post is captured as a template
+ * ("Save as Template"). The source post is then deleted, so the template stands on its own copy.
+ */
 const createDocumentTemplate = async (
-  _creator: string,
-  _templatesSetID: string,
+  creator: TestUser,
+  templatesSetID: string,
   name: string,
-  _filePath: string,
-  _mime: string
-): Promise<{ id: string; doc: DocFields }> => phoenixGap(`${STRUCTURAL_TEMPLATE_PHOENIX_GAP} (seed "${name}")`);
+  filePath: string,
+  mime: string
+): Promise<{ id: string; doc: DocFields }> => {
+  const spaceId = scenario!.space.id;
+  const fileName = nodePath.basename(filePath);
+  const uploaded = await uploadFile(
+    { owner: spaceId, destination: 'attachment', mime, content: readFileSync(filePath), fileName, displayName: fileName },
+    creator
+  );
+  const draft = must(
+    await createDocument(
+      {
+        parent: spaceId,
+        docType: DocType.OfficeText,
+        draft: true,
+        draftPurpose: DocDraftPurpose.CalloutDraft,
+        file: uploaded.id,
+        displayName: name,
+      },
+      creator
+    ),
+    `createDocumentTemplate(${name}): import the file as a draft`
+  ).createDocument.node;
+  const blueprint: Blueprint = {
+    v: 1,
+    root: 'post',
+    nodes: [
+      {
+        key: 'post',
+        parent: null,
+        type: 'post',
+        data: { content_kind: 'document', settings: {}, response_policy: {} },
+        profile: { display_name: name },
+        attributes: [],
+      },
+      { key: 'content', parent: 'post', type: 'document', adopt: draft.id, role: 'CONTENT' },
+    ],
+    choiceSets: [],
+    labels: [],
+    references: [],
+    links: [],
+    defaults: [],
+    files: [],
+    assets: {},
+    artifacts: {},
+    bindings: { assets: {}, documents: {} },
+  };
+  const post = must(
+    await createPost({ parent: spaceId, displayName: name, publish: true, blueprint }, creator),
+    `createDocumentTemplate(${name}): the source post`
+  ).createPost.node;
+  const captured = must(
+    await captureTemplate({ scope: templatesSetID, kind: 'POST', source: post.id, about: { displayName: name } }, creator),
+    `createDocumentTemplate(${name}): capture`
+  ).createTemplate;
+  expect(captured.omissions, `createDocumentTemplate(${name}): nothing omitted by the capture`).toEqual([]);
+  must(await deletePost(post.id, creator), `createDocumentTemplate(${name}): delete the source post`);
+  return { id: captured.node.id, doc: await templateDocByName(templatesSetID, name) };
+};
 
-const bytesHash = async (previewUrl: string | null | undefined, _creator: string): Promise<string> =>
-  phoenixGap(`legacy storage read of ${previewUrl}`);
+/** sha256 of a document's content file, downloaded as the platform admin. */
+const bytesHash = async (fileId: string | null | undefined, _creator: TestUser): Promise<string> => {
+  if (!fileId) throw new Error('the document has no content file');
+  const file = await downloadFile(fileId, TestUser.GLOBAL_ADMIN);
+  expect(file.status, `download of file ${fileId}`).toBe(200);
+  return sha256(file.body);
+};
 
-const templateDocByName = async (_templatesSetID: string, name: string): Promise<DocFields> =>
-  phoenixGap(`${STRUCTURAL_TEMPLATE_PHOENIX_GAP} (read "${name}")`);
+/** The document a template's post holds, found by template name. */
+const templateDocByName = async (templatesSetID: string, name: string): Promise<DocFields> => {
+  const rows = must(await readTemplateRows(templatesSetID, TestUser.GLOBAL_ADMIN), 'templates of the space library').templates;
+  const documentId = rows.find(t => t.about.displayName === name)?.body?.content?.document?.id;
+  if (!documentId) throw new Error(`template "${name}" holds no document`);
+  return docFields(documentId, `document of template "${name}"`);
+};
 
-const calloutDocByName = async (_calloutsSetID: string, name: string): Promise<DocFields> =>
-  phoenixGap(`legacy callout document read of "${name}"`);
+/** The document a Post in the space holds, found by Post title. */
+const calloutDocByName = async (calloutsSetID: string, name: string): Promise<DocFields> => {
+  const posts = must(await readSpacePosts({ space: calloutsSetID, first: 100 }, TestUser.GLOBAL_ADMIN), 'posts of the space')
+    .spacePosts.edges.map(edge => edge.node);
+  const found = posts.find(post => post.about.displayName === name);
+  if (!found) throw new Error(`Post "${name}" not found`);
+  const post = must(await readPost(found.id, TestUser.GLOBAL_ADMIN), `read Post "${name}"`).post;
+  const documentId = (post?.content as { document?: { id: string } } | null | undefined)?.document?.id;
+  if (!documentId) throw new Error(`Post "${name}" holds no document`);
+  return docFields(documentId, `document of Post "${name}"`);
+};
 
 // ---------------------------------------------------------------------------
 // Page helpers
@@ -139,15 +257,10 @@ const applyTemplateFromFeed = async (page: Page, templateName: string): Promise<
 };
 
 test.describe.serial('Document post templates — content travels into each post (client-web#10423)', () => {
-  // CLIENT GAP: DT-1 authors on the Templates settings page and DT-2/3 apply through "Find Template", both on
-  // legacy GraphQL in the phoenix client. PHOENIX GAP: DOCUMENT templates cannot be seeded through the API (DT-2/3
-  // precondition), and DT-4 needs innovation packs.
-  test.skip(true, `${TEMPLATES_PAGE_CLIENT_GAP}; ${STRUCTURAL_TEMPLATE_PHOENIX_GAP}`);
   test.beforeAll(async () => {
     test.setTimeout(240_000);
     scenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
     await entitle(scenario.space.id);
-    adminToken = ADMIN;
     const t = await createDocumentTemplate(
       adminToken,
       scenario.space.templateSetId,
@@ -155,10 +268,10 @@ test.describe.serial('Document post templates — content travels into each post
       FIXTURES.docx,
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     );
-    seeded = { templateId: t.id, documentId: t.doc.id, previewUrl: t.doc.previewUrl ?? '' };
+    seeded = { templateId: t.id, documentId: t.doc.id, fileId: t.doc.fileId };
     // Preconditions the walks rest on: the seeded template carries the .docx bytes.
-    expect(t.doc.documentType).toBe('WORDPROCESSING');
-    expect(await bytesHash(t.doc.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+    expect(t.doc.documentType).toBe('OFFICE_TEXT');
+    expect(await bytesHash(t.doc.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
   });
 
   test.afterAll(async () => {
@@ -171,7 +284,8 @@ test.describe.serial('Document post templates — content travels into each post
         failures.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
       }
     };
-    // PHOENIX GAP: spaces and packs cannot be deleted.
+    // PHOENIX GAP: spaces and organisations cannot be deleted; the toolbox pack can.
+    await step('toolbox pack', () => deleteAccountPacks(toolbox.organization));
     if (scenario) await step('scenario', () => TestScenarioFactory.cleanUpBaseScenario(scenario!));
     if (failures.length) throw new Error(`teardown left entities behind:\n${failures.join('\n')}`);
   });
@@ -179,6 +293,7 @@ test.describe.serial('Document post templates — content travels into each post
   test('DT-1 — US1-S1: a document template is created in the browser from an uploaded doc.pdf; the saved template carries those bytes', async ({
     page,
   }) => {
+    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(150_000);
     await page.goto(`${baseUrl}/${scenario!.space.nameId}/settings/templates`);
     await page.getByRole('button', { name: /^Collaboration tools/ }).waitFor({ state: 'visible', timeout: 30_000 });
@@ -214,7 +329,7 @@ test.describe.serial('Document post templates — content travels into each post
     // AC1 through the browser's own multipart: type derived from the file, bytes equal the fixture.
     const doc = await templateDocByName(scenario!.space.templateSetId, NAMES.pdfTemplate);
     expect(doc.documentType).toBe('PDF');
-    expect(await bytesHash(doc.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.pdf));
+    expect(await bytesHash(doc.fileId, adminToken)).toBe(fixtureHash(FIXTURES.pdf));
   });
 
   test('DT-2 — R-12 / human check 2: the admin creates a post from the .docx template through Find Template; the post gets its own copy with the template\'s bytes', async ({
@@ -240,10 +355,10 @@ test.describe.serial('Document post templates — content travels into each post
 
     const doc = await calloutDocByName(scenario!.space.collaboration.calloutsSetId, NAMES.postByAdmin);
     expect(doc.id).not.toBe(seeded.documentId);
-    expect(doc.documentType).toBe('WORDPROCESSING');
-    expect(await bytesHash(doc.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+    expect(doc.documentType).toBe('OFFICE_TEXT');
+    expect(await bytesHash(doc.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
     // The template itself is untouched by the apply.
-    expect(await bytesHash(seeded.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+    expect(await bytesHash(seeded.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
   });
 
   test('DT-3 — AC2 in the browser: a plain member applies the same template; three distinct documents, all the fixture\'s bytes', async ({
@@ -262,13 +377,95 @@ test.describe.serial('Document post templates — content travels into each post
     const byAdmin = await calloutDocByName(scenario!.space.collaboration.calloutsSetId, NAMES.postByAdmin);
     const byMember = await calloutDocByName(scenario!.space.collaboration.calloutsSetId, NAMES.postByMember);
     expect(new Set([seeded.documentId, byAdmin.id, byMember.id]).size).toBe(3);
-    expect(await bytesHash(byMember.previewUrl, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+    expect(await bytesHash(byMember.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
   });
 
   test('DT-4 — R-11 / human check 4, the toolbox route: a template in an innovation pack is applied from a space on another account by a non-member of the pack\'s owner', async () => {
+    // PHOENIX DEFECT (2026-12-07, phoenix 78226a9): a template that holds an office document cannot be put in an
+    // innovation pack. createTemplate(scope: <pack>, kind: POST, source: <post holding an OFFICE_TEXT document>)
+    // answers ENTITLEMENT "entitlement unavailable" (document_post_snapshot.go readPostDocumentEditCopy: the
+    // office-documents entitlement is checked on the scope the copy lands in); a text post captures into the same
+    // pack without error, and the same capture into an entitled space works (DT-2/3). The only plan carrying the
+    // entitlement, SPACE_FEATURE_OFFICE_DOCUMENTS, is SPACE-scoped: assignPlan to the pack or to its account answers
+    // VALIDATION 'plan scope "SPACE" does not match target entity type'. The body below is ported to Phoenix and
+    // stops at the capture; the apply in the foreign space has not run.
+    test.skip(
+      true,
+      'PHOENIX DEFECT: a template holding an office document cannot be captured into an innovation pack — createTemplate answers ENTITLEMENT and no plan can entitle a pack'
+    );
     test.setTimeout(180_000);
-    // PHOENIX GAP: the toolbox route needs an organisation-owned innovation pack holding a DOCUMENT template —
-    // Phoenix creates neither organizations nor packs, and a DOCUMENT template needs a structural body.
-    phoenixGap('PHOENIX GAP: innovation packs / organizations cannot be created; DOCUMENT templates cannot be seeded');
+    // The pack lives on an organisation's account; its template is captured there by the platform admin from a
+    // post that holds the .docx (a pack has no posts of its own to capture from).
+    const organization = (await seedOrganizationScenario(`dtorg${uid}`.toLowerCase().slice(0, 24))).organization;
+    toolbox.organization = organization;
+    const orgAccountId = organization.accountId;
+    const pack = await createPackAsOrganizationAdmin(organization, NAMES.pack, 'Toolbox pack of the document-template walk.');
+    const packTemplate = await createDocumentTemplate(
+      adminToken,
+      pack.id,
+      NAMES.packTemplate,
+      FIXTURES.docx,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    expect(await bytesHash(packTemplate.doc.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
+
+    // A space on the SPACE_ADMIN user's own account: a different account, and
+    // that user holds no role in the pack's organisation.
+    const foreignAccountId = TestUserManager.users.spaceAdmin.accountId;
+    expect(foreignAccountId).not.toBe(orgAccountId);
+    const space = must(
+      await createSpace(
+        { account: foreignAccountId, displayName: `DT toolbox space ${uid}`, handle: `dttool${uid}`.toLowerCase().slice(0, 24) },
+        TestUser.SPACE_ADMIN
+      ),
+      'create the toolbox space'
+    ).createSpace.node;
+    await entitle(space.id);
+
+    // Apply the PACK template there as that user — what the client sends on "Use template → Post": a callout draft
+    // copied from the template's document (createDocument with sourceDocument), adopted by the new post.
+    const applied = await createDocument(
+      {
+        parent: space.id,
+        docType: DocType.OfficeText,
+        draft: true,
+        draftPurpose: DocDraftPurpose.CalloutDraft,
+        sourceDocument: packTemplate.doc.id,
+        displayName: NAMES.packPost,
+      },
+      TestUser.SPACE_ADMIN
+    );
+    expect(applied.error?.errors, 'the toolbox apply must not be refused').toBeUndefined();
+    const draftId = applied.data!.createDocument.node.id;
+    const blueprint: Blueprint = {
+      v: 1,
+      root: 'post',
+      nodes: [
+        {
+          key: 'post',
+          parent: null,
+          type: 'post',
+          data: { content_kind: 'document', settings: {}, response_policy: {} },
+          profile: { display_name: NAMES.packPost },
+          attributes: [],
+        },
+        { key: 'content', parent: 'post', type: 'document', adopt: draftId, role: 'CONTENT' },
+      ],
+      choiceSets: [],
+      labels: [],
+      references: [],
+      links: [],
+      defaults: [],
+      files: [],
+      assets: {},
+      artifacts: {},
+      bindings: { assets: {}, documents: {} },
+    };
+    const posted = await createPost({ parent: space.id, displayName: NAMES.packPost, publish: true, blueprint }, TestUser.SPACE_ADMIN);
+    expect(posted.error?.errors, 'the post that adopts the copy must not be refused').toBeUndefined();
+    const doc = await calloutDocByName(space.id, NAMES.packPost);
+    expect(doc.id).toBeTruthy();
+    expect(doc.id).not.toBe(packTemplate.doc.id);
+    expect(await bytesHash(doc.fileId, adminToken)).toBe(fixtureHash(FIXTURES.docx));
   });
 });

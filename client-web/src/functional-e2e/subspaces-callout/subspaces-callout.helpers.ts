@@ -13,6 +13,7 @@ import {
   updateSpace,
   type GraphqlActor,
 } from '@alkemio/tests-lib';
+import { readSpacesPost } from '@alkemio/tests-lib/domain/subspaces-post';
 
 /**
  * Phoenix fixture builders for the subspaces-callout walks (the legacy
@@ -129,6 +130,57 @@ export async function createSpacesPost(
   }
   return post.id;
 }
+
+export type SpacesPostSettings = {
+  /** `settings.card_variant`, upper-cased; null when the post stores none. */
+  cardVariant: 'COMPACT' | 'EXPANDED' | null;
+  selection: { mode: 'AUTO' | 'CUSTOM'; selectedIds: string[] };
+  /** True when a selected space was withheld from `actor` for lack of READ. */
+  hasHiddenSpaces: boolean;
+  /** The spaces the post serves `actor`, in served order. */
+  servedIds: string[];
+};
+
+/**
+ * A Subspaces post's stored settings as `actor` reads them. On Phoenix they are
+ * `SpacesContent.settings` ({ card_variant, selection: { mode } }); a custom
+ * selection's targets are the post's `item` references, which are served only
+ * as the spaces `actor` may read. `selectedIds` is therefore the whole stored
+ * selection only for an actor who reads every target and when
+ * `hasHiddenSpaces` is false (the fixture admin on its own tree).
+ */
+export async function readSpacesPostSettings(
+  postId: string,
+  actor: GraphqlActor = FIXTURE_ADMIN
+): Promise<SpacesPostSettings> {
+  const content = unwrap(await readSpacesPost(postId, actor), `spaces post ${postId}`).node?.content;
+  if (!content) throw new Error(`post ${postId} serves no SpacesContent`);
+  const custom = content.settings?.selection?.mode === 'custom';
+  const variant = content.settings?.card_variant;
+  const servedIds = content.spaces.map(s => s.id);
+  return {
+    cardVariant: variant ? (variant.toUpperCase() as 'COMPACT' | 'EXPANDED') : null,
+    selection: { mode: custom ? 'CUSTOM' : 'AUTO', selectedIds: custom ? servedIds : [] },
+    hasHiddenSpaces: content.hasHiddenSpaces,
+    servedIds,
+  };
+}
+
+/**
+ * CLIENT DEFECT (client-web develop 60a2f211f against phoenix 78226a92; three runs on 2026-12-07, the last with the
+ * cases alone): an Expanded Subspaces post never shows a What / Why / Who excerpt. The variant itself takes effect
+ * (one card per row, three cards then "Show N more"), but every card is the compact fallback and no
+ * `[data-testid="excerpt-*"]` exists on the page, for the admin and for an anonymous visitor alike.
+ *
+ * Not the server: the post's `SpacesContent` serves `settings.card_variant: "expanded"` and, per space,
+ * `about.description` (What) and the `core.purpose` facet `{ why, who }` to the admin, a signed-in non-member and
+ * the anonymous reader (readSpacesPost). The client drops them: its post query selects no `core.purpose` facet under
+ * `SpacesContent.spaces.about` (client-web src/domain/space/queries/SpacePage.v2.graphql) and `nativeSpaceCard` /
+ * `nativeSubspaceCard` (src/main/crdPages/space/dataMappers/subspaceCardDataMapper.ts) set no `what` / `why` /
+ * `who`, so `SpaceSubspacesList` takes its all-empty branch for every subspace.
+ */
+export const EXPANDED_EXCERPTS_DEFECT =
+  'CLIENT DEFECT: an Expanded Subspaces post renders no What / Why / Who excerpt on the Phoenix client — the server serves all three, the client query and card mapper drop them (re-run alone 2026-12-07)';
 
 /**
  * Shared DOM helpers for the subspaces-callout walks. They encode the two facts
@@ -300,43 +352,3 @@ export async function readExcerptClamps(article: Locator): Promise<{
     };
   }, EXCERPT_SELECTOR);
 }
-
-/**
- * PHOENIX GAP: a post of kind `spaces` (a legacy "Subspaces" callout) is served with `content: null` — Phoenix never
- * assembles `SpacesContent` (phoenix internal/adapter/postgres/post_face.go `assemblePostContent` has no spaces case;
- * resolver/posts.go's content switch has none either), so the phoenix client's SpaceCollectionConnector renders "No
- * subspaces found" for every Subspaces post. Probe 2026-12-03: createPost(kind spaces, settings {}, {card_variant:
- * 'expanded'}, {selection:{mode:'auto'}}) on a space with one subspace → node.content === null as the platform admin.
- */
-export const SPACES_CONTENT_GAP =
-  'PHOENIX GAP: Post.content is null for a `spaces` post (SpacesContent not assembled), so no subspace card renders';
-
-/** The spaces a Subspaces post serves to `viewer`, each with the About fields its card reads. */
-// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no spaces-post/About read yet (listed as a wanted lib addition)
-export const SPACES_POST_ABOUT = `
-  query SpacesPostAbout($id: UUID!) {
-    node(id: $id) {
-      id
-      ... on Post {
-        content {
-          ... on SpacesContent {
-            hasHiddenSpaces
-            spaces {
-              id
-              about { displayName tagline description facets { namespace name value } }
-            }
-          }
-        }
-      }
-    }
-  }`;
-// eslint-disable-next-line no-restricted-syntax -- Phoenix port: the lib has no spaces-post/About read yet (listed as a wanted lib addition)
-export const SPACE_ABOUT = `
-  query SpaceAboutDirect($id: UUID!) {
-    node(id: $id) {
-      id
-      ... on Space {
-        about { displayName tagline description facets { namespace name value } }
-      }
-    }
-  }`;

@@ -1,20 +1,56 @@
-import { readMembers, readRolesOf, setRoles, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
+import {
+  NotificationCategory,
+  readMembers,
+  readNotifications,
+  readRequests,
+  readRolesOf,
+  registerTestUser,
+  RequestState,
+  setRoles,
+  TestUser,
+  UniqueIDGenerator,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
+import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
 
 /**
- * Organization role helpers for the organization-user-associates walks (workspace#062), ported to Phoenix.
+ * Helpers for the organization-user-associates walks (workspace#062), ported to Phoenix.
  *
  * Phoenix sets roles on any resource (space, organization) through one `setRoles(resource, actor, roles)` and
  * reads them through `members(resource, role)`, so the two helpers other areas import
  * (authz-admin-guard/org-associates-authorization.spec.ts) are plain role calls on the organization id — the legacy
  * `roleSetId` is the organization id itself.
  *
- * PHOENIX GAP: organizations cannot be created (phoenix internal/adapter/graphql/schema/actors.graphql:6
- * "createOrganization is deferred"; the scenario's `organization` is an empty placeholder), so every walk in this
- * directory but US7-AS3 is skipped and these helpers have no organization to act on yet. The pre-port helpers
- * (organization fixtures, settings, apply/invite, in-app notifications) are in git history
- * (git show HEAD:client-web/src/functional-e2e/organization-user-associates/organization-user-associates.helpers.ts).
+ * Organizations can be created (`createTestOrganization` in ../helpers/organization.helper.ts), and invitations,
+ * applications and role changes work through the API, so the API walks of this directory run. The browser walks
+ * that open `/organization/<handle>` or one of its settings tabs stay skipped: PHOENIX DEFECT (DEFECT-1), the page
+ * shows the error page because `Organization.can.invite` is answered UNAVAILABLE. The pre-port helpers are in git
+ * history (git show d0a79b7:client-web/src/functional-e2e/organization-user-associates/organization-user-associates.helpers.ts).
  */
+
+/** One suffix per spec file (module load): keeps organization names and fixture users run-unique. */
+export const runSuffix = UniqueIDGenerator.getID().slice(0, 8).toLowerCase();
+
+/** A throwaway user of one walk: never a shared persona, so its pending lists and inbox hold this run's rows only. */
+export type WalkUser = { id: string; email: string; displayName: string; actor: GraphqlActor };
+
+/**
+ * Registers and verifies a throwaway user named "<label> <runSuffix>" and signs it in. Sequential on purpose: each
+ * registration waits for its own verification mail.
+ */
+export const registerWalkUser = async (label: string): Promise<WalkUser> => {
+  const account = await registerTestUser({
+    prefix: label.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    name: { first: label, last: runSuffix },
+  });
+  return {
+    id: account.id,
+    email: account.email,
+    displayName: `${label} ${runSuffix}`,
+    actor: { session: account.session },
+  };
+};
 
 /** Legacy role names map onto Phoenix's lower-case role strings (`RoleName.Associate` → `associate`). */
 const roleOf = (role: string): string => role.toLowerCase();
@@ -44,4 +80,70 @@ export const getUserIdsInRole = async (
     `members(${organizationId}, ${roleOf(role)})`
   );
   return data.members.edges.map(e => e.node.actor.id);
+};
+
+/** The roles `userId` holds on the organization, sorted (`[]` when it holds none). */
+export const organizationRolesOf = async (
+  organizationId: string,
+  userId: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<string[]> => [...(await readRolesOf(organizationId, userId, actor))].sort();
+
+/**
+ * The organization's membership requests about `userId` that are still open: invitations (`INVITED`, direction
+ * OUTBOUND) and applications (`NEW`, direction INBOUND). Phoenix serves both through the one `requests(resource)`
+ * read (the legacy `applications` / `invitations` / `platformInvitations` lists).
+ */
+export const openOrganizationRequestsFor = async (
+  organizationId: string,
+  userId: string,
+  actor: GraphqlActor = TestUser.GLOBAL_ADMIN
+): Promise<Array<{ id: string; state: string | null | undefined; direction: string }>> =>
+  must(await readRequests({ resource: organizationId }, actor), `requests(${organizationId})`)
+    .requests.edges.map(e => e.node)
+    .filter(r => r.actor?.id === userId && (r.state === RequestState.Invited || r.state === RequestState.New))
+    .map(r => ({ id: r.id, state: r.state, direction: r.direction }));
+
+/**
+ * The ids of the actors carried by `reader`'s in-app rows of `type` about `organizationId`
+ * (`payload.refs.organizations` names the organization, `payload.refs.actors` the people the row is about).
+ * Scoped on purpose: a row about another organization can neither satisfy a precondition nor be required to go.
+ */
+export const getInAppActorIdsForType = async (
+  reader: GraphqlActor,
+  type: string,
+  organizationId: string
+): Promise<string[]> => {
+  const rows = must(
+    await readNotifications(reader, [NotificationCategory.Organization]),
+    'organization notifications'
+  ).notifications.edges.map(e => e.node);
+  return rows.flatMap(row => {
+    const refs = (row.payload as { refs?: { organizations?: string[]; actors?: string[] } } | null)?.refs;
+    return row.type === type && refs?.organizations?.includes(organizationId) ? [...new Set(refs.actors ?? [])] : [];
+  });
+};
+
+/**
+ * Removes what a walk created: the organizations first (their requests and roles go with them), then the throwaway
+ * users. Phoenix deletes both through `parkActor` (SCRUB). Everything is attempted before anything is reported, and
+ * a leftover fails the calling `afterAll` — a teardown that only logs leaves fixtures behind a green run.
+ */
+export const tearDownWalk = async (fixtures: {
+  organizations?: Array<{ id: string } | undefined>;
+  users?: Array<WalkUser | undefined>;
+}): Promise<void> => {
+  const targets = [
+    ...(fixtures.organizations ?? []).map(o => ({ what: 'organization', id: o?.id })),
+    ...(fixtures.users ?? []).map(u => ({ what: `user ${u?.email}`, id: u?.id })),
+  ];
+  const failures: string[] = [];
+  for (const { what, id } of targets) {
+    if (!id) continue; // beforeAll failed before creating it
+    const res = await parkActor(id, TestUser.GLOBAL_ADMIN);
+    if (res.error) failures.push(`${what} (${id}): ${JSON.stringify(res.error.errors)}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(`${failures.length} fixture(s) could not be removed:\n  ${failures.join('\n  ')}`);
+  }
 };

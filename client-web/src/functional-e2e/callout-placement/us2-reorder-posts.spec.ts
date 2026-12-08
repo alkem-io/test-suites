@@ -87,10 +87,9 @@ const storedOrder = async () => {
   return { map, order, names: order.map(id => get(map, id).name) };
 };
 
-// CLIENT GAP: the feed card's Move to Top / Move Up / Move Down sends legacy `updateCalloutsSortOrder`
-// (phoenix client useCrdCalloutMoveActions.ts → useUpdateCalloutsSortOrderMutation); only the Settings › Layout
-// page reorders natively (`reorderPosts`). RO-1 and RO-2 click the feed menu.
-test.skip('RO-1 — Move to Top on the lowest of three posts, stored and seen by the member (CLIENT GAP: feed reorder sends legacy updateCalloutsSortOrder)', async () => {
+// The feed card's Move to Top / Move Up / Move Down sends `reorderPosts` (phoenix client
+// useCrdCalloutMoveActions.ts). RO-1 and RO-2 click the feed menu.
+test('RO-1 — Move to Top on the lowest of three posts, stored and seen by the member', async () => {
   const {
     order: [x, y, z],
     names: [nx, ny, nz],
@@ -151,7 +150,7 @@ test.skip('RO-1 — Move to Top on the lowest of three posts, stored and seen by
   await expect(seededHeadings(viewer, uid)).toHaveText([nz, nx, ny]);
 });
 
-test.skip('RO-2 — Move Down on the top post swaps it with the next and leaves other phases untouched (CLIENT GAP: feed reorder sends legacy updateCalloutsSortOrder)', async () => {
+test('RO-2 — Move Down on the top post swaps it with the next and leaves other phases untouched', async () => {
   const {
     map: before,
     order: [x, y, z],

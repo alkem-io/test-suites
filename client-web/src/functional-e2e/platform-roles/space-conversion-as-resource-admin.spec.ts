@@ -9,12 +9,8 @@ import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { TestScenarioFactory, OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-// CLIENT GAP: Administration → Conversions & Transfers is still on legacy GraphQL in the phoenix client
-// (domain/platformAdmin/management/transfer/spaceConversion/useSpaceConversion → ConvertSpaceL1ToL0 from
-// '@/core/apollo/generated/apollo-hooks'); Phoenix's schema has no space conversion mutation either
-// (PHOENIX GAP: no convertSpace* in internal/adapter/graphql/schema).
-base.skip(true, 'CLIENT GAP + PHOENIX GAP: space conversion (L1 → L0) is legacy-only');
-
+// Phoenix: the promotion is `moveSpace` to the platform as parent (client operation `V2MoveSpace`,
+// domain/platformAdmin/management/transfer/spaceConversion/SpaceConversion.v2.graphql).
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 let scenario: OrganizationWithSpaceModel;
 
@@ -46,7 +42,7 @@ asResourceAdmin('promotes a subspace to a top-level space (L1 → L0)', async ({
   expect(await levelOf(page, scenario.subspace.id)).toBe('L1');
 
   const converted = page.waitForResponse(
-    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'ConvertSpaceL1ToL0'
+    r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'V2MoveSpace'
   );
   await main.getByRole('button', { name: 'Promote to top-level space (L1 → L0)' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Confirm conversion' });

@@ -3,6 +3,7 @@
 import { expect } from '@playwright/test';
 import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
+import { seedScenarioOrganization } from '../helpers/organization-seed.helper';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
@@ -53,6 +54,8 @@ const scenarioConfig: TestScenarioConfig = {
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(60_000);
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+  // The lib's scenario adapter still returns an empty organization placeholder; Phoenix can create one now.
+  baseScenario.organization = await seedScenarioOrganization(scenarioConfig.name);
   // Login as NON_SPACE_MEMBER who is not an org member
   await setupAuthentication(
     browser,
@@ -70,8 +73,12 @@ test.afterAll(async () => {
 });
 
 test.describe('Organization Profile Access', () => {
-  // PHOENIX GAP: organizations cannot be created (no createOrganization), so there is no organization to visit.
-  test.skip(true, 'PHOENIX GAP: see the comment above');
+  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): every organization page crashes to the error page
+  // ("Oops! Looks like something went wrong: unavailable"). The client's `NativeOrganizationProfile` read selects
+  // `Organization.can { privileges join apply invite message }`, and Phoenix answers UNAVAILABLE for `can.invite`
+  // (also `can.read` and `can.update`) on an organization, for the platform admin and a plain user alike, which
+  // nulls the whole node. The organization itself is created and seeded above.
+  test.skip(true, 'PHOENIX DEFECT: Organization.can.invite answers UNAVAILABLE, so every organization page crashes');
 
   test(
     'View Organization Profile - Public (Authenticated Non-Admin)',
