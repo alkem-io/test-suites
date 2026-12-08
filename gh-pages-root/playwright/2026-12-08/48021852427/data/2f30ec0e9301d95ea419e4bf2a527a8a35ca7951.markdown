@@ -1,0 +1,377 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - link:
+                              - /url: /classifications-te-1bbfd
+                              - text: l0-classifications-te-1bbfd
+                          - listitem:
+                            - img
+                          - listitem:
+                            - link:
+                              - /url: /classifications-te-1bbfd/settings
+                              - text: Settings
+                          - listitem:
+                            - img
+                          - listitem:
+                            - generic: Templates
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 100 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: SA
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic: L
+                        - generic:
+                          - heading [level=1]:
+                            - link:
+                              - /url: /classifications-te-1bbfd
+                              - text: l0-classifications-te-1bbfd
+                          - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - tablist:
+                        - tab:
+                          - img
+                          - generic: About
+                        - tab:
+                          - img
+                          - generic: Layout
+                        - tab:
+                          - img
+                          - generic: Community
+                        - tab:
+                          - img
+                          - generic: Updates
+                        - tab:
+                          - img
+                          - generic: Subspaces
+                        - tab [selected]:
+                          - img
+                          - generic: Templates
+                        - tab:
+                          - img
+                          - generic: Storage
+                        - tab:
+                          - img
+                          - generic: Settings
+                        - tab:
+                          - img
+                          - generic: Account
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - img
+                            - textbox:
+                              - /placeholder: Search templates…
+                          - list:
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Space templates
+                                        - generic: "0"
+                                      - generic: Structure a space with predefined phases and starter tools.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Collaboration tools
+                                        - generic: "0"
+                                      - generic: Reusable Posts for workshops, brainstorming and group activities.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Whiteboard templates
+                                        - generic: "0"
+                                      - generic: Canvas layouts for visual collaboration.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Post templates
+                                        - generic: "0"
+                                      - generic: Standardised documents for projects and decisions.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Classification templates
+                                        - generic: "1"
+                                      - generic: Structured, reusable vocabularies such as SDGs, Language, or Sector.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - list:
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - generic:
+                                                - generic:
+                                                  - img
+                                                - generic: Multi-select
+                                              - generic:
+                                                - generic: e2e024 TL Val1
+                                                - generic: e2e024 TL Val2
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: e2e024 TL Snapshot
+                                              - generic:
+                                                - paragraph: e2e024 fixture template e2e024 TL Snapshot
+                                            - generic:
+                                              - button:
+                                                - img
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Community guidelines templates
+                                        - generic: "0"
+                                      - generic: Rules and expectations for a community.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic: "0"
+                                - paragraph: 0 unsaved changes
+                              - generic:
+                                - button: Discard
+                                - button [disabled]: Save changes
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Edit classification template" [active] [ref=e2]:
+    - heading "Edit classification template" [level=2] [ref=e4]
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - generic [ref=e7]: Template name
+        - textbox "Template name" [ref=e8]:
+          - /placeholder: e.g. Project kickoff
+          - text: e2e024 TL Snapshot Renamed
+      - generic [ref=e9]:
+        - generic [ref=e10]: Description
+        - textbox "Description" [ref=e11]:
+          - /placeholder: What is this template for?
+          - text: e2e024 fixture template e2e024 TL Snapshot
+      - generic [ref=e12]:
+        - generic [ref=e13]: Tags
+        - textbox "Add a tag and press Enter" [ref=e16]
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - generic [ref=e20]: Selection type
+          - combobox "Selection type" [ref=e21] [cursor=pointer]:
+            - generic: Multi-select — users can pick multiple values
+            - img
+        - generic [ref=e22]:
+          - generic [ref=e23]: Values
+          - paragraph [ref=e24]: Define the allowed values for this classification. Type a value and press Enter.
+          - generic [ref=e25]:
+            - textbox "Values" [ref=e26]:
+              - /placeholder: e.g. SDG 1 – No Poverty
+            - button "Add value" [disabled]:
+              - img
+          - paragraph [ref=e27]: 3 values defined
+          - generic [ref=e28]:
+            - generic [ref=e29]:
+              - generic [ref=e30]:
+                - textbox "Value label" [ref=e31]: e2e024 TL Val1 RENAMED
+                - textbox "Custom id (optional)" [ref=e32]:
+                  - /placeholder: Leave blank to derive an id from the label
+                  - text: 01a254e4-47e7-791b-88c6-3999f92ae59c
+              - generic [ref=e33]:
+                - button "Move value 1 up" [disabled]:
+                  - img
+                - button "Move value 1 down" [ref=e34] [cursor=pointer]:
+                  - img
+              - button "Remove value" [ref=e35] [cursor=pointer]:
+                - img
+            - generic [ref=e36]:
+              - generic [ref=e37]:
+                - textbox "Value label" [ref=e38]: e2e024 TL Val2
+                - textbox "Custom id (optional)" [ref=e39]:
+                  - /placeholder: Leave blank to derive an id from the label
+                  - text: 01a254e4-47e7-7a98-b826-36301c145377
+              - generic [ref=e40]:
+                - button "Move value 2 up" [ref=e41] [cursor=pointer]:
+                  - img
+                - button "Move value 2 down" [ref=e42] [cursor=pointer]:
+                  - img
+              - button "Remove value" [ref=e43] [cursor=pointer]:
+                - img
+            - generic [ref=e44]:
+              - generic [ref=e45]:
+                - textbox "Value label" [ref=e46]: e2e024 TL Val3
+                - textbox "Custom id (optional)" [ref=e47]:
+                  - /placeholder: Leave blank to derive an id from the label
+              - generic [ref=e48]:
+                - button "Move value 3 up" [ref=e49] [cursor=pointer]:
+                  - img
+                - button "Move value 3 down" [disabled]:
+                  - img
+              - button "Remove value" [ref=e50] [cursor=pointer]:
+                - img
+    - generic [ref=e51]:
+      - button "Cancel" [ref=e52] [cursor=pointer]
+      - button "Save" [ref=e53] [cursor=pointer]
+    - button [ref=e54] [cursor=pointer]:
+      - img
+```

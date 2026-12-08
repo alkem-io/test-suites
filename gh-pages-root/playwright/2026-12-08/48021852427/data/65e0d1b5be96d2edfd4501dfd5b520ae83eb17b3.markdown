@@ -1,0 +1,270 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - generic [ref=e25]: L
+                - link "l0-w2-inv-3d513-419d0" [ref=e26] [cursor=pointer]:
+                  - /url: /w2-inv-3d513-419d0
+              - listitem [ref=e27]:
+                - img [ref=e28]
+              - listitem [ref=e30]:
+                - link "Settings" [ref=e31] [cursor=pointer]:
+                  - /url: /w2-inv-3d513-419d0/settings
+              - listitem [ref=e32]:
+                - img [ref=e33]
+              - listitem [ref=e35]:
+                - generic [ref=e36]: Community
+        - navigation "Menu" [ref=e37]:
+          - button "Search" [ref=e38] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e39] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e40] [cursor=pointer]:
+            - img
+            - generic [ref=e42]: 100 unread notifications
+          - button "Platform navigation" [ref=e43] [cursor=pointer]:
+            - img
+          - button "SA" [ref=e45] [cursor=pointer]:
+            - generic [ref=e48]: SA
+    - main [ref=e49]:
+      - generic [ref=e50]:
+        - generic [ref=e55]:
+          - generic [ref=e56]: L
+          - generic [ref=e57]:
+            - heading "l0-w2-inv-3d513-419d0" [level=1] [ref=e58]:
+              - link "l0-w2-inv-3d513-419d0" [ref=e59] [cursor=pointer]:
+                - /url: /w2-inv-3d513-419d0
+            - paragraph [ref=e60]: A home to go from here to there, together!
+        - generic [ref=e62]:
+          - tablist [ref=e66]:
+            - tab "About" [ref=e67] [cursor=pointer]:
+              - img [ref=e68]
+              - generic [ref=e70]: About
+            - tab "Layout" [ref=e71] [cursor=pointer]:
+              - img [ref=e72]
+              - generic [ref=e77]: Layout
+            - tab "Community" [selected] [ref=e78] [cursor=pointer]:
+              - img [ref=e79]
+              - generic [ref=e84]: Community
+            - tab "Updates" [ref=e85] [cursor=pointer]:
+              - img [ref=e86]
+              - generic [ref=e89]: Updates
+            - tab "Subspaces" [ref=e90] [cursor=pointer]:
+              - img [ref=e91]
+              - generic [ref=e95]: Subspaces
+            - tab "Templates" [ref=e96] [cursor=pointer]:
+              - img [ref=e97]
+              - generic [ref=e99]: Templates
+            - tab "Storage" [ref=e100] [cursor=pointer]:
+              - img [ref=e101]
+              - generic [ref=e103]: Storage
+            - tab "Settings" [ref=e104] [cursor=pointer]:
+              - img [ref=e105]
+              - generic [ref=e108]: Settings
+            - tab "Account" [ref=e109] [cursor=pointer]:
+              - img [ref=e110]
+              - generic [ref=e114]: Account
+          - generic [ref=e116]:
+            - generic [ref=e118]:
+              - generic [ref=e119]:
+                - heading "Pending Memberships 2" [level=3] [ref=e120]:
+                  - button "Pending Memberships 2" [expanded] [ref=e121] [cursor=pointer]:
+                    - img [ref=e123]
+                    - generic [ref=e127]:
+                      - generic [ref=e128]: Pending Memberships
+                      - generic [ref=e129]: "2"
+                    - img [ref=e130]
+                - generic [ref=e134]:
+                  - group "Filter by status" [ref=e135]:
+                    - generic [ref=e136]: Filter by status
+                    - button "Application received (0)" [pressed] [ref=e137] [cursor=pointer]
+                    - button "Application approved (0)" [ref=e138] [cursor=pointer]
+                    - button "Application rejected (0)" [ref=e139] [cursor=pointer]
+                    - button "Invited (1)" [pressed] [ref=e140] [cursor=pointer]
+                    - button "Invitation accepted (1)" [pressed] [ref=e141] [cursor=pointer]
+                    - button "Invitation rejected (0)" [pressed] [ref=e142] [cursor=pointer]
+                    - button "Invited (external) (0)" [pressed] [ref=e143] [cursor=pointer]
+                  - table [ref=e146]:
+                    - rowgroup [ref=e147]:
+                      - row "Sort by Name Sort by Email Sort by Date Sort by Status Sort by Type Actions" [ref=e148]:
+                        - columnheader "Sort by Name" [ref=e149]:
+                          - button "Sort by Name" [ref=e150] [cursor=pointer]:
+                            - text: Name
+                            - img [ref=e151]
+                        - columnheader "Sort by Email" [ref=e154]:
+                          - button "Sort by Email" [ref=e155] [cursor=pointer]:
+                            - text: Email
+                            - img [ref=e156]
+                        - columnheader "Sort by Date" [ref=e159]:
+                          - button "Sort by Date" [ref=e160] [cursor=pointer]:
+                            - text: Date
+                            - img [ref=e161]
+                        - columnheader "Sort by Status" [ref=e163]:
+                          - button "Sort by Status" [ref=e164] [cursor=pointer]:
+                            - text: Status
+                            - img [ref=e165]
+                        - columnheader "Sort by Type" [ref=e168]:
+                          - button "Sort by Type" [ref=e169] [cursor=pointer]:
+                            - text: Type
+                            - img [ref=e170]
+                        - columnheader "Actions" [ref=e173]
+                    - rowgroup [ref=e174]:
+                      - row "WI W2 Invitee 3d513 — less than a minute ago Invited User View invitation" [ref=e175]:
+                        - cell "WI W2 Invitee 3d513" [ref=e176]:
+                          - generic [ref=e177]:
+                            - generic [ref=e179]: WI
+                            - link "W2 Invitee 3d513" [ref=e180] [cursor=pointer]:
+                              - /url: /user/w2-invitee-3d513
+                        - cell "—" [ref=e181]
+                        - cell "less than a minute ago" [ref=e182]:
+                          - button "less than a minute ago" [ref=e183]
+                        - cell "Invited" [ref=e184]:
+                          - generic [ref=e185]: Invited
+                        - cell "User" [ref=e186]
+                        - cell "View invitation" [ref=e187]:
+                          - button "View invitation" [ref=e189] [cursor=pointer]:
+                            - img
+                      - row "SA space admin — less than a minute ago Invitation accepted User View invitation" [ref=e191]:
+                        - cell "SA space admin" [ref=e192]:
+                          - generic [ref=e193]:
+                            - generic [ref=e195]: SA
+                            - link "space admin" [ref=e196] [cursor=pointer]:
+                              - /url: /user/space-admin
+                        - cell "—" [ref=e197]
+                        - cell "less than a minute ago" [ref=e198]:
+                          - button "less than a minute ago" [ref=e199]
+                        - cell "Invitation accepted" [ref=e200]:
+                          - generic [ref=e201]: Invitation accepted
+                        - cell "User" [ref=e202]
+                        - cell "View invitation" [ref=e203]:
+                          - button "View invitation" [ref=e205] [cursor=pointer]:
+                            - img
+              - generic [ref=e207]:
+                - heading "Space Members 2" [level=3] [ref=e208]:
+                  - button "Space Members 2" [expanded] [ref=e209] [cursor=pointer]:
+                    - img [ref=e211]
+                    - generic [ref=e217]:
+                      - generic [ref=e218]: Space Members
+                      - generic [ref=e219]: "2"
+                    - img [ref=e220]
+                - generic [ref=e224]:
+                  - generic [ref=e225]:
+                    - generic [ref=e226]:
+                      - img [ref=e227]
+                      - textbox "Search members…" [ref=e230]
+                    - generic [ref=e231]:
+                      - button "Invite" [ref=e232] [cursor=pointer]:
+                        - img
+                        - text: Invite
+                      - button "Export all Member overview" [ref=e233] [cursor=pointer]:
+                        - img
+                        - text: Export all Member overview
+                      - button "Export All Submitted Applications" [ref=e234] [cursor=pointer]:
+                        - img
+                        - text: Export All Submitted Applications
+                  - table [ref=e237]:
+                    - rowgroup [ref=e238]:
+                      - row "Name Role Joined Actions" [ref=e239]:
+                        - columnheader "Name" [ref=e240]
+                        - columnheader "Role" [ref=e241]
+                        - columnheader "Joined" [ref=e242]
+                        - columnheader "Actions" [ref=e243]
+                    - rowgroup [ref=e244]:
+                      - row "AD admin alkemio admin@alkem.io Admin, Lead — Actions" [ref=e245]:
+                        - cell "AD admin alkemio admin@alkem.io" [ref=e246]:
+                          - generic [ref=e247]:
+                            - generic [ref=e249]: AD
+                            - generic [ref=e250]:
+                              - link "admin alkemio" [ref=e251] [cursor=pointer]:
+                                - /url: /user/admin-alkemio
+                              - generic [ref=e252]: admin@alkem.io
+                        - cell "Admin, Lead" [ref=e253]
+                        - cell "—" [ref=e254]
+                        - cell "Actions" [ref=e255]:
+                          - button "Actions" [ref=e256] [cursor=pointer]:
+                            - img
+                      - row "SP space admin space.admin@alkem.io Admin — Actions" [ref=e257]:
+                        - cell "SP space admin space.admin@alkem.io" [ref=e258]:
+                          - generic [ref=e259]:
+                            - generic [ref=e261]: SP
+                            - generic [ref=e262]:
+                              - link "space admin" [ref=e263] [cursor=pointer]:
+                                - /url: /user/space-admin
+                              - generic [ref=e264]: space.admin@alkem.io
+                        - cell "Admin" [ref=e265]
+                        - cell "—" [ref=e266]
+                        - cell "Actions" [ref=e267]:
+                          - button "Actions" [ref=e268] [cursor=pointer]:
+                            - img
+              - heading "Application Form" [level=3] [ref=e270]:
+                - button "Application Form" [ref=e271] [cursor=pointer]:
+                  - img [ref=e273]
+                  - generic [ref=e278]: Application Form
+                  - img [ref=e279]
+              - heading "Community Guidelines" [level=3] [ref=e282]:
+                - button "Community Guidelines" [ref=e283] [cursor=pointer]:
+                  - img [ref=e285]
+                  - generic [ref=e289]: Community Guidelines
+                  - img [ref=e290]
+              - heading "Member Organisations 0" [level=3] [ref=e293]:
+                - button "Member Organisations 0" [ref=e294] [cursor=pointer]:
+                  - img [ref=e296]
+                  - generic [ref=e300]:
+                    - generic [ref=e301]: Member Organisations
+                    - generic [ref=e302]: "0"
+                  - img [ref=e303]
+              - heading "Virtual Contributors 0" [level=3] [ref=e306]:
+                - button "Virtual Contributors 0" [ref=e307] [cursor=pointer]:
+                  - img [ref=e309]
+                  - generic [ref=e313]:
+                    - generic [ref=e314]: Virtual Contributors
+                    - generic [ref=e315]: "0"
+                  - img [ref=e316]
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+    - contentinfo [ref=e318]:
+      - generic [ref=e319]:
+        - generic [ref=e320]:
+          - img "Alkemio" [ref=e322]
+          - generic [ref=e328]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e329]:
+          - link "Terms" [ref=e330] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e331] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e332] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e333] [cursor=pointer]
+          - link "About" [ref=e334] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e335] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e336] [cursor=pointer]
+        - button "English" [ref=e338] [cursor=pointer]:
+          - img [ref=e339]
+          - generic [ref=e342]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e343]:
+    - img [ref=e344]
+```
