@@ -10,11 +10,12 @@
  */
 
 /*
- * PHOENIX GAP (whole file): a callout cannot be transferred to another space. The legacy `transferCallout` is Phoenix
- * `movePost(id, { parent: <other space> })`, which answers UNAVAILABLE for any destination outside the post's own
- * container (internal/app/post_write.go admitReparent: "cross-container transfer: unavailable"; reproduced on the
- * local stack moving an L0 post into its own L1 subspace: `{"code":"UNAVAILABLE","path":["movePost"]}`). No FC row
- * signs it. Every case keeps its title and is skipped.
+ * PHOENIX GAP (whole file), seen 2026-12-08 on develop 78226a9: a callout cannot be transferred to another space.
+ * The legacy `transferCallout` is Phoenix `movePost(id, { parent: <other space> })`, which answers UNAVAILABLE for
+ * any destination outside the post's own container (internal/app/post_write.go admitReparent: "cross-container
+ * transfer: unavailable"). Re-run on 2026-12-08 moving a plain text post from an L1 subspace into its parent L0:
+ * UNAVAILABLE for a platform admin, FORBIDDEN for a Platform Resource Admin. No FC row signs it. Every case keeps
+ * its title and is skipped.
  */
 
 describe('Transfer callout - destination flow state matching', () => {

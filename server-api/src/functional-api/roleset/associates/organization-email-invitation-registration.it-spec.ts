@@ -1,20 +1,222 @@
-// PHOENIX GAP: organizations cannot be created — Phoenix has no createOrganization mutation (phoenix schema
-// actors.graphql: "createOrganization is deferred until the model adds a create_organization graph factory"), and the
-// scenario factory hosts spaces on the admin account with an empty organization placeholder.
-// The legacy case bodies are in git history (`git show HEAD:server-api/src/functional-api/roleset/associates/organization-email-invitation-registration.it-spec.ts`); every title is kept below.
-describe.skip('An open invitation wins over the domain auto-join (US2)', () => {
-  test.skip('US2-AS4: the organization is verified and its domain door is open', () => {});
-  test.skip('US2-AS4/AS6/US4-AS2: registering with an invited same-domain address succeeds, does not auto-join, and leaves exactly one converted invitation carrying roles, inviter, message and language', () => {});
-  test.skip('US2-AS3: accepting the converted invitation grants Associate + Admin', () => {});
-  test.skip('control: an address on the same domain with no invitation is still auto-joined at registration', () => {});
-  test.skip('US4-AS3: deleting the account erases every email-invitation record for the address, and registering the address again finds nothing', () => {});
+/**
+ * An e-mail invitation to an organisation, when the address registers (legacy 081 US2 / US4).
+ *
+ * Phoenix: shortly after the address registers, the e-mail invitation is closed (ARCHIVED) and an ordinary invitation
+ * to the new user is created in its place, with the same role, message, language and inviter. Nobody is put into the
+ * organisation by registering: the new user still has to accept. The change is made in the background, so every read
+ * after a registration waits for it (bounded).
+ */
+import {
+  findIdentityByEmail,
+  invite,
+  parkActor,
+  ParkMode,
+  registerTestUser,
+  RequestEvent,
+  respondToRequest,
+  setOrganizationVerification,
+  setSetting,
+  TestUser,
+  UniqueIDGenerator,
+  VerificationEvent,
+  type TestUserAccount,
+} from '@alkemio/tests-lib';
+import { newOrganization, orgUid, pendingOf, requestsAs, rolesOn, type Org } from '../_support/organizations';
+
+const ADMIN = TestUser.GLOBAL_ADMIN;
+const newEmail = (domain = 'alkem.io') => `orgreg-${UniqueIDGenerator.getID()}@${domain}`.toLowerCase();
+
+const inviteEmail = async (org: Org, email: string, extra: { message?: string; language?: string } = {}) => {
+  const res = await invite(org.id, { emails: [email], ...extra }, org.admin.actor);
+  expect(res.data?.invite[0].outcome, JSON.stringify(res.error)).toBe('SENT');
+  return res.data!.invite[0].request!.id;
+};
+
+/** Waits until the address's e-mail invitation has been turned into an invitation to `user`, and returns that one. */
+const convertedFor = async (org: Org, user: TestUserAccount) => {
+  const mine = async () => (await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.actor?.id === user.id);
+  await expect.poll(async () => (await mine()).length, { timeout: 20_000, interval: 500 }).toBe(1);
+  return (await mine())[0];
+};
+
+describe('An invited address registers', () => {
+  let org: Org;
+
+  beforeAll(async () => {
+    org = await newOrganization();
+  });
+
+  // US2-AS4 / AS6, US4-AS2
+  test('the e-mail invitation is closed and exactly one invitation to the new user takes its place, with role, message, language and inviter', async () => {
+    const email = newEmail();
+    const emailInvitation = await inviteEmail(org, email, { message: 'Join us', language: 'nl' });
+
+    const user = await registerTestUser({ email });
+    const converted = await convertedFor(org, user);
+
+    expect(converted).toMatchObject({ state: 'INVITED', roles: ['associate'], message: 'Join us', language: 'nl' });
+    expect(converted.createdBy?.id).toBe(org.admin.id);
+    expect(converted.id).not.toBe(emailInvitation);
+    const byAddress = (await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.email === email);
+    expect(byAddress.map(r => r.state)).toEqual(['ARCHIVED']);
+    // Registering did not make the user an associate.
+    expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual([]);
+    expect((await pendingOf({ session: user.session })).invitations.map(i => i.id)).toEqual([converted.id]);
+  });
+
+  // US2-AS3
+  test('accepting the converted invitation makes the new user an associate', async () => {
+    const email = newEmail();
+    await inviteEmail(org, email);
+    const user = await registerTestUser({ email });
+    const converted = await convertedFor(org, user);
+
+    expect((await respondToRequest(converted.id, RequestEvent.ACCEPT, { session: user.session })).error).toBeUndefined();
+    expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate']);
+    expect((await pendingOf({ session: user.session })).invitations).toEqual([]);
+  });
+
+  test('rejecting the converted invitation leaves the new user outside', async () => {
+    const email = newEmail();
+    await inviteEmail(org, email);
+    const user = await registerTestUser({ email });
+    const converted = await convertedFor(org, user);
+
+    expect((await respondToRequest(converted.id, RequestEvent.REJECT, { session: user.session })).error).toBeUndefined();
+    expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual([]);
+  });
+
+  test('an invitation withdrawn before the address registers is not converted', async () => {
+    const email = newEmail();
+    const emailInvitation = await inviteEmail(org, email);
+    expect((await respondToRequest(emailInvitation, RequestEvent.CANCEL, org.admin.actor)).error).toBeUndefined();
+
+    const user = await registerTestUser({ email });
+    // Control for the wait: an address invited at the same moment is converted, so the one above had its chance.
+    const controlEmail = newEmail();
+    await inviteEmail(org, controlEmail);
+    await convertedFor(org, await registerTestUser({ email: controlEmail }));
+
+    expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.actor?.id === user.id)).toEqual([]);
+    expect((await pendingOf({ session: user.session })).invitations).toEqual([]);
+  });
+
+  test('two organisations invite the same address: the new user gets one invitation from each', async () => {
+    const other = await newOrganization();
+    const email = newEmail();
+    await inviteEmail(org, email);
+    await inviteEmail(other, email);
+
+    const user = await registerTestUser({ email });
+    await convertedFor(org, user);
+    await convertedFor(other, user);
+    expect((await pendingOf({ session: user.session })).invitations.map(i => i.resource.id).sort()).toEqual([org.id, other.id].sort());
+  });
 });
-describe.skip('A consumed invitation is never converted again (US4-AS4)', () => {
-  test.skip('registering an address whose record is already consumed creates no invitation and no membership', () => {});
+
+describe('After the account is deleted', () => {
+  // US4-AS3 / AS4
+  test('the records for the address are gone, and registering the address again brings no invitation back', async () => {
+    const org = await newOrganization();
+    const email = newEmail();
+    await inviteEmail(org, email);
+    const user = await registerTestUser({ email });
+    await convertedFor(org, user);
+
+    expect((await parkActor(user.id, ParkMode.Scrub, { session: user.session })).error).toBeUndefined();
+    expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.email === email)).toEqual([]);
+
+    // The sign-in identity is removed shortly after; only then can the address register again.
+    await expect.poll(async () => !!(await findIdentityByEmail(email)), { timeout: 20_000, interval: 500 }).toBe(false);
+    const again = await registerTestUser({ email });
+    // Control for the wait: a fresh invitation made now is converted, so an old one would have been too.
+    const controlEmail = newEmail();
+    await inviteEmail(org, controlEmail);
+    await convertedFor(org, await registerTestUser({ email: controlEmail }));
+
+    expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.actor?.id === again.id || r.email === email)).toEqual([]);
+    expect((await pendingOf({ session: again.session })).invitations).toEqual([]);
+    expect(await rolesOn(org.id, again.id, org.admin.actor)).toEqual([]);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): when a user with a pending invitation deletes their account,
+  // the invitation stays in the organisation's list as INVITED with no invitee and no address — a row that points at
+  // nobody, which an admin has to cancel by hand. Legacy removed a deleted user's invitations with the user.
+  test.skip('a pending invitation does not outlive its invitee', async () => {
+    const org = await newOrganization();
+    const email = newEmail();
+    await inviteEmail(org, email);
+    const user = await registerTestUser({ email });
+    await convertedFor(org, user);
+
+    expect((await parkActor(user.id, ParkMode.Scrub, { session: user.session })).error).toBeUndefined();
+    expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.state === 'INVITED')).toEqual([]);
+  });
 });
-describe.skip('The offered Owner role is withheld at accept time when the cap is full (US2-AS5)', () => {
-  test.skip('an Owner offer made by email is created; once the cap is full the invitee registers, accepts and becomes an associate only', () => {});
+
+describe('The organisation is deleted', () => {
+  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9), and the reason this case must stay skipped until it is fixed:
+  // an open e-mail invitation survives the deletion of its organisation. When the address then registers, the event
+  // that converts invitations fails on it, is retried for about five minutes (measured twice: once for "registered",
+  // once more for "e-mail verified") and is then set aside. That consumer handles one event at a time, so for about
+  // ten minutes NO newly registered user on the platform gets an e-mail invitation converted — running
+  // this case stalls every other registration test. Evidence: audit category `outbox`, action `dead_letter`,
+  // capability `invitation_claim`.
+  // US4-AS6
+  test.skip('its open e-mail invitation goes with it: the address registers and finds nothing, and other registrations are not held up', async () => {
+    const org = await newOrganization();
+    const email = newEmail();
+    await inviteEmail(org, email);
+
+    expect((await parkActor(org.id, ParkMode.Scrub, ADMIN)).error).toBeUndefined();
+    const user = await registerTestUser({ email });
+    // An address invited by a living organisation, registered right after, is converted in the usual time.
+    const living = await newOrganization();
+    const controlEmail = newEmail();
+    await inviteEmail(living, controlEmail);
+    await convertedFor(living, await registerTestUser({ email: controlEmail }));
+
+    expect((await pendingOf({ session: user.session })).invitations).toEqual([]);
+  });
 });
-describe.skip('Deleting an organization removes its open email invitations (US4-AS6)', () => {
-  test.skip('the platform invitation does not outlive its organization', () => {});
+
+describe('An open invitation and the e-mail domain rule', () => {
+  const verifiedOrgWithDomainJoin = async () => {
+    const domain = `${orgUid('orgreg')}.test`;
+    const org = await newOrganization({ domain });
+    expect((await setOrganizationVerification(org.id, VerificationEvent.Request, ADMIN)).error).toBeUndefined();
+    expect((await setOrganizationVerification(org.id, VerificationEvent.Verify, ADMIN)).error).toBeUndefined();
+    expect((await setSetting(org.id, 'core', 'org_settings', { allow_applications: true, allow_domain_join: true, contribution_roles_publicly_visible: true, membership: { allow_space_invitations: true } }, org.admin.actor)).error).toBeUndefined();
+    return { org, domain };
+  };
+
+  // US2-AS4: the invitation is the user's to answer; the domain rule does not answer it for them.
+  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9; cause in the note below): by timing, the invited user is either
+  // left outside with the invitation open (wanted) or made an associate by the domain rule while the invitation still
+  // reads INVITED. Three runs in a row gave pass, fail, pass — so the case is skipped, not left to flake.
+  test.skip('an invited address on the organisation\'s domain registers: the invitation is converted and waits for an answer', async () => {
+    const { org, domain } = await verifiedOrgWithDomainJoin();
+    const email = newEmail(domain);
+    await inviteEmail(org, email);
+
+    const user = await registerTestUser({ email });
+    const converted = await convertedFor(org, user);
+    expect(converted.state).toBe('INVITED');
+    expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual([]);
+    expect((await convertedFor(org, user)).state).toBe('INVITED');
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): the domain rule is applied only while the
+  // "registered" event is handled, and only if the address is already verified at that moment. The events are sent
+  // out once a second; when the address is verified after the tick that carried "registered", the user is never
+  // joined (the "verified" event converts invitations but does not join). Outbox rows of 2026-12-07 show both
+  // orders within one run, so this case passes or fails by timing. CM-10 and Phoenix's own FC-D37 say registration
+  // applies the rule.
+  // Until it is fixed the case above cannot tell "the invitation won" from "the domain rule did not run", so this
+  // control is kept, skipped, next to it.
+  test.skip('control: an address on the same domain with no invitation is made an associate at registration', async () => {
+    const { org, domain } = await verifiedOrgWithDomainJoin();
+    const user = await registerTestUser({ email: newEmail(domain) });
+    await expect.poll(async () => rolesOn(org.id, user.id, org.admin.actor), { timeout: 20_000 }).toEqual(['associate']);
+  });
 });

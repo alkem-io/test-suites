@@ -5,12 +5,15 @@
  * Phoenix: a callout is a post in a space; a transfer would be `movePost(id, parent: <other space>, stage)`, which
  * answers UNAVAILABLE for a cross-container move (PHOENIX GAP, see below). The log is
  * `spaceActivity(space)`; an entry is about the callout when its payload `post_id` (or refs) names it.
- * PHOENIX GAP: there is no space move/conversion mutation (no L1 → L0 promotion in the schema).
+ * A subspace is promoted to a top-level space with `moveSpace(id, parent: <the platform>)` (FC-SPACE-MOVE-ANY-DEPTH).
  */
 import {
   Audience,
   createPost,
   movePost,
+  moveSpace,
+  readSpace,
+  TestUserManager,
   PostKind,
   TestScenarioFactory,
   TestUser,
@@ -20,11 +23,12 @@ import {
 } from '@alkemio/tests-lib';
 import { vi } from 'vitest';
 import { getSpaceActivity, refsOf } from './activity-log-params';
+import { newSpace, platformId } from '../journey/conversion/move.support';
 
 const uniqueId = UniqueIDGenerator.getID();
 
 /** Publishes a callout and adds a response: callout-published + post-created entries about it. */
-const generateCalloutActivity = async (space: ScenarioSpace, name: string) => {
+const generateCalloutActivity = async (space: { id: string; stages: { id: string }[] }, name: string) => {
   const callout = unwrap(
     await createPost(
       { parent: space.id, stage: space.stages[0]?.id, displayName: name, publish: true, responseKind: PostKind.TEXT },
@@ -43,8 +47,9 @@ const readLog = async (space: string, role: TestUser = TestUser.GLOBAL_ADMIN) =>
 const hasActivityFor = (log: { entries: { payload: any }[] }, calloutId: string) =>
   log.entries.some(e => refsOf(e as any).includes(calloutId) || e.payload?.post_id === calloutId);
 
-// PHOENIX GAP: a callout cannot be moved to another space or subspace yet — `movePost(id, parent: <other space>)`
-// answers UNAVAILABLE; core logs "movePost transaction: cross-container transfer: unavailable" (2026-12-03).
+// PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): a callout cannot be moved to another space or
+// subspace — `movePost(id, parent: <other space>)` answers UNAVAILABLE (core log: "movePost transaction:
+// cross-container transfer: unavailable"). The bodies are complete and run as soon as the move is served.
 describe.skip('Activity log follows a transferred callout', () => {
   let source: ScenarioSpace;
   let target: ScenarioSpace;
@@ -87,16 +92,49 @@ describe.skip('Activity log follows a transferred callout', () => {
   });
 });
 
-// PHOENIX GAP: no space move / conversion mutation in Phoenix's schema (posts.graphql has movePost only; no
-// convertSpaceL1ToSpaceL0 or equivalent), so an L1 cannot be promoted to L0.
+// alkem-io/server#6023 (ACT-41) — when an L1 is promoted to L0 its activity log moves with it: the entries stay
+// readable on the promoted space. The tree is this block's own.
 describe('Activity log follows an L1 space promoted to L0', () => {
-  test.skip('the callout activity exists before promotion (precondition)', () => {});
-  test.skip('activity log query does not error after promotion', () => {});
-  test.skip('the activity remains readable on the promoted L0 collaboration', () => {});
+  let subspaceId = '';
+  let calloutId = '';
+  let before: Awaited<ReturnType<typeof readLog>>;
+  let promotion: Awaited<ReturnType<typeof moveSpace>>;
+  let after: Awaited<ReturnType<typeof readLog>>;
+
+  beforeAll(async () => {
+    const root = await newSpace({ account: (await TestUserManager.user(TestUser.GLOBAL_ADMIN)).accountId });
+    subspaceId = (await newSpace({ parent: root.id })).id;
+    calloutId = await generateCalloutActivity({ id: subspaceId, stages: [] }, `promo-activity-${uniqueId}`);
+    await vi.waitFor(async () => expect(hasActivityFor(await readLog(subspaceId), calloutId)).toBe(true), {
+      timeout: 15_000,
+      interval: 500,
+    });
+    before = await readLog(subspaceId);
+    promotion = await moveSpace(subspaceId, await platformId(), TestUser.GLOBAL_ADMIN);
+    after = await readLog(subspaceId);
+  });
+
+  test('the callout activity exists before promotion (precondition)', () => {
+    expect(hasActivityFor(before, calloutId)).toBe(true);
+  });
+
+  // alkem-io/client-web#7947 — the activity log query must not throw after promotion.
+  test('activity log query does not error after promotion', async () => {
+    expect(promotion.error, JSON.stringify(promotion.error)).toBeUndefined();
+    expect((await readSpace(subspaceId, TestUser.GLOBAL_ADMIN)).data?.node).toMatchObject({ depth: 0 });
+    expect(after.error).toBeUndefined();
+  });
+
+  test('the activity remains readable on the promoted L0 collaboration', () => {
+    expect(hasActivityFor(after, calloutId)).toBe(true);
+    // Nothing was lost on the way: every entry from before the promotion is still there.
+    expect(after.entries.map(e => e.id)).toEqual(expect.arrayContaining(before.entries.map(e => e.id)));
+  });
 });
 
-// PHOENIX GAP: a callout cannot be moved to another space or subspace yet — `movePost(id, parent: <other space>)`
-// answers UNAVAILABLE; core logs "movePost transaction: cross-container transfer: unavailable" (2026-12-03).
+// PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): a callout cannot be moved to another space or
+// subspace — `movePost(id, parent: <other space>)` answers UNAVAILABLE (core log: "movePost transaction:
+// cross-container transfer: unavailable"). The bodies are complete and run as soon as the move is served.
 describe.skip('Activity log after a callout is transferred to a private subspace', () => {
   let space: ScenarioSpace;
   let calloutId = '';

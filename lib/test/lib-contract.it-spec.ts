@@ -665,7 +665,7 @@ describe('actors', () => {
     expect((other.data?.node as any)?.email ?? null).toBeNull();
   });
 
-  it.skip('PHOENIX GAP: updateActor answers UNAVAILABLE — own profile edit', async () => {
+  it('edits its own profile (updateActor)', async () => {
     const updated = unwrap(
       await updateActor(throwaway.id, { about: { tagline: 'contract tagline' } }, { session: throwaway.session }),
       'updateActor',
@@ -673,7 +673,7 @@ describe('actors', () => {
     expect(updated.updateActor.id).toBe(throwaway.id);
   });
 
-  it.skip('PHOENIX GAP: updateActor answers UNAVAILABLE — refusal for another user', async () => {
+  it('refuses a profile edit by another user (updateActor)', async () => {
     const res = await updateActor(throwaway.id, { about: { tagline: 'x' } }, TestUser.SPACE_MEMBER);
     expect(errorCode(res)).toBe(PhoenixErrorCode.FORBIDDEN);
   });

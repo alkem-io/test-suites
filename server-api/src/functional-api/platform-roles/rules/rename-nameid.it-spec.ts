@@ -1,112 +1,98 @@
-import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import {
-  createDisposableUser,
-  createHostedSpace,
-  deleteDisposableUser,
-  spaceHost,
-} from '../_support/disposable-user';
-import type { DisposableUser } from '../_support/disposable-user';
-import { describeOutcome } from '../_support/outcome';
-import { rawOutcome } from '../_support/raw-outcome';
-import { rawRead } from '../_support/raw-request';
-
-const ctx = inject('platformRoles');
-
 /**
- * A17.entity-admin-rename — FR-020 moved every nameID rename off the platform
- * settings mutations onto the ENTITY: a user renames itself through
- * `updateActorNameID`, a space admin renames its space through the protected
- * `nameID` of `updateSpace`. The 14 global-role denials are matrix cells
- * (A17); this file proves the surfaces still WORK for their owners — without
- * it, an `UPDATE_NAMEID` grant missing from the entity-admin rules would look
- * exactly like a correct denial.
+ * Renaming stays with whoever administers the entity (027: A17; FR-020).
+ *
+ * FR-020 took every rename (the legacy nameID, on Phoenix the handle that makes the URL) off the platform settings
+ * mutations and put it on the entity: a user renames itself, a space admin renames its space, and no platform role
+ * renames something it does not administer — not even one that may edit it. The 14 role refusals on a space are
+ * cells of the role matrix (roles/*, capability A17.updateSpace.nameID); this file proves the surfaces WORK for their
+ * owners, without which a missing rename right would look exactly like a correct refusal.
+ *
+ * Phoenix (seen 2026-12-08 on develop d455e66): `updateActor(id, handle)` and `updateSpace(id, handle)`; the handle is
+ * read back from the entity's URL (`/user/<handle>`) or its `handle`. A space rename asks UPDATE_NAMEID; a user
+ * rename asks only UPDATE (the types' `handle_rename_requires`), which is what the skipped case below is about.
  */
-const RENAME_ACTOR =
-  'mutation($id: UUID!, $nameID: NameID!) { updateActorNameID(updateData: { actorID: $id, nameID: $nameID }) { id nameID } }';
-const RENAME_SPACE =
-  'mutation($id: UUID!, $nameID: NameID!) { updateSpace(spaceData: { ID: $id, nameID: $nameID }) { id nameID } }';
-const SPACE_NAME_ID =
-  'query($id: UUID!) { lookup { space(ID: $id) { nameID } } }';
-const MY_NAME_ID = 'query { me { user { id nameID } } }';
+import { errorCode, execute, PhoenixErrorCode, PlatformRole, readSpacePlacement, TestUserManager, UniqueIDGenerator, updateActor, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
+import { newSpace, seat, type SpaceRef } from '../../journey/conversion/move.support';
+import { ADMIN, expectNotAllowed, holder, ok, subject, type Subject } from './rules.support';
 
-const nameId = (tag: string) =>
-  `${tag}-${ctx.runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 25);
+const handle = (tag: string) => `${tag}${UniqueIDGenerator.getID()}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+const USER_URL = 'query RenamedUser($id: UUID!) { node(id: $id) { ... on User { url } } }';
+const urlOf = async (id: string, reader: GraphqlActor = ADMIN): Promise<string | undefined> =>
+  ok(await execute<any, any>(USER_URL as any, { id }, reader), 'user').node?.url;
+const spaceHandle = async (id: string) => (ok(await readSpacePlacement(id, ADMIN), 'space').node as { handle?: string } | null)?.handle;
 
-// PHOENIX GAP: no entity nameID rename on Phoenix.
-describe.skip('A17.entity-admin-rename', () => {
-  let user: DisposableUser;
-  let host: DisposableUser;
-  let spaceId: string;
+describe('A17.entity-admin-rename', () => {
+  let user: Subject;
+  let spaceAdmin: Subject;
+  let space: SpaceRef;
 
   beforeAll(async () => {
-    user = await createDisposableUser(ctx, 'a17self');
-    host = await spaceHost(ctx);
-    spaceId = await createHostedSpace(ctx, host, 'a17own');
+    user = await subject('a17-self');
+    spaceAdmin = await subject('a17-space-admin');
+    space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
+    await seat(spaceAdmin, [space], ['admin']);
   }, 300_000);
 
-  afterAll(async () => {
-    await deleteDisposableUser(ctx, user);
-  });
-
   test('positive: a user renames itself through updateActorNameID and reads the new nameID back', async () => {
-    const next = nameId('a17self-renamed');
-    const { updateActorNameID } = await rawRead<{
-      updateActorNameID: { id: string; nameID: string };
-    }>(user.token, RENAME_ACTOR, { id: user.id, nameID: next });
-    expect(updateActorNameID.nameID).toBe(next);
-    const { me } = await rawRead<{ me: { user: { nameID: string } } }>(
-      user.token,
-      MY_NAME_ID
-    );
-    expect(me.user.nameID).toBe(next);
+    const next = handle('a17self');
+    expect(await urlOf(user.id, user.actor)).not.toBe(`/user/${next}`);
+
+    expect((await updateActor(user.id, { handle: next }, user.actor)).error).toBeUndefined();
+
+    expect(await urlOf(user.id, user.actor)).toBe(`/user/${next}`);
+    expect(await urlOf(user.id)).toBe(`/user/${next}`);
   });
 
   test('positive: the space admin renames its space through updateSpace.nameID and reads it back', async () => {
-    const next = nameId('a17own-renamed');
-    const { updateSpace } = await rawRead<{
-      updateSpace: { id: string; nameID: string };
-    }>(host.token, RENAME_SPACE, { id: spaceId, nameID: next });
-    expect(updateSpace.nameID).toBe(next);
-    const { lookup } = await rawRead<{ lookup: { space: { nameID: string } } }>(
-      host.token,
-      SPACE_NAME_ID,
-      { id: spaceId }
-    );
-    expect(lookup.space.nameID).toBe(next);
+    const next = handle('a17space');
+    expect(await spaceHandle(space.id)).toBe(space.handle);
+
+    expect((await updateSpace(space.id, { handle: next }, spaceAdmin.actor)).error).toBeUndefined();
+
+    expect(await spaceHandle(space.id)).toBe(next);
+    space = { ...space, handle: next };
   });
 
   test('negative: Content Full Access holds UPDATE on the space, is refused the protected nameID, and the nameID is unchanged', async () => {
-    const before = (
-      await rawRead<{ lookup: { space: { nameID: string } } }>(
-        host.token,
-        SPACE_NAME_ID,
-        { id: spaceId }
-      )
-    ).lookup.space.nameID;
-    const outcome = await rawOutcome(
-      ['updateSpace'],
-      ctx.tokens.PLATFORM_CONTENT_FULL_ACCESS,
-      RENAME_SPACE,
-      { id: spaceId, nameID: nameId('a17cfa') }
-    );
-    expect(outcome.kind, describeOutcome(outcome)).toBe('denied');
-    const after = (
-      await rawRead<{ lookup: { space: { nameID: string } } }>(
-        host.token,
-        SPACE_NAME_ID,
-        { id: spaceId }
-      )
-    ).lookup.space.nameID;
-    expect(after).toBe(before);
+    const editor = await holder('a17-cfa', PlatformRole.CONTENT_FULL_ACCESS);
+    const before = await spaceHandle(space.id);
+    // Control: it does hold UPDATE here — it changes the space's name.
+    const renamed = `A17 edited ${handle('n')}`;
+    expect((await updateSpace(space.id, { about: { displayName: renamed } }, editor.actor)).error).toBeUndefined();
+    expect((ok(await readSpacePlacement(space.id, ADMIN), 'space').node as { about?: { displayName?: string } }).about?.displayName).toBe(renamed);
+
+    expect(errorCode(await updateSpace(space.id, { handle: handle('a17cfa') }, editor.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+
+    expect(await spaceHandle(space.id)).toBe(before);
   });
 
   test('negative: Platform Users Admin, who administers user records, is refused another user’s rename', async () => {
-    const outcome = await rawOutcome(
-      ['updateActorNameID'],
-      ctx.tokens.PLATFORM_USERS_ADMIN,
-      RENAME_ACTOR,
-      { id: user.id, nameID: nameId('a17ua') }
-    );
-    expect(outcome.kind, describeOutcome(outcome)).toBe('denied');
+    const usersAdmin = await holder('a17-users-admin', PlatformRole.USERS_ADMIN);
+    const target = await subject('a17-target');
+    const before = await urlOf(target.id);
+
+    expectNotAllowed(await updateActor(target.id, { handle: handle('a17ua') }, usersAdmin.actor));
+
+    expect(await urlOf(target.id)).toBe(before);
+    // Control: the same rename is the user's own to make.
+    const own = handle('a17own');
+    expect((await updateActor(target.id, { handle: own }, target.actor)).error).toBeUndefined();
+    expect(await urlOf(target.id)).toBe(`/user/${own}`);
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop d455e66): a Platform Content Full Access holder renames another
+  // user — `updateActor(<user>, handle)` answers no error and the user's URL changes (so does the admin persona's
+  // call, which holds the same role). A user's rename asks only UPDATE (`handle_rename_requires: ["UPDATE"]` on the
+  // user type; a space asks UPDATE_NAMEID) and Content Full Access holds UPDATE everywhere. A17 / FR-020: no platform
+  // role renames an entity it does not administer, and holding UPDATE is not enough (the space case above). No row in
+  // the server's ledger signs this. Not in the legacy file; added because the probe for the case above found it.
+  test.skip('negative: Content Full Access holds UPDATE on a user, is refused the user’s rename, and the nameID is unchanged', async () => {
+    const editor = await holder('a17-cfa-user', PlatformRole.CONTENT_FULL_ACCESS);
+    const target = await subject('a17-cfa-target');
+    const before = await urlOf(target.id);
+
+    expect(errorCode(await updateActor(target.id, { handle: handle('a17cfau') }, editor.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+
+    expect(await urlOf(target.id)).toBe(before);
   });
 });

@@ -8,6 +8,9 @@
  * legacy messages. The invitees are throwaway users, so every case starts from a clean slate.
  */
 import {
+  errorCode,
+  parkActor,
+  ParkMode,
   readPendingMemberships,
   readSpace,
   registerTestUser,
@@ -102,7 +105,18 @@ describe('Invitations', () => {
     expect((await inviteUser(user)).outcome?.outcome).toBe(InviteOutcomeKind.Sent);
   });
 
-  test.skip('should throw error for quering not existing invitation', () => {});
+  // Legacy: skipped, with a body that read the whole role set and expected an error. The case it names is a request
+  // for an invitation that does not exist: answering one is NOT_FOUND, for the platform admin as for a user.
+  test('should throw error for quering not existing invitation', async () => {
+    const user = await newInvitee();
+    const real = (await inviteUser(user)).outcome!.request!;
+    const unknown = '00000000-0000-4000-8000-000000000000';
+
+    expect(errorCode(await eventOnRoleSetInvitation(unknown, 'ACCEPT', as(user)))).toBe(PhoenixErrorCode.NOT_FOUND);
+    expect(errorCode(await eventOnRoleSetInvitation(unknown, 'CANCEL'))).toBe(PhoenixErrorCode.NOT_FOUND);
+    // Control: the same event on the invitation that exists is taken.
+    expect((await eventOnRoleSetInvitation(real.id, 'ACCEPT', as(user))).error).toBeUndefined();
+  });
 
   test('should throw error for creating the same invitation twice', async () => {
     const user = await newInvitee();
@@ -113,8 +127,22 @@ describe('Invitations', () => {
     expect(second?.outcome).toBe(InviteOutcomeKind.AlreadyInvited);
   });
 
-  // PHOENIX GAP: users cannot be deleted (no deleteUser mutation).
-  test.skip('should return invitations after user is removed', () => {});
+  // CM-26: "A deletion removes, all together, the user's invitations, applications, profile, …" (legacy asserted the
+  // space's invitation list empty after `deleteUser`).
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): `parkActor(user, SCRUB)` succeeds, but the invitation stays in
+  // `requests(resource)` in state INVITED with `actor: null` — an open invitation to nobody, which the space admin
+  // can still see and nobody can accept. Read three times over 5 s: unchanged.
+  test.skip('should return invitations after user is removed', async () => {
+    const user = await newInvitee();
+    const request = (await inviteUser(user)).outcome!.request!;
+    expect((await spaceInvitations()).find(i => i.id === request.id)?.state).toEqual(RequestState.Invited);
+
+    expect((await parkActor(user.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+
+    await expect
+      .poll(async () => (await spaceInvitations()).filter(i => i.id === request.id && i.state === RequestState.Invited), { timeout: 15_000 })
+      .toHaveLength(0);
+  });
 });
 
 describe('Invitations-flows', () => {

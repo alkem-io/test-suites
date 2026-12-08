@@ -1,351 +1,235 @@
-import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import { getGraphqlClient } from '../_support/legacy';
-import { PLATFORM_ROLES } from '../capabilities.data';
-import type { PlatformRole } from '../capabilities.data';
-import { invocationFor } from '../_support/groups';
-import { classify, describeOutcome } from '../_support/outcome';
-import {
-  accessOf,
-  added,
-  assignRole,
-  holdersOf,
-  orThrow,
-  removeRole,
-  revokeAllRoles,
-  setServiceProfile,
-} from '../_support/role-set';
-import type { Access } from '../_support/role-set';
-import {
-  createSubject,
-  createSubjectOrganization,
-  deleteSubjectOrganization,
-  deleteSubjects,
-} from '../_support/subjects';
-import type { Subject } from '../_support/subjects';
-import { NEEDS_SERVICE_PROFILE } from '../_support/role-users';
-import { bearer } from '../_support/types';
-import type { GroupFixtures, RunContext } from '../_support/types';
-
 /**
- * What a grant ADDS to the holder, exactly, on the platform policy and on the
- * role-set policy — measured live against the server under test, as the
- * subject, on the very next request after the grant.
+ * Every role can be given and taken back, and the holder really gets what the role is for (027: G1, G2; SC-009,
+ * FR-026).
  *
- * Exact sets, not `toContain`: containment cannot see a role that confers more
- * than it should. An empty row is a real expectation — that role's capability
- * sits on other policies (accounts, spaces, licensing) and must add nothing here.
+ *  - G1: for each of the 14 roles, on a throwaway user: before → grant → the user holds exactly that role, has the
+ *    privileges the role is for and no other role's, is on the role's holder list, and one action the role owns
+ *    succeeds → revoke → everything is as before, the holder list no longer shows the user and the same action is
+ *    refused.
+ *  - G2: each Feature role can be given to and taken back from an organisation, and the grant is in the audit trail
+ *    with the organisation as its subject.
+ *
+ * Phoenix (seen 2026-12-08 on develop d455e66): see rules.support.ts for the surface. The owned action of a role is
+ * that capability's entry in the role matrix (`_support/phoenix-invocations.ts`), called here as the throwaway user —
+ * so "the role works" means the same call in both suites. A role makes ONE round trip (`tripOf`) that its three cases
+ * read: every Platform-role change mails every Roles Admin, and three trips a role would triple that mail.
+ *
+ * What a role must add (`GRANTS`) comes from the 027 privilege map (legacy `GRANT_ADDS`), in the privileges that
+ * exist on Phoenix. Compared exactly, within the privileges 027 names: a role that added another role's privilege
+ * fails. Left out, with the reason:
+ *  - RECEIVE_NOTIFICATIONS_ADMIN and AUTHORIZATION_RESET do not exist on Phoenix (admin mail is routed by purpose —
+ *    notifications/platform/platform-admin-notification-routing.it-spec.ts; there is no authorization reset);
+ *  - FEATURE_ROLE_HOLDERS_READ comes with PLATFORM_ROLE_HOLDERS_READ (027 H1: whoever reads the Platform lists reads
+ *    the Feature lists);
+ *  - NEEDS A RULING: Phoenix also gives console privileges 027 has no row for — PLATFORM_SECTION_*, PLATFORM_LIST_*,
+ *    READ / READ_META on the platform node for Roles Admin, Users Admin and Audit Reader, TRANSFER_RESOURCE_* for
+ *    Resource Admin, FILE_DELETE for Content Full Access — and SELF_LEAVE for any holder (signed
+ *    FC-LEAVE-ANY-DECLARED-ROLE). They are not asserted, because nothing but the server's own answer says which role
+ *    should have which. Create / update / delete on the platform are asserted: Content Full Access alone.
  */
-const GRANT_ADDS: Record<
-  PlatformRole,
-  { platform: string[]; roleSet: string[] }
-> = {
-  // Slice B (server T109): the admin families that receive platform-admin
-  // notifications — Roles Admin, Users Admin, Support, License Manager — hold
-  // RECEIVE_NOTIFICATIONS_ADMIN on the platform; Content Full Access never.
-  PLATFORM_ROLES_ADMIN: {
-    platform: ['RECEIVE_NOTIFICATIONS_ADMIN', 'SET_SERVICE_PROFILE'],
-    roleSet: [
-      'FEATURE_ROLE_ASSIGN',
-      'PLATFORM_ROLES_ASSIGN',
-      'PLATFORM_ROLE_HOLDERS_READ',
-    ],
-  },
-  // workspace#095: the promote flag on spaces, packs and VCs is read and set
-  // through PLATFORM_PROMOTE_MANAGE, held by Content Full Access and License
-  // Manager only — platform policy, non-cascading, so the role set gains nothing.
-  PLATFORM_CONTENT_FULL_ACCESS: {
-    platform: [
-      'CREATE',
-      'DELETE',
-      'PLATFORM_CONTENT_FULL_ACCESS',
-      'PLATFORM_PROMOTE_MANAGE',
-      'READ',
-      'UPDATE',
-    ],
-    roleSet: [
-      'CREATE',
-      'DELETE',
-      'PLATFORM_CONTENT_FULL_ACCESS',
-      'READ',
-      'UPDATE',
-    ],
-  },
-  PLATFORM_RESOURCE_ADMIN: { platform: [], roleSet: [] },
-  PLATFORM_SETTINGS_ADMIN: {
-    platform: ['PLATFORM_SETTINGS_ADMIN'],
-    roleSet: [],
-  },
-  PLATFORM_OPERATIONS_ADMIN: {
-    platform: ['AUTHORIZATION_RESET', 'PLATFORM_OPERATIONS_ADMIN'],
-    roleSet: [],
-  },
-  // Resetting a member's second factor is gated by PLATFORM_SECOND_FACTOR_RESET,
-  // held by Users Admin and Support only — platform policy, non-cascading, so
-  // the role set gains nothing.
-  PLATFORM_USERS_ADMIN: {
-    platform: [
-      'PLATFORM_SECOND_FACTOR_RESET',
-      'PLATFORM_USERS_ADMIN',
-      'RECEIVE_NOTIFICATIONS_ADMIN',
-    ],
-    roleSet: ['FEATURE_ROLE_ASSIGN', 'FEATURE_ROLE_HOLDERS_READ'],
-  },
-  PLATFORM_SUPPORT: {
-    platform: [
-      'CREATE_ORGANIZATION',
-      'PLATFORM_FORUM_MANAGE',
-      'PLATFORM_SECOND_FACTOR_RESET',
-      'PLATFORM_SUPPORT_LISTS_READ',
-      'RECEIVE_NOTIFICATIONS_ADMIN',
-    ],
-    roleSet: ['PLATFORM_FORUM_MANAGE'],
-  },
-  // The console lists (spaces / organizations / users) License Manager needs to
-  // find what it licenses — server 553f1c1b6, 2026-09-18.
-  PLATFORM_LICENSE_MANAGER: {
-    platform: [
-      'PLATFORM_LICENSING_LISTS_READ',
-      'PLATFORM_PROMOTE_MANAGE',
-      'RECEIVE_NOTIFICATIONS_ADMIN',
-    ],
-    roleSet: [],
-  },
-  PLATFORM_SPACES_READER: { platform: [], roleSet: [] },
-  PLATFORM_AUDIT_READER: {
-    platform: ['PLATFORM_AUDIT_READ'],
-    roleSet: ['PLATFORM_ROLE_HOLDERS_READ'],
-  },
-  FEATURE_BETA_TESTER: { platform: [], roleSet: [] },
-  FEATURE_VIRTUAL_ASSISTANT: {
-    platform: ['ACCESS_VIRTUAL_ASSISTANT'],
-    roleSet: [],
-  },
-  FEATURE_ORGANIZATION_CREATOR: {
-    platform: ['CREATE_ORGANIZATION'],
-    roleSet: [],
-  },
-  FEATURE_VC_CAMPAIGN: { platform: [], roleSet: [] },
+import { errorCode, PlatformRole, setPlatformRoles, setSetting } from '@alkemio/tests-lib';
+import { PLATFORM_ROLES } from '../capabilities.data';
+import { phoenixPlatformRole } from '../../platform/authorization-platform-mutation';
+import { cleanupCreated, isDenied, PHOENIX_INVOCATIONS, type PhoenixCall, type PhoenixInvocation } from '../_support/phoenix-invocations';
+import { newOrganization, type Org } from '../../roleset/_support/organizations';
+import { ADMIN, accessOf, auditOf, FEATURE_ROLES, holder, isListed, NO_SERVICE_PROFILE, ok, subject, type Access, type Subject } from './rules.support';
+
+const R = PlatformRole;
+
+/** What each role adds, among the privileges 027 names. */
+const GRANTS: Record<string, string[]> = {
+  [R.ROLES_ADMIN]: ['FEATURE_ROLE_ASSIGN', 'FEATURE_ROLE_HOLDERS_READ', 'PLATFORM_ROLES_ASSIGN', 'PLATFORM_ROLE_HOLDERS_READ', 'SET_SERVICE_PROFILE'],
+  [R.CONTENT_FULL_ACCESS]: ['PLATFORM_CONTENT_FULL_ACCESS', 'PLATFORM_PROMOTE_MANAGE'],
+  [R.RESOURCE_ADMIN]: [],
+  [R.SETTINGS_ADMIN]: ['PLATFORM_SETTINGS_ADMIN'],
+  [R.OPERATIONS_ADMIN]: ['PLATFORM_OPERATIONS_ADMIN'],
+  [R.USERS_ADMIN]: ['FEATURE_ROLE_ASSIGN', 'FEATURE_ROLE_HOLDERS_READ', 'PLATFORM_SECOND_FACTOR_RESET', 'PLATFORM_USERS_ADMIN'],
+  [R.SUPPORT]: ['CREATE_ORGANIZATION', 'PLATFORM_FORUM_MANAGE', 'PLATFORM_SECOND_FACTOR_RESET', 'PLATFORM_SUPPORT_LISTS_READ'],
+  [R.LICENSE_MANAGER]: ['PLATFORM_LICENSING_LISTS_READ', 'PLATFORM_PROMOTE_MANAGE'],
+  [R.SPACES_READER]: [],
+  [R.AUDIT_READER]: ['FEATURE_ROLE_HOLDERS_READ', 'PLATFORM_AUDIT_READ', 'PLATFORM_ROLE_HOLDERS_READ'],
+  [R.FEATURE_BETA_TESTER]: [],
+  [R.FEATURE_VIRTUAL_ASSISTANT]: ['ACCESS_VIRTUAL_ASSISTANT'],
+  [R.FEATURE_ORGANIZATION_CREATOR]: ['CREATE_ORGANIZATION'],
+  [R.FEATURE_VC_CAMPAIGN]: [],
 };
+/** The privileges 027 names: every role's, minus the console vocabulary Phoenix added (file header). */
+const NAMED_BY_027 = (privilege: string) =>
+  /^(PLATFORM_(?!SECTION_|LIST_)|FEATURE_)/.test(privilege) || ['SET_SERVICE_PROFILE', 'CREATE_ORGANIZATION', 'ACCESS_VIRTUAL_ASSISTANT'].includes(privilege);
+const WRITES = ['CREATE', 'UPDATE', 'DELETE'];
 
 /**
- * One action the role owns, run AS THE SUBJECT while it holds the role and
- * again after the revoke. Only invocations that consume no shared target
- * qualify: a group's per-role targets belong to the role specs running in
- * parallel. A role without a row is `todo` until its group module exists.
- * The three Feature roles that own no administrative action are F1–F3.
+ * One action the role owns (a capability id of the role matrix), run as the throwaway user while it holds the role
+ * and again after the revoke. The three Feature roles without an administrative action are F1–F3
+ * (feature-roles.it-spec.ts). Each call makes its own target, so nothing here uses up a target of the role files.
  */
-const OWNED_ACTION: Partial<Record<PlatformRole, string>> = {
-  PLATFORM_SETTINGS_ADMIN: 'A10.updatePlatformSettings',
-  PLATFORM_SUPPORT: 'A6.createOrganization',
-  FEATURE_ORGANIZATION_CREATOR: 'A6.createOrganization',
-  // Reads and idempotent calls only — nothing here consumes a per-role target.
-  PLATFORM_ROLES_ADMIN: 'A20.usersInRole',
-  PLATFORM_USERS_ADMIN: 'A20b.usersInRole',
-  PLATFORM_AUDIT_READER: 'A19.userEmailChangeAuditEntries',
-  PLATFORM_SPACES_READER: 'A16.createPlatformRolesAccess',
-  PLATFORM_CONTENT_FULL_ACCESS: 'A16.createPlatformRolesAccess',
-  PLATFORM_OPERATIONS_ADMIN:
-    'A11.adminCommunicationEnsureAccessToCommunications',
-  // This spec runs in the SECOND phase, after every role file has finished, so
-  // these two may touch group fixtures: the visibility change restores itself,
-  // and the VC conversion is repeatable (its effect still holds on a second call).
-  PLATFORM_LICENSE_MANAGER: 'A14.adminUpdateSpaceVisibility',
-  PLATFORM_RESOURCE_ADMIN: 'A9.convertVirtualContributorToUseKnowledgeBase',
+const OWNED_ACTION: Record<string, string | undefined> = {
+  [R.ROLES_ADMIN]: 'A2.assignPlatformRoleToUser',
+  [R.USERS_ADMIN]: 'A20b.usersInRole',
+  [R.AUDIT_READER]: 'A19.audit-log-analyze',
+  [R.SETTINGS_ADMIN]: 'A10.updatePlatformSettings',
+  [R.SUPPORT]: 'A6.createOrganization',
+  [R.FEATURE_ORGANIZATION_CREATOR]: 'A6.createOrganization',
+  [R.CONTENT_FULL_ACCESS]: 'A8.deleteCallout',
+  [R.LICENSE_MANAGER]: 'A14.adminUpdateSpaceVisibility',
+  [R.RESOURCE_ADMIN]: 'A9.transferInnovationPackToAccount',
+  // PHOENIX GAP (seen 2026-12-08 on develop d455e66): the one operational mutation, `ops(command, args)`, has two
+  // commands under PLATFORM_OPERATIONS_ADMIN and neither can run beside other tests — "outbox-replay" re-sends real
+  // outbox events (it validates its arguments before it checks the caller, so a harmless invalid call proves
+  // nothing), and the search reindex is platform-wide. The role matrix has no A11 entry for the same reason.
+  [R.OPERATIONS_ADMIN]: undefined,
+  [R.SPACES_READER]: undefined,
 };
-const PROVEN_BY_FEATURE_SCENARIOS: ReadonlySet<PlatformRole> = new Set([
-  'FEATURE_BETA_TESTER',
-  'FEATURE_VIRTUAL_ASSISTANT',
-  'FEATURE_VC_CAMPAIGN',
-]);
+const PROVEN_BY_FEATURE_SCENARIOS: string[] = [R.FEATURE_BETA_TESTER, R.FEATURE_VIRTUAL_ASSISTANT, R.FEATURE_VC_CAMPAIGN];
 
-const FEATURE_ROLES = PLATFORM_ROLES.filter(r => r.startsWith('FEATURE_'));
+type Attempt = { call?: PhoenixCall; verified?: unknown; threw?: unknown };
+type Trip = { baseline: Access; held: Access; listedWhileHeld: boolean; allowed: Attempt; after: Access; listedAfter: boolean; refused: Attempt };
 
-let ctx: RunContext;
-let rolesAdmin: string;
-let subject: Subject;
-let baseline: Access;
-let organizationId: string;
-
-beforeAll(async () => {
-  ctx = inject('platformRoles');
-  rolesAdmin = ctx.tokens.PLATFORM_ROLES_ADMIN;
-  subject = await createSubject('grantee');
-  baseline = await accessOf(subject.token);
-  organizationId = await createSubjectOrganization(
-    ctx.tokens.PLATFORM_SUPPORT,
-    ctx.runId,
-    'grant'
-  );
-}, 120_000);
-
-afterAll(async () => {
-  const residue: string[] = [];
-  const attempt = async (step: string, run: () => Promise<unknown>) => {
-    try {
-      await run();
-    } catch (e) {
-      residue.push(`${step}: ${(e as Error).message}`);
-    }
-  };
-  if (organizationId) {
-    await attempt('delete the organization', () =>
-      deleteSubjectOrganization(ctx.tokens.PLATFORM_SUPPORT, organizationId)
-    );
-  }
-  if (subject) {
-    await attempt('strip the subject', () =>
-      revokeAllRoles(ctx.bootstrapToken, subject)
-    );
-    await attempt('delete the subject', () =>
-      deleteSubjects([subject])
-    );
-  }
-  if (residue.length > 0) {
-    throw new Error(`grantability left residue — ${residue.join(' | ')}`);
-  }
-}, 120_000);
-
-/** Grants `role` to the subject, runs `body`, and always takes the role back. */
-const whileHolding = async (
-  role: PlatformRole,
-  body: () => Promise<void>
-): Promise<void> => {
-  const marked = NEEDS_SERVICE_PROFILE.has(role);
-  if (marked) {
-    await orThrow(
-      'set the marker',
-      setServiceProfile(rolesAdmin, subject.id, true)
-    );
-  }
+const attempt = async (invocation: PhoenixInvocation | undefined, person: Subject, positive: boolean): Promise<Attempt> => {
+  if (!invocation) return {};
   try {
-    const granted = await assignRole(rolesAdmin, role, subject.id);
-    expect(granted.kind, describeOutcome(granted)).toBe('ok');
-    await body();
-  } finally {
-    await revokeAllRoles(rolesAdmin, subject);
-    if (marked) {
-      await orThrow(
-        'clear the marker',
-        setServiceProfile(rolesAdmin, subject.id, false)
-      );
-    }
+    const call = await invocation.call(person.actor, positive);
+    if (!positive || call.result.error || !invocation.verify) return { call };
+    return { call, verified: await invocation.verify(call).then(() => true, (e: unknown) => e) };
+  } catch (threw) {
+    return { threw };
   }
 };
 
-const ownedAction = (role: PlatformRole) => {
-  const id = OWNED_ACTION[role];
-  const found = id ? invocationFor(id) : undefined;
-  if (!id || !found) return undefined;
-  const fx = () => ctx.fixtures[found.group.group] as GroupFixtures;
-  return {
-    id,
-    invocation: found.invocation,
-    fx,
-    run: () =>
-      classify(found.invocation.gate, () =>
-        found.invocation.call(
-          getGraphqlClient(),
-          bearer(subject.token),
-          fx(),
-          role
-        )
-      ),
-  };
+const roundTrip = async (role: string, invocation: PhoenixInvocation | undefined): Promise<Trip> => {
+  const person = await subject(`g1-${role}`);
+  const baseline = await accessOf(person.actor);
+  if (role === R.SPACES_READER) ok(await setSetting(person.id, 'core', 'service_profile', true, ADMIN), 'mark as a service account');
+  ok(await setPlatformRoles(person.id, [role], ADMIN), `grant ${role}`);
+  const held = await accessOf(person.actor);
+  const listedWhileHeld = await isListed(role, person);
+  const allowed = await attempt(invocation, person, true);
+  ok(await setPlatformRoles(person.id, [], ADMIN), `revoke ${role}`);
+  const after = await accessOf(person.actor);
+  const listedAfter = await isListed(role, person);
+  const refused = await attempt(invocation, person, false);
+  return { baseline, held, listedWhileHeld, allowed, after, listedAfter, refused };
 };
 
-// PHOENIX GAP: legacy round-trip over every credential type and organization holders; Phoenix grants via setPlatformRoles (exercised for all 14 roles by global-setup: 13 seed, spaces-reader VALIDATION) and cannot create organizations.
-describe.skip('G1.every-role-round-trip', () => {
-  describe.each(PLATFORM_ROLES)('%s', role => {
-    test('positive: grant adds exactly its privileges; revoke removes them and the holder entry', async () => {
-      expect(await accessOf(subject.token)).toEqual(baseline);
+const added = (before: string[], after: string[]) => after.filter(privilege => !before.includes(privilege));
+const sorted = (list: string[]) => [...list].sort();
 
-      await whileHolding(role, async () => {
-        const held = await accessOf(subject.token);
-        expect(added(baseline.myRoles, held.myRoles)).toEqual([role]);
-        expect({
-          platform: added(baseline.platform, held.platform),
-          roleSet: added(baseline.roleSet, held.roleSet),
-        }).toEqual(GRANT_ADDS[role]);
-        expect(await holdersOf(rolesAdmin, role)).toContain(subject.id);
-      });
+// The posts the Content Full Access action deletes are made by the admin persona; whatever is left goes with the file.
+afterAll(cleanupCreated, 120_000);
 
-      expect(await accessOf(subject.token)).toEqual(baseline);
-      expect(await holdersOf(rolesAdmin, role)).not.toContain(subject.id);
-    });
+describe('G1.every-role-round-trip', () => {
+  describe.each(PLATFORM_ROLES)('%s', legacy => {
+    const role = phoenixPlatformRole(legacy);
+    const actionId = OWNED_ACTION[role];
+    const invocation = actionId ? PHOENIX_INVOCATIONS[actionId] : undefined;
+    let made: Promise<Trip> | undefined;
+    /** The role's one round trip, made by whichever case runs first. */
+    const tripOf = () => (made ??= roundTrip(role, invocation));
 
-    if (PROVEN_BY_FEATURE_SCENARIOS.has(role)) return;
+    // PHOENIX DEFECT: NO_SERVICE_PROFILE (rules.support.ts) — Platform Spaces Reader cannot be given to anybody.
+    const roleTest = role === R.SPACES_READER ? test.skip : test;
+    const unavailable = role === R.SPACES_READER ? ` (${NO_SERVICE_PROFILE})` : '';
 
-    const action = ownedAction(role);
-    if (!action) {
-      test.todo(
-        'positive: one owned action succeeds while the role is held — no side-effect-free invocation for this role in _support/groups yet'
-      );
-      test.todo(
-        'negative: the owned action is denied after the revoke — same enabler'
-      );
+    roleTest(`positive: grant adds exactly its privileges; revoke removes them and the holder entry${unavailable}`, async () => {
+      const trip = await tripOf();
+      expect(trip.baseline.roles).toEqual([]);
+
+      expect(trip.held.roles).toEqual([role]);
+      const gained = added(trip.baseline.privileges, trip.held.privileges);
+      expect(sorted(gained.filter(NAMED_BY_027))).toEqual(sorted(GRANTS[role]));
+      expect(sorted(gained.filter(privilege => WRITES.includes(privilege)))).toEqual(role === R.CONTENT_FULL_ACCESS ? sorted(WRITES) : []);
+      expect(trip.listedWhileHeld).toBe(true);
+
+      expect(trip.after).toEqual(trip.baseline);
+      expect(trip.listedAfter).toBe(false);
+    }, 180_000);
+
+    if (PROVEN_BY_FEATURE_SCENARIOS.includes(role)) return;
+
+    if (!invocation) {
+      // Spaces Reader: PHOENIX DEFECT, NO_SERVICE_PROFILE. Operations Admin: PHOENIX GAP, see OWNED_ACTION. Legacy ran
+      // A16.createPlatformRolesAccess and A11.adminCommunicationEnsureAccessToCommunications; neither exists here.
+      const why = role === R.SPACES_READER ? NO_SERVICE_PROFILE : 'no operational action that is safe on a shared stack';
+      test.skip(`positive: one owned action succeeds while the role is held (${why})`, () => {});
+      test.skip(`negative: the owned action is denied after the revoke (${why})`, () => {});
       return;
     }
 
-    test(`positive: ${action.id} succeeds while the role is held`, async () => {
-      await whileHolding(role, async () => {
-        const outcome = await action.run();
-        expect(outcome.kind, describeOutcome(outcome)).toBe('ok');
-        if (outcome.kind === 'ok' && action.invocation.verify) {
-          await action.invocation.verify({
-            ctx,
-            fx: action.fx(),
-            role,
-            data: outcome.data,
-            sdk: getGraphqlClient(),
-            reader: bearer(ctx.tokens.PLATFORM_CONTENT_FULL_ACCESS),
-            caller: { token: subject.token, id: subject.id },
-          });
-        }
-      });
-    });
+    // A reproduced Phoenix defect on this cell of the role matrix (its note is in _support/phoenix-invocations*.ts):
+    // the positive cannot pass, and without it the refusal after the revoke has no control, so both stay skipped.
+    const defect = invocation.defects?.[legacy]?.half === 'positive';
+    const actionTest = defect ? test.skip : test;
+    const flagged = defect ? ' (PHOENIX DEFECT on this cell of the role matrix)' : '';
 
-    test(`negative: ${action.id} is denied at the root field after the revoke`, async () => {
-      await whileHolding(role, async () => undefined);
+    actionTest(`positive: ${actionId} succeeds while the role is held${flagged}`, async () => {
+      const { allowed } = await tripOf();
+      expect(allowed.threw, String(allowed.threw)).toBeUndefined();
+      expect(allowed.call!.result.error, JSON.stringify(allowed.call!.result.error)).toBeUndefined();
+      // What the action must visibly change was read back (the matrix's own check for this capability).
+      if (invocation.verify) expect(allowed.verified, String(allowed.verified)).toBe(true);
+    }, 180_000);
 
-      const outcome = await action.run();
-      expect(outcome.kind, describeOutcome(outcome)).toBe('denied');
-    });
+    actionTest(`negative: ${actionId} is denied at the root field after the revoke${flagged}`, async () => {
+      const { allowed, refused } = await tripOf();
+      // Control: the same person's same call went through a moment earlier, while the role was held.
+      expect(allowed.call?.result.error, JSON.stringify(allowed.call?.result.error ?? allowed.threw)).toBeUndefined();
+      expect(allowed.call).toBeDefined();
+
+      expect(refused.threw, String(refused.threw)).toBeUndefined();
+      const call = refused.call!;
+      const denied = invocation.refused ? invocation.refused(call) : isDenied(call.result, invocation.gate);
+      expect(denied, `${errorCode(call.result) ?? 'allowed'}: ${JSON.stringify(call.result.error ?? call.result.data)}`).toBe(true);
+    }, 180_000);
   });
 });
 
-// PHOENIX GAP: legacy round-trip over every credential type and organization holders; Phoenix grants via setPlatformRoles (exercised for all 14 roles by global-setup: 13 seed, spaces-reader VALIDATION) and cannot create organizations.
-describe.skip('G2.organization-holder', () => {
-  test.each(FEATURE_ROLES)(
-    'positive: %s — grant lists the organization, revoke removes it',
-    async role => {
-      const reader = ctx.tokens.PLATFORM_USERS_ADMIN;
-      try {
-        const granted = await assignRole(
-          reader,
-          role,
-          organizationId,
-          'organization'
-        );
-        expect(granted.kind, describeOutcome(granted)).toBe('ok');
-        expect(await holdersOf(reader, role, 'organization')).toContain(
-          organizationId
-        );
-      } finally {
-        const revoked = await removeRole(
-          reader,
-          role,
-          organizationId,
-          'organization'
-        );
-        expect(revoked.kind, describeOutcome(revoked)).toBe('ok');
-      }
-      expect(await holdersOf(reader, role, 'organization')).not.toContain(
-        organizationId
-      );
-    }
-  );
+describe('G2.organization-holder', () => {
+  let org: Org;
+  let usersAdmin: Subject;
 
-  test.todo(
-    'positive: organization-subject audit record — the MCP audit tool filters by subjectUserId only; needs a subjectOrganizationId filter on the server'
-  );
+  beforeAll(async () => {
+    org = await newOrganization();
+    usersAdmin = await holder('g2-users-admin', R.USERS_ADMIN);
+  }, 120_000);
+
+  afterAll(async () => {
+    await setPlatformRoles(org.id, [], ADMIN);
+  });
+
+  test.each(FEATURE_ROLES)('positive: %s — grant lists the organization, revoke removes it', async role => {
+    expect(await isListed(role, org, 'organization')).toBe(false);
+
+    expect((await setPlatformRoles(org.id, [role], usersAdmin.actor)).error).toBeUndefined();
+    expect(await isListed(role, org, 'organization')).toBe(true);
+
+    expect((await setPlatformRoles(org.id, [], usersAdmin.actor)).error).toBeUndefined();
+    expect(await isListed(role, org, 'organization')).toBe(false);
+  });
+
+  // Legacy left this as a todo: its audit tool could only be asked about a user. `auditEntries(subject)` takes any id.
+  test('positive: organization-subject audit record', async () => {
+    const auditor = await holder('g2-auditor', R.AUDIT_READER);
+    const role = R.FEATURE_VIRTUAL_ASSISTANT;
+    const before = await auditOf(org.id, auditor.actor);
+
+    ok(await setPlatformRoles(org.id, [role], usersAdmin.actor), 'grant');
+    const afterGrant = await auditOf(org.id, auditor.actor);
+    expect(afterGrant).toHaveLength(before.length + 1);
+    expect(afterGrant[0]).toMatchObject({
+      category: 'platform_role_assignment',
+      subjectId: org.id,
+      initiator: { id: usersAdmin.id },
+      payload: { granted: [role], removed: [] },
+    });
+
+    ok(await setPlatformRoles(org.id, [], usersAdmin.actor), 'revoke');
+    const afterRevoke = await auditOf(org.id, auditor.actor);
+    expect(afterRevoke).toHaveLength(before.length + 2);
+    expect(afterRevoke[0]).toMatchObject({
+      category: 'platform_role_assignment',
+      subjectId: org.id,
+      initiator: { id: usersAdmin.id },
+      payload: { granted: [], removed: [role] },
+    });
+  });
 });

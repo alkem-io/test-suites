@@ -13,7 +13,7 @@ export type RunContext = {
    * their email (`emails`) through the lib's cookie sessions.
    */
   tokens: Record<PlatformRole, string>;
-  /** Phoenix: each role user's run-unique email (a missing role could not be seeded, see `unseeded`). */
+  /** Phoenix: each role user's email — run-unique, except Platform Spaces Reader, which is the boot-seeded service account (see global-setup.ts). A missing role could not be seeded, see `unseeded`. */
   emails: Partial<Record<PlatformRole, string>>;
   /** Phoenix: roles whose single-role user could not be seeded, with the refusal. */
   unseeded: Partial<Record<PlatformRole, string>>;

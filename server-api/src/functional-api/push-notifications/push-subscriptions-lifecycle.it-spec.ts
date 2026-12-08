@@ -114,13 +114,22 @@ describe('Push Subscriptions - List (myPushSubscriptions)', () => {
     expect(await listIds(b())).not.toContain(row.id);
   });
 
-  // COULD NOT MAKE WORK: open ruling F3 (docs/qa/server-rebuild/knowledge/push-notifications.md PSH-12) — Phoenix keeps
-  // legacy behaviour: after `unsubscribePush(id)` → true, `viewer.pushSubscriptions` still lists the row with
-  // status "disabled" (live 2026-12-03: {"id":"01a23d63-3791-…","status":"disabled","userAgent":null}).
-  test.skip('should not list unsubscribed subscriptions', async () => {
+  // PSH-12, ruling F3 (Product, 2026-11-20): "switched-off subscriptions stay listed, as today … The Quality Lead
+  // rewrites the skipped case to expect them." The legacy case expected the row to be gone.
+  test('should keep listing an unsubscribed subscription, as switched off', async () => {
     const { row } = await subscribe(a(), 'removed-test');
-    await unsubscribeFromPushNotifications(row.id, a());
-    expect(await listIds(a())).not.toContain(row.id);
+    const kept = await subscribe(a(), 'kept-test');
+    const status = async (id: string) =>
+      (await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions.find(s => s.id === id)?.status.toUpperCase();
+    expect(await status(row.id)).toBe('ACTIVE');
+
+    const res = await unsubscribeFromPushNotifications(row.id, a());
+
+    expect(res.error).toBeUndefined();
+    expect(await status(row.id)).toBe('DISABLED');
+    // The other subscription of the same person is untouched, and nobody else sees either.
+    expect(await status(kept.row.id)).toBe('ACTIVE');
+    expect(await listIds(b())).not.toContain(row.id);
   });
 });
 

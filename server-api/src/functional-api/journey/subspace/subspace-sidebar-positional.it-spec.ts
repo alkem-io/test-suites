@@ -19,6 +19,7 @@ import {
   type FlowStateWithSettings,
 } from '@functional-api/innovation-flow/innovation-flow.request.params';
 import { readSpaceNode } from '../space/space.request.params';
+import { captureTemplate } from '../../templates/template-capture.support';
 import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 const runId = UniqueIDGenerator.getID();
@@ -176,13 +177,68 @@ describe('Subspace sidebar - positional reorder', () => {
   });
 });
 
-// PHOENIX GAP: a template cannot be made from a space — `createTemplate(scope, kind, init)` only takes a section or
-// a choice set (schema templates.graphql), there is no createTemplateFromSpace, and a template's content space is not
-// readable as a flow. The two template cases cannot be expressed.
+// A template made from a space is `createTemplate(scope, kind: SPACE, source)`; its flow is the flow of the template's
+// own copy of the space (`Template.body`), written with the same stage operations as a live space
+// (templates knowledge TPL-18, TPL-23; seen 2026-12-08 on develop 78226a9).
 describe('Subspace sidebar - template flows follow their level', () => {
-  test.skip('a template made from an L1 subspace reorders positionally', async () => {});
+  const lc: SidebarWidget[] = [SidebarWidget.Updates];
 
-  test.skip('a template made from an L0 space keeps every list with its own state', async () => {});
+  const templateFlowOf = async (source: string, displayName: string) => {
+    const template = await captureTemplate({ scope: baseScenario.space.id, kind: 'SPACE', source, displayName: `${displayName} ${runId}` });
+    const { states } = await readFlow(template.body.id);
+    expect(states.length).toBeGreaterThanOrEqual(3);
+    return { bodyId: template.body.id, states };
+  };
+
+  test('a template made from an L1 subspace reorders positionally', async () => {
+    // Arrange
+    await ensureAtLeastStates(baseScenario.subspace.id, 3);
+    const { bodyId, states } = await templateFlowOf(baseScenario.subspace.id, 'L1 sidebar template');
+    const [a, b, c, ...rest] = states;
+    await setStageSettings(bodyId, a, { sidebar: la });
+    expect(await subspaceSidebar(bodyId)).toEqual(la);
+
+    // Act
+    const res = await updateInnovationFlowStatesSortOrder(bodyId, [c.id, a.id, b.id, ...rest.map(s => s.id)]);
+
+    // Assert: the order changed and the subspace sidebar stayed in place — it did not move with phase A.
+    // (Legacy also checked separate lists at positions 2 and 3 — a subspace has one list in Phoenix.)
+    expect(res.error).toBeUndefined();
+    const after = await readFlow(bodyId);
+    expect(after.states.map(s => s.id)).toEqual([c.id, a.id, b.id, ...rest.map(s => s.id)]);
+    expect(await subspaceSidebar(bodyId)).toEqual(la);
+    // The live subspace the template was made from is untouched by the edits of the template.
+    expect((await readFlow(baseScenario.subspace.id)).states.map(s => s.name).slice(0, 3)).toEqual([a.name, b.name, c.name]);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): the flow of a template made from a TOP-LEVEL space is treated
+  // as a subspace flow. The capture keeps each step's own list (and `Template.settings.level` is 0), but writing a
+  // step's sidebar in the template drops that step's list and writes the one `subspace_sidebar` of the template's
+  // space instead. Sent `upsertStage(owner: <template body>, { id, name, settings: { sidebar } })` for three steps;
+  // read back: the three steps have no `settings.sidebar`, and the body's `settings.subspace_sidebar` holds the last
+  // list written. The rule (legacy case of the same name; "template flows follow the level of the space they were made
+  // from"): every step of an L0 template keeps its own list, as on a live top-level space.
+  test.skip('a template made from an L0 space keeps every list with its own state', async () => {
+    // Arrange: pad here too, so this test does not depend on the L0 reorder test above.
+    await ensureAtLeastStates(baseScenario.space.id, 3);
+    const { bodyId, states } = await templateFlowOf(baseScenario.space.id, 'L0 sidebar template');
+    const [a, b, c, ...rest] = states;
+    await setStageSettings(bodyId, a, { sidebar: la });
+    await setStageSettings(bodyId, b, { sidebar: lb });
+    await setStageSettings(bodyId, c, { sidebar: lc });
+
+    // Act
+    const res = await updateInnovationFlowStatesSortOrder(bodyId, [c.id, a.id, b.id, ...rest.map(s => s.id)]);
+
+    // Assert
+    expect(res.error).toBeUndefined();
+    const after = await readFlow(bodyId);
+    expect(after.states.slice(0, 3).map(state => [state.name, state.settings?.sidebar])).toEqual([
+      [c.name, lc],
+      [a.name, la],
+      [b.name, lb],
+    ]);
+  });
 });
 
 describe('Subspace sidebar - community and activity widgets', () => {

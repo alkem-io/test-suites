@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createAgent, createDocument, DocType, PhoenixErrorCode, PlatformRole, registerTestUser, setPlatformRoles, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   collaboraFixtures,
   createCollaboraContributionCallout,
@@ -168,11 +168,23 @@ describe('collaboraEditorUrl - a document with no owning Space', () => {
    * If this returns an error, analytics failure is reaching the caller — the
    * exact coupling the feature removed.
    */
-  // PHOENIX GAP: virtual contributors (and so their knowledge-base callouts) cannot be created through Phoenix's API
-  // (no VC creation), so there is no document without an owning Space to open.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): an office document cannot exist outside a Space. A virtual
+  // contributor with its own knowledge base can be created (`createAgent`, knowledgeSource `owned`) and takes a memo
+  // (`createDocument(parent: <vc>, RICHTEXT)` succeeds), but `createDocument(parent: <vc>, OFFICE_TEXT)` answers
+  // ENTITLEMENT: office documents are a space feature (`space-flag-office-documents`), and a space plan is refused on
+  // a virtual contributor ("plan scope does not match assignment target"). So there is no Collabora document without
+  // an owning Space to open.
   test.skip('opens normally even though attribution cannot resolve a Space', async () => {
-    const knowledgeBaseDocumentId = '';
-    const response = await getCollaboraEditorUrl(knowledgeBaseDocumentId);
+    const host = await registerTestUser({ prefix: 'collabora-kb-host' });
+    const self = { session: host.session };
+    expect((await setPlatformRoles(host.id, [PlatformRole.FEATURE_BETA_TESTER], TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+    const vc = await createAgent(host.accountId, { displayName: `collabora-kb-vc-${uniqueId}`, knowledgeSource: 'owned' }, self);
+    expect(vc.error, JSON.stringify(vc.error)).toBeUndefined();
+    const document = await createDocument({ parent: vc.data!.createAgent.node.id, displayName: `collabora-kb-${uniqueId}`, docType: DocType.OfficeText }, self);
+    expect(document.error, JSON.stringify(document.error)).toBeUndefined();
+    const knowledgeBaseDocumentId = document.data!.createDocument.node.id;
+
+    const response = await getCollaboraEditorUrl(knowledgeBaseDocumentId, self);
 
     expect(response.errors).toBeUndefined();
     expect(response.result?.editorUrl).toEqual(expect.any(String));

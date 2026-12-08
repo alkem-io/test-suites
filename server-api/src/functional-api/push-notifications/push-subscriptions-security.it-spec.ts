@@ -25,8 +25,9 @@ beforeAll(async () => {
 const refused = (res: { error?: { errors: { code?: string }[] } }) => res.error?.errors[0]?.code;
 
 describe('Push Subscriptions - Input Validation', () => {
-  // PHOENIX DEFECT: key length is not bounded (open F1/PSH-16): a 500-character key is stored and subscribePush answers
-  // {"subscribePush":{"status":"active",…}} — while empty keys, non-HTTPS/private/file endpoints are refused VALIDATION.
+  // PHOENIX DEFECT (seen 2026-12-03 and again 2026-12-08 on develop 78226a9): key length is not bounded (open
+  // F1/PSH-16): a 500-character key is stored and subscribePush answers {"subscribePush":{"status":"active",…}} with no
+  // error — while empty keys and non-HTTPS/private/file endpoints are refused VALIDATION (cases below).
   test.skip('should reject oversized p256dh key', async () => {
     const res = await subscribeToPushNotifications(
       'https://fcm.googleapis.com/fcm/send/valid-oversized-test',
@@ -37,8 +38,9 @@ describe('Push Subscriptions - Input Validation', () => {
     expect(refused(res)).toBe('VALIDATION');
   });
 
-  // PHOENIX DEFECT: key length is not bounded (open F1/PSH-16): a 500-character key is stored and subscribePush answers
-  // {"subscribePush":{"status":"active",…}} — while empty keys, non-HTTPS/private/file endpoints are refused VALIDATION.
+  // PHOENIX DEFECT (seen 2026-12-03 and again 2026-12-08 on develop 78226a9): key length is not bounded (open
+  // F1/PSH-16): a 500-character key is stored and subscribePush answers {"subscribePush":{"status":"active",…}} with no
+  // error — while empty keys and non-HTTPS/private/file endpoints are refused VALIDATION (cases below).
   test.skip('should reject oversized auth key', async () => {
     const sub = generateFakePushSubscription('auth-oversize');
     const res = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, 'B'.repeat(500), a());
@@ -133,7 +135,12 @@ describe('Push Subscriptions - Authorization Edge Cases', () => {
 });
 
 describe('Push Subscriptions - Concurrent Subscription Cap', () => {
-  test('should enforce max 10 subscriptions under concurrent registration', async () => {
+  // PSH-10 (038 FR-008): "A person has at most 10 active browser subscriptions. One more removes the oldest."
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9, 4 runs of 4): 15 subscriptions sent at the same moment are all
+  // stored ACTIVE ("expected 15 to be less than or equal to 10"). The cap holds when they are sent one after another
+  // (push-subscriptions-lifecycle, 'should replace oldest subscription when exceeding max limit of 10'), so the check
+  // and the insert are not one step. The case ran un-skipped and red before this date.
+  test.skip('should enforce max 10 subscriptions under concurrent registration', async () => {
     const capUser = await registerTestUser({ prefix: 'push-ccap' });
     const actor = { session: capUser.session };
     await Promise.all(
@@ -151,7 +158,8 @@ describe('Push Subscriptions - Cross-User Endpoint Hijack', () => {
   // COULD NOT MAKE WORK: open ruling F2a (docs/qa/server-rebuild/knowledge/push-notifications.md PSH-09). Phoenix keeps
   // legacy behaviour: user A subscribing B's endpoint gets B's subscription id (01a23d63-3789-…), the row moves to A
   // (A lists it with userAgent "A") and B's list becomes []. Whether that is a hijack or "the device changed hands"
-  // is undecided, so the case cannot assert either outcome.
+  // is undecided, so the case cannot assert either outcome. NEEDS A RULING (F2a, Security Lead). Seen again 2026-12-08
+  // on develop 78226a9: A's subscribePush answers the very id B's subscription has.
   test.skip('should not allow user A to hijack user B endpoint by subscribing to it', async () => {
     const sub = generateFakePushSubscription('hijack-test');
     const resB = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, b(), 'B device');

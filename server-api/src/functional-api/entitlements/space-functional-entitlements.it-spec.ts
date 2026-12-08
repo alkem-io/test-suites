@@ -1,10 +1,9 @@
 /**
  * Space creation against the account's free-space allowance (entitlements knowledge ENT-03, ENT-10, ENT-16).
  *
- * Phoenix: the legacy precondition (the VC Campaign feature role grants ACCOUNT_LICENSE_PLUS, ENT-01) is a PHOENIX GAP
- * — granting `feature-vc-campaign` leaves the account on its Base plan (see user-entitlements.it-spec.ts). The plus
- * plan is therefore assigned to a throwaway user's account directly (SQL, `assignPlan` is not mounted), and the
- * allowance rules are proven on top of it: 3 free spaces, the 4th refused with ENTITLEMENT.
+ * Phoenix: the plus plan is put on a throwaway user's account by the harness (`assignPlanByHarness`); that the feature
+ * roles give the same plan (ENT-01) is proven in user-entitlements.it-spec.ts. The allowance rules are proven on top
+ * of it: 3 free spaces, the 4th refused with ENTITLEMENT.
  */
 import { createSpace, PhoenixErrorCode, registerTestUser, UniqueIDGenerator, type TestUserAccount } from '@alkemio/tests-lib';
 import { assignPlanByHarness, getLicensePlanByName } from '../license/license.params.request';
@@ -59,8 +58,13 @@ describe('Functional tests - Space', () => {
       expect(created.error?.errors[0].code, 'the create is refused for the space entitlement limit').toBe(PhoenixErrorCode.ENTITLEMENT);
     });
 
-    // PHOENIX GAP: spaces cannot be deleted (no deleteSpace mutation; only deletePreflight), so the freed slot cannot
-    // be shown.
-    test.skip('Create a space after third over the license limit was removed', () => {});
+    // Legacy: delete one of the three spaces, then the fourth creation goes through (the allowance counts live
+    // spaces, ENT-10).
+    // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
+    // mutation (space_writes.graphql), only the `deletePreflight` read, so a slot cannot be freed. Moving the space
+    // to another account (`transfer`) is a different rule and is not used as a stand-in.
+    test.skip('Create a space after third over the license limit was removed', () => {
+      expect.fail('not written: needs a space deletion');
+    });
   });
 });

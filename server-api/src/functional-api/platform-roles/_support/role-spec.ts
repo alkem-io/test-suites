@@ -16,14 +16,20 @@ afterAll(cleanupCreated, 120_000);
  *
  * Each registers exactly one test, named after the capability id.
  *
- * Phoenix: the call is the capability's entry in `phoenix-invocations.ts`, made as the role's run-unique single-role
- * user (cookie session by email, seeded by `global-setup.ts`). A capability with no Phoenix entry is SKIPPED, title
- * kept — its group's reason (PHOENIX GAP / COULD NOT MAKE WORK, with evidence) is `GROUP_GAPS[group]` in
- * `phoenix-invocations.ts`. A role whose user could not be seeded (Platform Spaces Reader: PHOENIX GAP, no
- * service-profile marker) skips every case. A reproduced Phoenix defect on a cell skips that cell with its note.
+ * Phoenix: the call is the capability's entry in `phoenix-invocations.ts`, made as the role's single-role user (cookie
+ * session by email, seeded by `global-setup.ts`). Three things skip a cell, each with its title kept:
+ *  - the capability has no Phoenix entry: its group's reason (PHOENIX GAP, with evidence) is `GROUP_GAPS[group]` in
+ *    `phoenix-invocations.ts`;
+ *  - the role has no user (`unseeded` in the run context; none on develop d455e66, where Platform Spaces Reader runs as
+ *    the boot-seeded service account);
+ *  - a reproduced Phoenix defect or deviation on that cell (`defects` on the invocation): the body stays, so the rule
+ *    stays the assertion. `PLATFORM_ROLES_RUN_DEFECT_CELLS=1` runs those cells instead of skipping them — the way to
+ *    re-check whether a defect is fixed (a cell that then passes has a stale `defects` entry).
  */
 
 type Half = 'positive' | 'negative';
+
+const RUN_DEFECT_CELLS = process.env.PLATFORM_ROLES_RUN_DEFECT_CELLS === '1';
 
 /** Which rows this project runs (unchanged from legacy: `exclusive` and `not-automated` rows run nowhere here). */
 const runsHere = (c: Capability, half: Half): boolean =>
@@ -55,14 +61,14 @@ const register = (capability: Capability, role: PlatformRole, half: Half, body: 
     test.skip(capability.id, () => {});
     return;
   }
-  // PHOENIX GAP: Platform Spaces Reader cannot be granted on Phoenix (needs a service-profile marker Phoenix lacks).
-  if (role === 'PLATFORM_SPACES_READER') {
-    test.skip(capability.id, () => {});
+  // The role has no user this run (see `unseeded` in global-setup.ts).
+  if (!inject('platformRoles').emails[role]) {
+    test.skip(capability.id, body);
     return;
   }
-  // PHOENIX DEFECT on this cell (note in phoenix-invocations.ts).
+  // PHOENIX DEFECT / UNSIGNED DEVIATION on this cell (note in the invocation's `defects`).
   const defect = invocation.defects?.[role];
-  if (defect && defect.half === half) {
+  if (defect && defect.half === half && !RUN_DEFECT_CELLS) {
     test.skip(capability.id, body);
     return;
   }

@@ -5,14 +5,16 @@ import {
   leaveConversation,
   removeConversationMember,
   renameConversation,
+  setConversationAvatar,
+  uploadConversationPicture,
 } from './conversation.request.params';
-import { listen, membership, roomName, settledEvents, waitForEvents } from './conversation-events.helpers';
+import { listen, membership, roomAvatar, roomName, settledEvents, waitForEvents } from './conversation-events.helpers';
 
 /**
  * Conversation events delivered live. Legacy: the `conversationEvents` GraphQL subscription. Phoenix has no GraphQL
  * subscriptions (WP-LIVE1); conversations are synced by default over Matrix classic `/sync`, and each legacy event is
  * the matching room event there (conversation-events.helpers.ts): MEMBER_ADDED / MEMBER_REMOVED = `m.room.member`
- * join / leave, CONVERSATION_UPDATED = `m.room.name`. Run-unique throwaway users.
+ * join / leave, CONVERSATION_UPDATED = `m.room.name` / `m.room.avatar`. Run-unique throwaway users.
  */
 let A: TestUserAccount;
 let B: TestUserAccount;
@@ -74,14 +76,23 @@ describe('Conversation Event Subscriptions', () => {
       expect(await settledEvents(listener, renamed)).toHaveLength(1);
     });
 
-    // COULD NOT MAKE WORK: `m.room.avatar` needs an mxc:// URI of uploaded media; a plain URL is refused 400
-    // M_INVALID_PARAM "invalid room avatar URL" and POST /_matrix/media/v3/upload answered 500 on the local stack.
-    test.skip('should receive CONVERSATION_UPDATED event when avatarUrl changes', async () => {});
+    // The picture is uploaded Matrix media; the change arrives as the room's `m.room.avatar` event.
+    test('should receive CONVERSATION_UPDATED event when avatarUrl changes', async () => {
+      const roomId = await group([B], 'Sub Avatar');
+      const listener = await listen(as(B));
+      const picture = await uploadConversationPicture(as(A));
+      expect((await setConversationAvatar(as(A), roomId, picture)).status).toBe(200);
+      const changed = roomAvatar(roomId, picture);
+      await waitForEvents(listener, changed);
+      expect(await settledEvents(listener, changed)).toHaveLength(1);
+    });
   });
 
   describe('CONVERSATION_DELETED event', () => {
-    // PHOENIX GAP: no "conversation deleted" event — Matrix carries only each member's own leave; once the last
-    // member left, the room is simply unreadable (403 "not a readable room", see delete-conversation.it-spec.ts).
+    // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a conversation cannot be deleted (no mutation and no Matrix
+    // route, see delete-conversation.it-spec.ts), so there is no "conversation deleted" event to wait for. Matrix
+    // carries only each member's own leave; once the last member left, the room is unreadable (403 "not a readable
+    // room").
     test.skip('should receive CONVERSATION_DELETED event when all members leave', async () => {});
 
     test('should notify member via subscription before they leave', async () => {

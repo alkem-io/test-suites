@@ -1,41 +1,127 @@
-// PHOENIX GAP: organizations cannot be created — Phoenix has no createOrganization mutation (phoenix schema
-// actors.graphql: "createOrganization is deferred until the model adds a create_organization graph factory"), and the
-// scenario factory hosts spaces on the admin account with an empty organization placeholder.
-// The legacy case bodies are in git history (`git show HEAD:server-api/src/functional-api/roleset/associates/support-org-community-actions.it-spec.ts`); every title is kept below.
-describe.skip('A-01 — repair an orphan by invitation: offer Admin, the invitee accepts (P1, use case)', () => {
-  test.skip('A-01 — Support invites offering Admin, the offer is listed under Support, and on accept the invitee is Associate + Admin; two rows, attributed to Support', () => {});
-});
-describe.skip('A-02 — the offerer loses the Support credential before the accept (P1, state transition)', () => {
-  test.skip('A-02 — the invitee is Associate without Admin, the withheld offer is reported and audited as standing_lost, attributed to Platform Support', () => {});
-});
-describe.skip('A-03 — the Owner cap at accept time: on the limit honoured, one over withheld (P2, boundary values)', () => {
-  test.skip('A-03 — with two owners an Owner offer is honoured (3 of 3); with three owners at accept time it is withheld as role_limits', () => {});
-});
-describe.skip('A-04 — email-invitation audit rows carry no address (P2, use case; local stack only)', () => {
-  test.skip('A-04 — invite, resend and revoke by email write three rows with no subject user and no address anywhere (local stack)', () => {});
-});
-describe.skip('A-05 — promote, demote and remove a member (P1, use case)', () => {
-  test.skip('A-05 — each of the three calls takes effect and writes exactly one row, with the right outcome and action', () => {});
-});
-describe.skip('A-06 — application events, one row per state change (P1, state transition)', () => {
-  test.skip('A-06 — approve adds the applicant with one row; reject, reopen, reject, archive leave four rows in order; an invalid event writes none', () => {});
-});
-describe.skip('A-07 — revoke a pending user invitation (P1, use case)', () => {
-  test.skip('A-07 — Support revokes an invitation an organisation admin made: gone from both lists, one row on the invitee', () => {});
-});
-describe.skip('A-08 — the last owner cannot be removed, and no row is written (P2, boundary values)', () => {
-  test.skip('A-08 — removing one of two owners works with one row; removing the last is refused with the minimum-limit error and no row', () => {});
-});
-describe.skip('A-09 — self-targeted Support actions are refused (P1, decision table)', () => {
-  test.skip('A-09 — invite, own-address invite, self-approve, self-promote to Admin and Owner and removing an Admin role it does not hold are all refused with the self-target code; leaving the organisation works and writes no row', () => {});
-});
-describe.skip('A-10 — a self-offered Owner is withheld at accept (P2, state transition)', () => {
-  test.skip('A-10 — an organisation admin who is also Support invites itself offering Owner, steps down, and on accept gets Associate only, audited as self_offer', () => {});
-});
-describe.skip('A-11 — organisation-admin actions write no Support row (P1, decision table)', () => {
-  test.skip('A-11 — Support\'s promotion writes one row; the same actions by an organisation admin, and by an admin who is also Support, write none', () => {});
-  test.skip('A-11 — an organisation admin\'s email invite, resend and revoke add no row to the organisation\'s trail: only Support\'s one row is there (local stack)', () => {});
-});
-describe.skip('A-12 — one invite call to two users writes one row per invitee (P1, use case; FR-015 per target, C-14)', () => {
-  test.skip('A-12 — Support invites two registered users in one call: two pending invitations, and each invitee gains exactly one invite_user row naming its own invitation', () => {});
+/**
+ * The audit trail of changes to an organisation's people (legacy 090: actions A-01 … A-12).
+ *
+ * The legacy rule: every community action Platform Support takes in an organisation leaves one audit row attributed
+ * to Support, and the same action by the organisation's own admin leaves none — the trail exists to show what an
+ * outside role did.
+ *
+ * Phoenix (develop 78226a9) records by action, not by who acted: every change of somebody's roles in an organisation
+ * writes one row in the category `organization_administration` (action `set_roles`, the subject, the initiator, what
+ * was granted and removed), whoever made it. Invitations and their answers write no row. Since Support may only
+ * invite (support-org-community-scope.it-spec.ts), a Support action leaves no row at all today: that is the UNSIGNED
+ * DEVIATION pinned at the end. Rows are read by an Audit Reader.
+ */
+import { errorCode, invite, PlatformRole, readAuditEntries, RequestEvent, respondToRequest, setRoles } from '@alkemio/tests-lib';
+import { plainUser, platformUser, type Person } from '../../_support/platform-users';
+import { newOrganization, personIn, rolesOn, type Org } from '../_support/organizations';
+
+const CATEGORY = 'organization_administration';
+
+type Row = { action: string; outcome: string | null; initiator: string | undefined; subject: string | null; payload: any };
+
+describe('Audit trail of an organisation\'s people', () => {
+  let org: Org;
+  let reader: Person;
+
+  const rowsAbout = async (subject: string): Promise<Row[]> => {
+    const res = await readAuditEntries({ subject, category: CATEGORY }, reader.actor);
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+    return res.data!.auditEntries.edges
+      .map(e => e.node)
+      .filter(n => (n.payload as any)?.resource === org.id)
+      .map(n => ({ action: n.action, outcome: n.outcome ?? null, initiator: (n.initiator as any)?.id, subject: (n as any).subjectId ?? null, payload: n.payload }));
+  };
+
+  beforeAll(async () => {
+    org = await newOrganization();
+    reader = await platformUser('supact-audit', PlatformRole.AUDIT_READER);
+  });
+
+  // A-05
+  test('a promotion, a demotion and a removal each write exactly one row, naming who did it, to whom, and what changed', async () => {
+    const user = await personIn(org, 'supact-member');
+    const start = (await rowsAbout(user.id)).length;
+
+    expect((await setRoles(org.id, user.id, ['associate', 'admin'], org.admin.actor)).error).toBeUndefined();
+    const afterPromotion = await rowsAbout(user.id);
+    expect(afterPromotion).toHaveLength(start + 1);
+
+    expect((await setRoles(org.id, user.id, ['associate'], org.admin.actor)).error).toBeUndefined();
+    const afterDemotion = await rowsAbout(user.id);
+    expect(afterDemotion).toHaveLength(start + 2);
+
+    expect((await setRoles(org.id, user.id, [], org.admin.actor)).error).toBeUndefined();
+    const afterRemoval = await rowsAbout(user.id);
+    expect(afterRemoval).toHaveLength(start + 3);
+
+    for (const row of afterRemoval) {
+      expect(row).toMatchObject({ action: 'set_roles', outcome: 'committed', initiator: org.admin.id, subject: user.id });
+      expect(row.payload.actor).toBe(user.id);
+    }
+    const changes = afterRemoval.map(r => `+${[...r.payload.granted].sort().join()} -${[...r.payload.removed, ...r.payload.revoked].sort().join()}`).sort();
+    expect(changes).toContain('+admin -');
+    expect(changes.some(c => c.startsWith('+ -') && c.includes('admin'))).toBe(true);
+    expect(changes.some(c => c.startsWith('+ -') && c.includes('associate'))).toBe(true);
+  });
+
+  // A-08: a refused change is not recorded as if it had happened.
+  test('a refused change writes no row: the last owner cannot be removed', async () => {
+    const owner = await personIn(org, 'supact-owner', ['associate', 'owner']);
+    const before = await rowsAbout(owner.id);
+
+    expect(errorCode(await setRoles(org.id, owner.id, ['associate'], org.admin.actor))).toBe('VALIDATION');
+    expect(await rolesOn(org.id, owner.id, org.admin.actor)).toEqual(['associate', 'owner']);
+    expect(await rowsAbout(owner.id)).toHaveLength(before.length);
+  });
+
+  test('a change by somebody without the right writes no row', async () => {
+    const user = await personIn(org, 'supact-target');
+    const outsider = await plainUser('supact-outsider');
+    const before = (await rowsAbout(user.id)).length;
+
+    expect(['FORBIDDEN', 'NOT_FOUND']).toContain(errorCode(await setRoles(org.id, user.id, ['associate', 'admin'], outsider.actor)));
+    expect(await rowsAbout(user.id)).toHaveLength(before);
+  });
+
+  test('writing the roles somebody already has writes no further row', async () => {
+    const user = await personIn(org, 'supact-same', ['associate', 'admin']);
+    const before = (await rowsAbout(user.id)).length;
+    expect(before).toBeGreaterThan(0);
+
+    expect((await setRoles(org.id, user.id, ['associate', 'admin'], org.admin.actor)).error).toBeUndefined();
+    expect(await rowsAbout(user.id)).toHaveLength(before);
+  });
+
+  test('the rows are for the Audit Reader: a plain user and the organisation admin are given none', async () => {
+    const user = await personIn(org, 'supact-private', ['associate', 'admin']);
+    expect((await rowsAbout(user.id)).length).toBeGreaterThan(0);
+
+    for (const actor of [org.admin.actor, user.actor]) {
+      const res = await readAuditEntries({ subject: user.id, category: CATEGORY }, actor);
+      expect(!!res.error || res.data!.auditEntries.edges.length === 0).toBe(true);
+    }
+  });
+
+  // UNSIGNED DEVIATION (file header). Legacy A-01 / A-12: Support's invitation leaves one row on the invitee,
+  // attributed to Support. Phoenix writes no row for an invitation or its answer, by anybody.
+  test.skip('an invitation by Platform Support, and its acceptance, are in the trail and attributed to Support', async () => {
+    const support = await platformUser('supact-support', PlatformRole.SUPPORT);
+    const user = await plainUser('supact-invitee');
+    const sent = (await invite(org.id, { actors: [user.id] }, support.actor)).data!.invite[0];
+    expect((await respondToRequest(sent.request!.id, RequestEvent.ACCEPT, user.actor)).error).toBeUndefined();
+
+    const rows = await rowsAbout(user.id);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(r => r.initiator === support.id)).toBe(true);
+  });
+
+  // Live guard for the skip above.
+  test('today: an invitation by Platform Support and its acceptance leave no row in this category', async () => {
+    const support = await platformUser('supact-support2', PlatformRole.SUPPORT);
+    const user = await plainUser('supact-invitee2');
+    const sent = (await invite(org.id, { actors: [user.id] }, support.actor)).data!.invite[0];
+    expect((await respondToRequest(sent.request!.id, RequestEvent.ACCEPT, user.actor)).error).toBeUndefined();
+    expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate']);
+    expect(await rowsAbout(user.id)).toEqual([]);
+  });
 });

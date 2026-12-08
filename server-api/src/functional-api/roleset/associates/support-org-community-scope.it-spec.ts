@@ -1,29 +1,161 @@
-// PHOENIX GAP: organizations cannot be created — Phoenix has no createOrganization mutation (phoenix schema
-// actors.graphql: "createOrganization is deferred until the model adds a create_organization graph factory"), and the
-// scenario factory hosts spaces on the admin account with an empty organization placeholder.
-// The legacy case bodies are in git history (`git show HEAD:server-api/src/functional-api/roleset/associates/support-org-community-scope.it-spec.ts`); every title is kept below.
-describe.skip('S-01 — the stored rules (P1, decision table)', () => {
-  test.skip('S-01 — the organisation role set carries exactly the two Support rules, and nothing else for Support', () => {});
-  test.skip('S-01 — invitation, email invitation and application carry the membership rule, never the (non-cascading) invite rule; the organisation, Space role set and platform carry none', () => {});
-});
-describe.skip('S-02 — who holds what: the 14 platform roles (P1, decision table)', () => {
-  test.skip('S-02 — Platform Support (the platform-roles user and the shared persona) holds the two Support privileges and neither GRANT, ASSIGN nor org UPDATE', () => {});
-  test.skip('S-02 — the organisation admin (control) holds invite, GRANT and ASSIGN but not the Support privilege; a plain registered user holds none', () => {});
-  test.skip('S-02 — %s does not hold the Support privileges, GRANT or ASSIGN on the organisation role set', () => {});
-});
-describe.skip('S-03 — Support can never add anyone directly (P1, equivalence partitions)', () => {
-  test.skip('S-03 — assigning Associate, Admin or Owner to a non-member is refused on the entry privilege, by both mutations, and nothing is written; the control (promoting a member) succeeds with one row', () => {});
-});
-describe.skip('S-04 — surfaces outside the Community tab stay closed to Support (P1, equivalence partitions)', () => {
-  test.skip('S-04 — Support cannot change the application form, the organisation profile or its settings (each refused on UPDATE and left unchanged)', () => {});
-  test.skip('S-04 — Support cannot drive the invitation lifecycle (REJECT on a pending, ARCHIVE on a rejected one): refused on UPDATE, state unchanged; revoking by delete is the allowed route', () => {});
-});
-describe.skip('S-05 — Content Full Access keeps exactly today\'s reach, no more (P1, decision table)', () => {
-  test.skip('S-05 — Content Full Access cannot invite, resend, promote, remove or read the applications, and its APPROVE changes nothing; it can still revoke an invitation and reject an application (OP-6), unaudited', () => {});
-});
-describe.skip('S-06 — the reset is idempotent and keeps a pre-reset invitation revocable (P2, state transition)', () => {
-  test.skip('S-06 — two resets leave the two Support rules unchanged (each exactly once) and the earlier invitation revocable by Support, with one audit row', () => {});
-});
-describe.skip('S-07 — an organisation not yet reset grants nothing until it is (P2, state transition; local stack only)', () => {
-  test.skip('S-07 — before the reset the privilege is absent and invite, revoke and applications are refused with no audit row; after the reset all three work (local stack)', () => {});
+/**
+ * What Platform Support may do in an organisation's community (legacy 090: scope).
+ *
+ * The legacy rule (090): Support repairs an organisation's community — it invites, reads the pending lists, promotes,
+ * demotes and removes members, decides applications and revokes invitations — but never adds anybody directly and
+ * never touches the organisation's profile, settings or application form.
+ *
+ * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN.
+ * The "never" half of the legacy rule holds. The missing half is an UNSIGNED DEVIATION and is pinned below, skipped,
+ * with its body. The per-capability view of the same facts is in platform-roles (group A23).
+ */
+import {
+  apply,
+  errorCode,
+  execute,
+  invite,
+  PhoenixErrorCode,
+  PlatformRole,
+  RequestEvent,
+  respondToRequest,
+  setRoles,
+  setSetting,
+  updateActor,
+} from '@alkemio/tests-lib';
+import { plainUser, platformUser, type Person } from '../../_support/platform-users';
+import { newOrganization, personIn, requestsAs, rolesOn, type Org } from '../_support/organizations';
+
+const SETTINGS = 'query OrgSettings($id: UUID!) { node(id: $id) { ... on Organization { settings about { displayName } applicationForm } } }';
+const read = async (org: Org) => (await execute<any, any>(SETTINGS as any, { id: org.id }, org.admin.actor)).data.node;
+
+describe('Platform Support in an organisation community', () => {
+  let org: Org;
+  let support: Person;
+  let associate: Person;
+  let admin2: Person;
+
+  beforeAll(async () => {
+    org = await newOrganization();
+    support = await platformUser('supscope-support', PlatformRole.SUPPORT);
+    associate = await personIn(org, 'supscope-associate');
+    admin2 = await personIn(org, 'supscope-admin2', ['associate', 'admin']);
+  });
+
+  describe('what it may do', () => {
+    test('it invites a registered user, who is an associate after accepting', async () => {
+      const user = await plainUser('supscope-invitee');
+      const sent = (await invite(org.id, { actors: [user.id] }, support.actor)).data!.invite[0];
+      expect(sent.outcome).toBe('SENT');
+      // The invitation is recorded as made by Support.
+      const row = (await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === sent.request!.id)!;
+      expect(row.createdBy?.id).toBe(support.id);
+
+      expect((await respondToRequest(sent.request!.id, RequestEvent.ACCEPT, user.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate']);
+    });
+
+    test('it reads the pending invitations and applications', async () => {
+      const applicant = await plainUser('supscope-applicant');
+      const invitee = await plainUser('supscope-pending');
+      expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
+      await invite(org.id, { actors: [invitee.id] }, org.admin.actor);
+
+      const pending = (await requestsAs(org.id, support.actor)).rows.filter(r => ['NEW', 'INVITED'].includes(r.state)).map(r => r.actor?.id);
+      expect(pending).toEqual(expect.arrayContaining([applicant.id, invitee.id]));
+    });
+
+    test('it reads who is in the organisation', async () => {
+      expect(await rolesOn(org.id, admin2.id, support.actor)).toEqual(['admin', 'associate']);
+    });
+  });
+
+  // S-03: nobody enters without their own consent.
+  describe('it can never add anybody directly', () => {
+    test.each([['associate'], ['associate', 'admin'], ['associate', 'owner']])('giving %s to somebody outside is refused and nothing changes', async (...roles) => {
+      const outsider = await plainUser('supscope-outsider');
+      expect(['FORBIDDEN', 'NOT_FOUND']).toContain(errorCode(await setRoles(org.id, outsider.id, roles, support.actor)));
+      expect(await rolesOn(org.id, outsider.id, org.admin.actor)).toEqual([]);
+    });
+
+    test('it cannot give itself a role in the organisation', async () => {
+      expect(['FORBIDDEN', 'NOT_FOUND']).toContain(errorCode(await setRoles(org.id, support.id, ['associate', 'admin'], support.actor)));
+      expect(await rolesOn(org.id, support.id, org.admin.actor)).toEqual([]);
+    });
+
+    // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the organisation
+    // and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
+    // (invite, self-approve, self-promote). Runs on its own Support user so the shared one stays outside.
+    test.skip('it cannot invite itself into the organisation', async () => {
+      const self = await platformUser('supscope-self', PlatformRole.SUPPORT);
+      const sent = (await invite(org.id, { actors: [self.id] }, self.actor)).data?.invite[0];
+      if (sent?.request) await respondToRequest(sent.request.id, RequestEvent.ACCEPT, self.actor);
+      expect(await rolesOn(org.id, self.id, org.admin.actor)).toEqual([]);
+    });
+  });
+
+  // S-04: everything outside the community stays closed.
+  describe('the organisation itself stays closed to it', () => {
+    test('it cannot change the profile', async () => {
+      const before = await read(org);
+      expect(errorCode(await updateActor(org.id, { about: { displayName: 'Renamed by Support' } }, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+      expect((await read(org)).about.displayName).toBe(before.about.displayName);
+    });
+
+    test('it cannot change the settings', async () => {
+      const before = await read(org);
+      const { security: _security, ...writable } = before.settings;
+      const res = await setSetting(org.id, 'core', 'org_settings', { ...writable, allow_applications: !writable.allow_applications }, support.actor);
+      expect(errorCode(res)).toBe(PhoenixErrorCode.FORBIDDEN);
+      expect((await read(org)).settings).toEqual(before.settings);
+    });
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for Platform
+  // Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications, A-07
+  // revoke an invitation). No ledger row covers the narrowing.
+  describe('what the legacy rule also gave it', () => {
+    test.skip('it promotes an associate to Admin, demotes again and removes the associate', async () => {
+      expect((await setRoles(org.id, associate.id, ['associate', 'admin'], support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['admin', 'associate']);
+      expect((await setRoles(org.id, associate.id, ['associate'], support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['associate']);
+      expect((await setRoles(org.id, associate.id, [], support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual([]);
+    });
+
+    test.skip('it approves an application', async () => {
+      const applicant = await plainUser('supscope-approve');
+      expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
+      const request = (await requestsAs(org.id, support.actor)).rows.find(r => r.actor?.id === applicant.id)!;
+      expect((await respondToRequest(request.id, RequestEvent.APPROVE, support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, applicant.id, org.admin.actor)).toEqual(['associate']);
+    });
+
+    test.skip('it revokes a pending invitation an organisation admin made', async () => {
+      const invitee = await plainUser('supscope-revoke');
+      const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
+      expect((await respondToRequest(sent.request!.id, RequestEvent.CANCEL, support.actor)).error).toBeUndefined();
+      expect((await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === sent.request!.id)?.state).not.toBe('INVITED');
+    });
+  });
+
+  // The other side of the deviation, as a live guard: if any of these starts to succeed, the skips above are due.
+  test('today: promoting, removing, approving and revoking are refused for Support, and nothing changes', async () => {
+    const applicant = await plainUser('supscope-guard-applicant');
+    const invitee = await plainUser('supscope-guard-invitee');
+    expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
+    const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
+    const application = (await requestsAs(org.id, support.actor)).rows.find(r => r.actor?.id === applicant.id)!;
+
+    expect(errorCode(await setRoles(org.id, associate.id, ['associate', 'admin'], support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(errorCode(await setRoles(org.id, associate.id, [], support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(errorCode(await respondToRequest(application.id, RequestEvent.APPROVE, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(errorCode(await respondToRequest(sent.request!.id, RequestEvent.CANCEL, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+
+    expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['associate']);
+    expect(await rolesOn(org.id, applicant.id, org.admin.actor)).toEqual([]);
+    const rows = (await requestsAs(org.id, org.admin.actor)).rows;
+    expect(rows.find(r => r.id === application.id)?.state).toBe('NEW');
+    expect(rows.find(r => r.id === sent.request!.id)?.state).toBe('INVITED');
+  });
 });

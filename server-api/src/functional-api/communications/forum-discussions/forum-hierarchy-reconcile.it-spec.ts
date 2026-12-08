@@ -6,6 +6,11 @@
  * mirrored space hierarchy to drift, so there is no reconcile or sync mutation (schema admin.graphql / forums.graphql
  * have none; the forum is read-only `Forum`/`ForumCategory` nodes) and no Redis lease. The Matrix hierarchy is computed
  * from the platform graph on read (`GET /_matrix/client/v1/rooms/{id}/hierarchy`). Titles kept for traceability.
+ *
+ * Verified 2026-12-08 on develop 78226a9: `adminCommunicationReconcileForumHierarchy` and
+ * `adminCommunicationSyncSpaceHierarchy` sent as the platform admin answer HTTP 422 VALIDATION (unknown field), and no
+ * schema file under phoenix internal/adapter/graphql/schema declares a reconcile, sync or hierarchy mutation. There is
+ * nothing to call, so no body can be written for these cases.
  */
 import { TestUser } from '@alkemio/tests-lib';
 

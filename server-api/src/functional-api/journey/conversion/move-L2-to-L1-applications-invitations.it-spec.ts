@@ -1,13 +1,9 @@
-// PHOENIX GAP: spaces cannot be converted or moved — Phoenix's schema (phoenix/internal/adapter/graphql/schema/*.graphql)
-// has no convertSpaceL1ToSpaceL0 / convertSpaceL2ToSpaceL1 / moveSpaceL1ToSpaceL0 / moveSpaceL1ToSpaceL2 /
-// moveSpaceL2ToSpaceL1 mutation. The signed design FC-SPACE-MOVE-ANY-DEPTH (one moveSpace(id, parent, account,
-// autoInvite, message) intent for every level) is not mounted yet. Every case keeps its title (the rule list,
-// journey.md JRN-35..JRN-57) and is skipped; the legacy bodies are in git history (before the Phoenix port).
+/**
+ * Move L2 to L1 — pre-existing applications and invitations: pending invitations and applications are dropped; new ones work (JRN-45).
+ *
+ * Legacy `moveSpaceL2ToSpaceL1`; on Phoenix one `moveSpace(id, parent, …)` (FC-SPACE-MOVE-ANY-DEPTH). Here: a sub-subspace moves under a subspace of another top-level space and stays a sub-subspace.
+ * The cases are in move.suites.ts (`describeMoveRequests`), the fixture in move.support.ts.
+ */
+import { describeMoveRequests } from './move.suites';
 
-describe('Move L2 to L1 - pre-existing applications and invitations', () => {
-  test.skip('pending invitation is invalidated after cross-L0 move (FR-004)', () => {});
-  test.skip('pending application is invalidated after cross-L0 move (FR-004)', () => {});
-  test.skip('new invitation can be created after move', () => {});
-  test.skip('new application can be submitted and approved after move', () => {});
-  test.skip('a wiped former L2 member cannot apply after the move (recomputed eligibility)', () => {});
-});
+describeMoveRequests('Move L2 to L1 - pre-existing applications and invitations', 'L2-to-L1');

@@ -5,18 +5,24 @@ import type { PlatformRole } from '../capabilities.data';
 import type { PhoenixFixtures } from '../_support/global-setup';
 
 /**
- * A14 on Phoenix, as reads. There is no admin space-visibility write route on Phoenix (see `GROUP_GAPS.A14`), but
- * which platform roles may READ a private space they are no member of is observable: each single-role user reads
- * `node(<private space>) { can { privileges } }` on a PRIVATE space made by the admin persona (support flag off).
+ * A14 / A16 on Phoenix, as reads: which platform roles may READ a private space they are no member of. Each role user
+ * reads `node(<private space>) { can { privileges } }` on a PRIVATE space made by the admin persona (support flag off).
  *
  * - Platform Content Full Access: READ (full CRUD on all platform content).
- * - Platform Resource Admin: READ (and the transfer privileges) — it must see what it moves.
+ * - Platform Spaces Reader: READ (027 A16: it reads across all spaces).
+ * - Platform Resource Admin: READ (and the transfer privileges) — it must see what it moves. That READ stops at the
+ *   space: the content is not served to it (cell A16.createPlatformRolesAccess in its role file).
  * - Platform License Manager: READ_LICENSE only, never READ.
  * - Every other role: no READ (a private space shows its face only: READ_META, APPLY).
  *
- * Platform Spaces Reader cannot be seeded on Phoenix (PHOENIX DEFECT, see global-setup.ts) and is skipped.
+ * Platform Spaces Reader runs as the service account Phoenix seeds at boot (see global-setup.ts); only if that account
+ * cannot be used either is its case skipped.
  */
-const READERS: ReadonlySet<PlatformRole> = new Set(['PLATFORM_CONTENT_FULL_ACCESS', 'PLATFORM_RESOURCE_ADMIN']);
+const READERS: ReadonlySet<PlatformRole> = new Set([
+  'PLATFORM_CONTENT_FULL_ACCESS',
+  'PLATFORM_RESOURCE_ADMIN',
+  'PLATFORM_SPACES_READER',
+]);
 
 const privilegesOf = async (role: PlatformRole): Promise<string[]> => {
   const ctx = inject('platformRoles');
@@ -32,8 +38,8 @@ const privilegesOf = async (role: PlatformRole): Promise<string[]> => {
 
 describe('A14.private-space-read', () => {
   for (const role of PLATFORM_ROLES) {
-    if (role === 'PLATFORM_SPACES_READER') {
-      // PHOENIX DEFECT: the role cannot be granted (service-profile marker unwritable, see global-setup.ts).
+    if (!inject('platformRoles').emails[role]) {
+      // The role has no user this run (`unseeded` in global-setup.ts says why).
       test.skip(`${role} reads a private space it is no member of`, () => {});
       continue;
     }

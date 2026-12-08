@@ -1,40 +1,90 @@
 /**
  * Updating a user's profile (contributor-management knowledge).
  *
- * Phoenix: a user's profile is its About (`updateActor(id, about: {description, location, …})`); the user edits
- * their own. PHOENIX GAP: the user has no phone field (phoenix actors.graphql `extend type User` has none). Every case
- * runs on a throwaway user (personas are never mutated).
+ * Phoenix: a user's profile is its About (`updateActor(id, about: {description, location, …})`); the phone is a field
+ * of the user (`updateActor(id, fields: { phone })`, read as `User.phone`). The user edits their own (CM-16), and the
+ * phone is personal data: the user and a Platform Users Admin read it, others get null (CM-12). Every case runs on a
+ * throwaway user (personas are never mutated).
  *
- * PHOENIX GAP: `updateActor` is not mounted on the local stack — `updateActor(id, about: {description: "x"}) { id }`
- * answers UNAVAILABLE for the user themself and for the admin (core log "updateActor unavailable";
- * resolver/actors.go `mounted(r.Svc.Actor)`), so no profile write can run.
+ * `updateActor` is served since phoenix develop 78226a9 (2026-12-07; UNAVAILABLE on f391652).
  */
-import { listActors, registerTestUser, TestUser, type TestUserAccount } from '@alkemio/tests-lib';
+import { errorCode, execute, listActors, PlatformRole, registerTestUser, TestUser, updateActor, type GraphqlActor, type TestUserAccount } from '@alkemio/tests-lib';
+import { plainUser, platformUser } from '../../_support/platform-users';
 import { getUserData, updateUser } from './user.request.params';
 
 let user: TestUserAccount;
+
+const phoneOf = async (id: string, reader: GraphqlActor): Promise<string | null | undefined> => {
+  const res = await execute<any, any>('query UserPhone($id: UUID!) { node(id: $id) { ... on User { id phone } } }' as any, { id }, reader);
+  expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+  return res.data.node?.phone;
+};
 
 describe('Update user', () => {
   beforeEach(async () => {
     user = await registerTestUser({ prefix: 'update-user' });
   });
 
-  // PHOENIX GAP: no phone field on the user.
-  test.skip('should update user "phone" only', () => {});
+  // CM-16: "A user … can change first name, last name, phone, profile fields and location."
+  test('should update user "phone" only', async () => {
+    const self = { session: user.session };
+    const before = (await getUserData(user.id)).data?.user;
+    expect(await phoneOf(user.id, self)).toBeNull();
 
-  // PHOENIX GAP: updateActor not mounted (UNAVAILABLE), see the file header.
-  test.skip('should update user "phone" and "location"', async () => {
+    const res = await updateActor(user.id, { fields: { phone: '359777777777' } }, self);
+
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+    expect(await phoneOf(user.id, self)).toEqual('359777777777');
+    // "only": the rest of the record is as it was.
+    expect((await getUserData(user.id)).data?.user).toEqual(before);
+  });
+
+  test('should update user "phone" and "location"', async () => {
+    const self = { session: user.session };
     const location = { country: 'test country', city: 'test city' };
-    const res = await updateUser(user.id, '', { location, description: 'test description' }, { session: user.session });
+    const res = await updateActor(user.id, { about: { location, description: 'test description' }, fields: { phone: '359777777778' } }, self);
     expect(res.error, JSON.stringify(res.error)).toBeUndefined();
 
     const read = await getUserData(user.id);
     expect(read.data?.user?.profile.location).toMatchObject(location);
     expect(read.data?.user?.profile.description).toEqual('test description');
+    expect(await phoneOf(user.id, self)).toEqual('359777777778');
   });
 
-  // PHOENIX GAP: updateActor not mounted (UNAVAILABLE), see the file header.
-  test.skip('should update user and be available in "users" query', async () => {
+  // CM-12: "Only four kinds of reader see a user's email and phone: the user, Platform Users Admins, …"
+  test('the phone is read by the user and a Platform Users Admin, not by another registered user', async () => {
+    expect((await updateActor(user.id, { fields: { phone: '359777777779' } }, { session: user.session })).error).toBeUndefined();
+
+    expect(await phoneOf(user.id, { session: user.session })).toEqual('359777777779');
+    expect(await phoneOf(user.id, (await platformUser('phone-ua', PlatformRole.USERS_ADMIN)).actor)).toEqual('359777777779');
+    expect(await phoneOf(user.id, (await plainUser('phone-stranger')).actor)).toBeNull();
+  });
+
+  // CM-16 (W7 in the rights table): the user and Platform Content Full Access change it; nobody else.
+  test('another registered user cannot change the phone', async () => {
+    const self = { session: user.session };
+    expect((await updateActor(user.id, { fields: { phone: '111' } }, self)).error).toBeUndefined();
+
+    const res = await updateActor(user.id, { fields: { phone: '222' } }, (await plainUser('phone-other')).actor);
+
+    expect(errorCode(res)).toBe('FORBIDDEN');
+    expect(await phoneOf(user.id, self)).toEqual('111');
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): a phone of 129 characters is stored. CM-05 limits the
+  // phone to 128 characters ("A longer value is refused"); the rule is itself open (Q-CM-05) and no row of
+  // functional-changes.md lifts the limit. A display name of 129 characters is refused (VALIDATION) on the same call.
+  test.skip('a phone longer than 128 characters is refused', async () => {
+    const self = { session: user.session };
+    expect((await updateActor(user.id, { fields: { phone: '1'.repeat(128) } }, self)).error).toBeUndefined();
+
+    const res = await updateActor(user.id, { fields: { phone: '1'.repeat(129) } }, self);
+
+    expect(errorCode(res)).toBe('VALIDATION');
+    expect(await phoneOf(user.id, self)).toEqual('1'.repeat(128));
+  });
+
+  test('should update user and be available in "users" query', async () => {
     const res = await updateUser(user.id, '', { description: 'listed description' }, { session: user.session });
     expect(res.error).toBeUndefined();
 

@@ -10,9 +10,8 @@ import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } f
  * RESPONSE_DEFAULT template in the top-level space's library (phoenix specs/000-domain-model/templates.md:29); the
  * legacy `templateSetId` is the space id. Contributions are text responses under the post-collection callout.
  *
- * PHOENIX GAP: there is no deleteTemplate mutation (`Cannot query field "deleteTemplate" on type "Mutation"`), so
- * every Delete / Remove case is skipped. A refusal is FORBIDDEN for a reader of the library and NOT_FOUND for a
- * caller who cannot see it (FC-D36), with Phoenix's generic messages.
+ * Deletion is `deleteTemplate(id)` (served since phoenix develop 78226a9, checked 2026-12-07). A refusal is FORBIDDEN
+ * for a reader of the library and NOT_FOUND for a caller who cannot see it (FC-D36), with Phoenix's generic messages.
  */
 const uniqueId = UniqueIDGenerator.getID();
 
@@ -95,14 +94,16 @@ describe('Post templates - CRUD', () => {
     );
   });
 
-  // PHOENIX GAP: no deleteTemplate mutation.
-  test.skip('Delete Post template', async () => {
+  // TPL-08: deleting a template removes it from its library.
+  test('Delete Post template', async () => {
     const created = await createPostTemplate(baseScenario.space.templateSetId);
     postTemplateId = created?.data?.createTemplate.id ?? '';
     const countBefore = await getPostTemplatesCountForSpace(baseScenario.space.id);
     const remove = await deleteTemplate(postTemplateId);
+    expect(remove.error, JSON.stringify(remove.error)).toBeUndefined();
+    expect(remove.data?.deleteTemplate.id).toEqual(postTemplateId);
     expect(await getPostTemplatesCountForSpace(baseScenario.space.id)).toEqual(countBefore - 1);
-    expect((remove as any)?.data?.deleteTemplate.id).toEqual(postTemplateId);
+    expect((await GetTemplateById(postTemplateId)).data?.lookup.template ?? null).toBeNull();
   });
 });
 
@@ -170,9 +171,17 @@ describe('Post templates - Utilization in posts', () => {
   });
 
   describe('Remove Post template already utilized by an post', () => {
-    // PHOENIX GAP: no deleteTemplate mutation, so the template cannot be removed.
-    test.skip('Create post with existing post template, and remove the post template, doesnt change the post', async () => {
-      await deleteTemplate(postTemplateId);
+    // TPL-10: the platform does not record which template a post came from, so deleting the template leaves the post.
+    test('Create post with existing post template, and remove the post template, doesnt change the post', async () => {
+      const before = await contributionOf(baseScenario.space.collaboration.calloutPostCollectionId, spacePostId);
+      expect(before?.profile.displayName).toBeTruthy();
+
+      const remove = await deleteTemplate(postTemplateId);
+      expect(remove.error, JSON.stringify(remove.error)).toBeUndefined();
+      expect((await GetTemplateById(postTemplateId)).data?.lookup.template ?? null).toBeNull();
+
+      const after = await contributionOf(baseScenario.space.collaboration.calloutPostCollectionId, spacePostId);
+      expect(after?.profile).toEqual(before?.profile);
     });
   });
 });
@@ -262,26 +271,49 @@ describe('Post templates - CRUD Authorization', () => {
 
   describe('Post templates - Remove', () => {
     describe('DDT user privileges to remove space post template - positive', () => {
-      // PHOENIX GAP: no deleteTemplate mutation.
-      test.skip.each`
+      // TPL-34 / access matrix W1: the space's admins delete templates in its library.
+      test.each`
         userRole
         ${TestUser.GLOBAL_ADMIN}
         ${TestUser.SPACE_ADMIN}
-      `('User: "$userRole" get message: "$message", whe intend to remova space post template ', async () => {});
+      `(
+        'User: "$userRole" get message: "$message", whe intend to remova space post template ',
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const created = await createPostTemplate(baseScenario.space.templateSetId, 'to delete', `delete as ${userRole}`);
+          const id = created.data?.createTemplate.id ?? '';
+          expect(id).toBeTruthy();
 
-      // PHOENIX GAP: no deleteTemplate mutation.
-      test.skip.each`
+          const res = await deleteTemplate(id, userRole);
+          expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+          expect((await GetTemplateById(id)).data?.lookup.template ?? null).toBeNull();
+        }
+      );
+
+      // TPL-34 / access matrix W1: members and non-members are refused, and the template stays.
+      test.each`
         userRole
         ${TestUser.SPACE_MEMBER}
         ${TestUser.NON_SPACE_MEMBER}
-      `('User: "$userRole" is refused with the generic code, whe intend to remova space post template ', async () => {});
+      `(
+        'User: "$userRole" is refused with the generic code, whe intend to remova space post template ',
+        async ({ userRole }: { userRole: GraphqlActor }) => {
+          const created = await createPostTemplate(baseScenario.space.templateSetId, 'to keep', `keep from ${userRole}`);
+          const id = created.data?.createTemplate.id ?? '';
+          expect(id).toBeTruthy();
+
+          const res = await deleteTemplate(id, userRole);
+          // A member reads the library (FORBIDDEN); a non-member cannot see it (NOT_FOUND, FC-D36).
+          expectRefused(res as any);
+          expect((await GetTemplateById(id)).data?.lookup.template?.id).toBe(id);
+        }
+      );
     });
   });
 });
 
 describe('Post templates - Negative Scenarios', () => {
-  // PHOENIX GAP: no deleteTemplate mutation.
-  test.skip('Delete non existent Post template', async () => {
+  // TPL-08: deleting a template that does not exist is refused.
+  test('Delete non existent Post template', async () => {
     const res = await deleteTemplate('0bade07d-6736-4ee2-93c0-b2af22a998ff');
     expectRefused(res as any);
   });

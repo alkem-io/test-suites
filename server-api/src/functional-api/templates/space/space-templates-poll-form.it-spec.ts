@@ -1,112 +1,439 @@
- 
-import { createPost, readPost, setPollStatus, TestUser, vote } from '@alkemio/tests-lib';
-import { OrganizationWithSpaceModel, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
-import { must, responsesOf } from '../../callout/phoenix-posts.helpers';
-import { createLiveR25Form, submitR25Answers, uniqueTemplateName } from '../poll-form-template.request.params';
-
 /**
- * workspace#080, ruling R25 — a space template keeps Poll and Form definitions only (FR-027, FR-027a/b, US5).
+ * workspace#080, ruling R25 (server#6435) — US5-AS3/AS5/AS6, FR-027 / FR-027a / FR-027b.
  *
- * PHOENIX GAP: no SPACE template can be made through the API. There is no capture mutation
- * (createTemplateFromSpace, createTemplateFromContentSpace, updateTemplateFromSpace — none in
- * phoenix/internal/adapter/graphql/schema), and `createTemplate(scope: <space>, kind: SPACE, …)` answers UNAVAILABLE;
- * core log: "createTemplate transaction: this template kind needs a structural body: unavailable". So there is no
- * template content space to read, no subspace or L0 to create from a template (createSpace(template:) needs one) and
- * nothing for applyTemplate (legacy updateCollaborationFromSpaceTemplate) to add. Those cases are skipped; the positive
- * controls on the live source posts run.
+ * A space template made from a space that holds a voted Poll and an answered Form keeps both DEFINITIONS and nothing
+ * else: no votes, no responses, no poll status. A space or subspace created from that template — and a space the
+ * template is applied to — gets a Poll that is OPEN with no votes and a Form with the same questions and settings,
+ * new question ids and no responses. Only the template may carry a Form into a new space: a Form in the create
+ * request itself is refused. A Form inside a template never accepts a response.
+ * Rules: docs/qa/server-rebuild/knowledge/templates.md TPL-13, TPL-18, TPL-19, TPL-23, TPL-27; legacy file of the
+ * same name (first commit dffbaf09).
+ *
+ * Phoenix (seen 2026-12-08 on develop 78226a9): a space template is `createTemplate(scope, kind: SPACE, source)`,
+ * its content space is `Template.body`, a new space from it is `createSpace({ template })`, and
+ * `updateCollaborationFromSpaceTemplate` with addCallouts is `applyTemplate(target, template, 'add')`.
+ * Where Phoenix differs from a rule the rule stays as the assertion in a skipped case with its label.
  */
-let baseScenario: OrganizationWithSpaceModel;
+import { applyTemplate, createSpace, errorCode, execute, listSpaces, PhoenixErrorCode, readSpace, setPollStatus, TestUser, TestUserManager, vote } from '@alkemio/tests-lib';
+import { createFormPost, createFormPostRaw, formDefinition, responsesOf, submitFormResponse, submitFormResponseRaw, type FormSettingsInit } from '../../callout/phoenix-posts.helpers';
+import { plainUser, type Person } from '../../_support/platform-users';
+import { newSpace, seat, uid, urlState, type SpaceRef } from '../../journey/conversion/move.support';
+import { R25_FORM_QUESTIONS, R25_FORM_SETTINGS } from '../poll-form-template.request.params';
+import { answersTo, createPollPost, expectedFormShape, formIds, formShape, pollOptionIds, pollShape, type PollDefinition } from '../poll-form-template.support';
+import { captureTemplate, captureTemplateRaw, postAs, postsByName, type CapturedTemplate, type PostRead } from '../template-capture.support';
+
+const ADMIN = TestUser.GLOBAL_ADMIN;
+
+const POLL: PollDefinition = {
+  question: 'Where should we meet?',
+  options: ['Amsterdam', 'Berlin', 'Copenhagen'],
+  settings: { min: 1, max: 2, allow_add: true, results_visibility: 'visible', results_detail: 'percentage' },
+};
+// A second poll that stays OPEN in the source, for the cases that need a poll a person can vote on.
+const OPEN_POLL: PollDefinition = { question: 'Which day?', options: ['Monday', 'Tuesday'], settings: { ...POLL.settings, max: 1 } };
+
+// Non-default settings except the state (OPEN is the default); CLOSED_FORM holds the other class of every setting,
+// CLOSED included: a copy that reopened the Form (as a Poll's is) would lose it. Settings are copied as they are.
+const FORM: FormSettingsInit = { ...R25_FORM_SETTINGS, title: 'Event registration', description: 'Register for the meetup' };
+const CLOSED_FORM: FormSettingsInit = {
+  title: 'Closed registration',
+  description: 'Registration has closed',
+  visibility: 'ADMINS',
+  mode: 'SINGLE',
+  state: 'CLOSED',
+  defaultCollapsed: false,
+};
+
+let account: string;
+let space: SpaceRef;
+let source: SpaceRef;
+let voter: Person;
+let template: CapturedTemplate;
+const names = { poll: `src-poll-${uid()}`, openPoll: `src-open-poll-${uid()}`, form: `src-form-${uid()}`, closedForm: `src-closed-form-${uid()}` };
+let sourcePosts: Record<string, PostRead>;
+
+/** The four fixture posts of a space (the source, a template's content space, or a space made from the template). */
+const fixturePosts = async (spaceId: string) => {
+  const posts = await postsByName(spaceId);
+  for (const name of Object.values(names)) expect(posts[name], `"${name}" in ${spaceId}`).toBeDefined();
+  return { poll: posts[names.poll], openPoll: posts[names.openPoll], form: posts[names.form], closedForm: posts[names.closedForm] };
+};
+
+/** The definitions equal the source's; the posts and the poll options are new; nothing was voted or answered. */
+const expectDefinitionsOnly = async (spaceId: string) => {
+  const copy = await fixturePosts(spaceId);
+
+  expect(copy.poll.contentKind).toBe('poll');
+  expect(pollShape(copy.poll)).toEqual(POLL);
+  expect(copy.poll.content.totalVotes).toBe(0);
+  expect(copy.poll.id).not.toBe(sourcePosts[names.poll].id);
+  for (const id of pollOptionIds(copy.poll)) expect(pollOptionIds(sourcePosts[names.poll])).not.toContain(id);
+
+  expect(copy.form.contentKind).toBe('form');
+  expect(formShape(copy.form)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, FORM));
+  expect(copy.form.id).not.toBe(sourcePosts[names.form].id);
+  expect(await responsesOf(copy.form.id, ADMIN)).toHaveLength(0);
+
+  // The CLOSED Form keeps the other class of every setting: it is not reopened.
+  expect(formShape(copy.closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM));
+  expect(copy.closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
+  return copy;
+};
+
+/** The subspaces of a space (`Space.subspaces` lists only those the reader is a member of; `spaces(parent)` lists all). */
+const subspaceIds = async (parent: string): Promise<string[]> => {
+  const res = await listSpaces(ADMIN, { parent }, 500);
+  if (res.error) throw new Error(`subspaces of ${parent}: ${JSON.stringify(res.error)}`);
+  return res.data!.spaces.edges.map(e => e.node.id).sort();
+};
+
+/** A create-space blueprint that carries a post of its own next to the space. */
+const blueprintWithPost = (displayName: string, post: { displayName: string; data: Record<string, unknown> }) => ({
+  v: 1,
+  root: 's',
+  nodes: [
+    { key: 's', parent: null, type: 'space', profile: { display_name: displayName } },
+    { key: 'p', parent: 's', type: 'post', profile: { display_name: post.displayName }, data: { settings: {}, response_policy: {}, ...post.data }, attributes: [] },
+  ],
+  labels: [],
+});
+const formInRequest = () => ({
+  displayName: `req-form-${uid()}`,
+  data: { content_kind: 'form', response_kind: 'form_response', response_defaults: { title: 'Requested form', questions: formDefinition(R25_FORM_QUESTIONS) } },
+});
 
 beforeAll(async () => {
-  baseScenario = await TestScenarioFactory.createBaseScenario({
-    name: 'r25-space-templates',
-    space: {
-      community: { admins: [TestUser.SPACE_ADMIN], members: [TestUser.SPACE_MEMBER] },
-      subspace: {},
-    },
-  });
+  account = (await TestUserManager.user(ADMIN)).accountId;
+  space = await newSpace({ account });
+  source = await newSpace({ parent: space.id });
+  voter = await plainUser('r25-voter');
+  await seat(voter, [space, source]);
+
+  // A Poll with a vote, then CLOSED — so a copy that kept the status differs from the OPEN status a Poll made from a
+  // template must start with …
+  const pollId = await createPollPost(source.id, names.poll, POLL, ADMIN);
+  const options = pollOptionIds((await postAs(pollId))!);
+  const voted = await vote(pollId, [options[0], options[1]], voter.actor);
+  if (voted.error) throw new Error(`fixture vote: ${JSON.stringify(voted.error)}`);
+  const closed = await setPollStatus(pollId, 'close', ADMIN);
+  if (closed.error) throw new Error(`fixture poll close: ${JSON.stringify(closed.error)}`);
+  // … a Poll that stays OPEN …
+  await createPollPost(source.id, names.openPoll, OPEN_POLL, ADMIN);
+  // … a Form with a response …
+  const form = await createFormPost(source.id, names.form, R25_FORM_QUESTIONS, FORM, ADMIN);
+  await submitFormResponse(form.id, answersTo((await postAs(form.id))!), voter.actor, 'members');
+  // … and a CLOSED Form with the other class of every setting.
+  await createFormPost(source.id, names.closedForm, R25_FORM_QUESTIONS, CLOSED_FORM, ADMIN);
+
+  sourcePosts = await postsByName(source.id);
+  template = await captureTemplate({ scope: space.id, kind: 'SPACE', source: source.id, displayName: `space-tpl-${uid()}` });
 });
 
 describe('R25 — a space template keeps Poll and Form definitions only (FR-027)', () => {
-  // PHOENIX GAP: no SPACE template (no capture; createTemplate(SPACE) UNAVAILABLE).
-  test.skip('the template content space holds the poll (title, options in order, settings) with no votes', async () => {});
-  // PHOENIX GAP: no SPACE template (no capture; createTemplate(SPACE) UNAVAILABLE).
-  test.skip('the template content space holds the Form (questions without the source ids, settings as-is) with no responses', async () => {});
-  // PHOENIX GAP: no SPACE template (no capture; createTemplate(SPACE) UNAVAILABLE).
-  test.skip('the template content space keeps the CLOSED Form with the other class of every setting, as-is', async () => {});
+  test('the template content space holds the poll (title, options in order, settings) with no votes', async () => {
+    const { poll } = await fixturePosts(template.body.id);
+
+    expect(pollShape(poll)).toEqual(POLL);
+    expect(poll.content.totalVotes).toBe(0);
+    expect(poll.id).not.toBe(sourcePosts[names.poll].id);
+    for (const id of pollOptionIds(poll)) expect(pollOptionIds(sourcePosts[names.poll])).not.toContain(id);
+    // TPL-13: a template post is a definition, not a live post — it has no comments room.
+    expect(poll.room).toBeNull();
+    expect(sourcePosts[names.poll].room?.id).toBeTruthy();
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
+  // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
+  // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
+  // travels. No row in phoenix specs/000-domain-model/functional-changes.md signs the difference.
+  test.skip('the template content space holds the poll OPEN, whatever the status of the source poll', async () => {
+    const { poll } = await fixturePosts(template.body.id);
+
+    expect(sourcePosts[names.poll].content.status).toBe('CLOSED');
+    expect(poll.content.status).toBe('OPEN');
+  });
+
+  test('the template content space holds the Form (questions, settings as-is) with no responses', async () => {
+    const { form } = await fixturePosts(template.body.id);
+
+    expect(form.contentKind).toBe('form');
+    expect(formShape(form)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, FORM));
+    expect(form.id).not.toBe(sourcePosts[names.form].id);
+    expect(form.responseCount).toBe(0);
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
+  // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
+  // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
+  // no id of the template Form is an id of the source Form): new ids. Poll options do get new ids. No ledger row.
+  test.skip('the template Form carries none of the ids of the source Form', async () => {
+    const { form } = await fixturePosts(template.body.id);
+
+    expect(formIds(sourcePosts[names.form]).length).toBeGreaterThan(R25_FORM_QUESTIONS.length);
+    for (const id of formIds(form)) expect(formIds(sourcePosts[names.form])).not.toContain(id);
+  });
+
+  test('the template content space keeps the CLOSED Form with the other class of every setting, as-is', async () => {
+    const { closedForm } = await fixturePosts(template.body.id);
+
+    expect(formShape(closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM));
+    expect(closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
+  });
 
   test('positive control: the source keeps its vote, its CLOSED status and its response', async () => {
-    const subspaceId = baseScenario.subspace.id;
-    const pollPost = must(
-      await createPost(
-        {
-          parent: subspaceId,
-          displayName: uniqueTemplateName('poll-source'),
-          kind: 'poll',
-          publish: true,
-          poll: { question: 'Which colour for the logo?', options: ['Red', 'Green', 'Blue', 'Yellow'] },
-        },
-        TestUser.GLOBAL_ADMIN
-      ),
-      'create poll'
-    ).createPost.node as any;
-    const options = (must(await readPost(pollPost.id, TestUser.GLOBAL_ADMIN), 'read poll').post?.content as any).options;
-    must(await vote(pollPost.id, [options[0].id], TestUser.GLOBAL_ADMIN), 'vote');
-    must(await setPollStatus(pollPost.id, 'close', TestUser.GLOBAL_ADMIN), 'close poll');
-    const form = await createLiveR25Form(subspaceId, 'form-source', TestUser.GLOBAL_ADMIN);
-    await submitR25Answers(form, TestUser.GLOBAL_ADMIN);
+    const live = await fixturePosts(source.id);
 
-    const poll = (must(await readPost(pollPost.id, TestUser.GLOBAL_ADMIN), 'read poll').post?.content as any) ?? {};
-    expect(poll.totalVotes).toBe(1);
-    expect(poll.status).toBe('CLOSED');
-    expect(poll.options.map((o: any) => o.value)).toEqual(['Red', 'Green', 'Blue', 'Yellow']);
-    expect(await responsesOf(form.id, TestUser.GLOBAL_ADMIN)).toHaveLength(1);
+    expect(live.poll.content.totalVotes).toBe(1);
+    expect(live.poll.content.status).toBe('CLOSED');
+    expect(await responsesOf(live.form.id, ADMIN)).toHaveLength(1);
   });
 });
 
 describe('R25 — a Form inside a template content space never accepts responses (US5-AS6, FR-027b)', () => {
-  // PHOENIX GAP: no template content space (no SPACE template).
-  test.skip('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {});
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a Form inside a template accepts a response. Sent
+  // `createPost(parent: <the Form in the template's content space>, form_response blueprint)` as the platform admin:
+  // answered with the new response post, and the template Form then reads `responseCount: 1`. The rule (TPL-13,
+  // FR-027b; legacy code FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
+  // Needs a ruling: which Phoenix code the refusal carries (Phoenix has no FORM_TEMPLATE_NOT_RESPONDABLE); the case
+  // accepts VALIDATION or FORBIDDEN until one is named.
+  test.skip('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+    const { form } = await fixturePosts(template.body.id);
 
-  test('positive control: the source Form accepts the same answers from the same persona', async () => {
-    const form = await createLiveR25Form(baseScenario.subspace.id, 'form-control', TestUser.GLOBAL_ADMIN);
-    const responseId = await submitR25Answers(form, TestUser.GLOBAL_ADMIN);
-    expect((await responsesOf(form.id, TestUser.GLOBAL_ADMIN)).map(r => r.id)).toContain(responseId);
+    const result = await submitFormResponseRaw(form.id, answersTo(form), ADMIN, 'members');
+
+    expect([PhoenixErrorCode.VALIDATION, PhoenixErrorCode.FORBIDDEN]).toContain(errorCode(result));
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
 
-  // PHOENIX GAP: no updateTemplateFromSpace (no capture mutation).
-  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {});
+  test('positive control: the source Form accepts the same answers from the same persona', async () => {
+    const { form } = await fixturePosts(source.id);
+    const before = (await responsesOf(form.id, ADMIN)).length;
+
+    const responseId = await submitFormResponse(form.id, answersTo(form), ADMIN, 'members');
+
+    const after = await responsesOf(form.id, ADMIN);
+    expect(after.map(r => r.id)).toContain(responseId);
+    expect(after).toHaveLength(before + 1);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll inside a template takes a vote. Sent
+  // `vote(post: <the OPEN poll in the template's content space>, [first option])` as the platform admin: accepted, and
+  // the template poll then reads `totalVotes: 1`. The rule (TPL-13): a template keeps a poll at zero votes.
+  // Needs a ruling on the refusal code, as for the Form above.
+  test.skip('a vote on a poll in the template content space is refused and the poll stays at zero votes', async () => {
+    const { openPoll } = await fixturePosts(template.body.id);
+    expect(openPoll.content.status).toBe('OPEN');
+
+    const result = await vote(openPoll.id, [pollOptionIds(openPoll)[0]], ADMIN);
+
+    expect([PhoenixErrorCode.VALIDATION, PhoenixErrorCode.FORBIDDEN]).toContain(errorCode(result));
+    expect((await postAs(openPoll.id))!.content.totalVotes).toBe(0);
+  });
+
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a template cannot be refreshed from a space. The signed contract
+  // names it `updateTemplate(id, source)` (phoenix specs/000-domain-model/templates.md §5.2; FC-D11), but the schema's
+  // `updateTemplate(id, about, tags, settings, init)` has no `source` argument: the request below answers HTTP 422
+  // VALIDATION (unknown argument).
+  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+    // A space template with no Form: made from a subspace that holds none.
+    const plain = await newSpace({ parent: space.id });
+    const target = await captureTemplate({ scope: space.id, kind: 'SPACE', source: plain.id, displayName: `upd-from-space-${uid()}` });
+    expect(Object.values(await postsByName(target.body.id)).map(p => p.contentKind)).not.toContain('form');
+
+    const updated = await execute<any, any>(
+      'mutation RefreshTemplate($id: UUID!, $source: UUID!) { updateTemplate(id: $id, source: $source) { node { id ... on Template { body { id } } } } }' as any,
+      { id: target.id, source: source.id },
+      ADMIN
+    );
+    expect(updated.error, JSON.stringify(updated.error)).toBeUndefined();
+
+    const form = (await postsByName((updated.data as any).updateTemplate.node.body.id))[names.form];
+    expect(form, 'the refreshed template holds the Form').toBeDefined();
+    const result = await submitFormResponseRaw(form.id, answersTo(form), ADMIN, 'members');
+    expect([PhoenixErrorCode.VALIDATION, PhoenixErrorCode.FORBIDDEN]).toContain(errorCode(result));
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
+  });
 });
 
 describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
-  // PHOENIX GAP: createSpace(template:) needs a SPACE template, which cannot be created.
-  test.skip('holds the poll with the same options, OPEN, 0 votes, and the Form with the same questions/settings, fresh ids, 0 responses', async () => {});
-  // PHOENIX GAP: no subspace from a template (above).
-  test.skip('positive control: the new poll takes a vote and the new Form takes a response (they are live, not templates)', async () => {});
+  let created: SpaceRef;
+
+  beforeAll(async () => {
+    const handle = uid('r25sub');
+    const res = await createSpace({ parent: space.id, handle, displayName: `From template ${handle}`, template: template.id }, ADMIN);
+    if (res.error) throw new Error(`createSpace from the template: ${JSON.stringify(res.error)}`);
+    created = { id: res.data!.createSpace.node.id, handle, displayName: `From template ${handle}` };
+  });
+
+  test('holds the poll with the same options and 0 votes, and the Form with the same questions/settings and 0 responses', async () => {
+    const copy = await expectDefinitionsOnly(created.id);
+    // They are live posts, not template content: each has its comments room.
+    expect(copy.poll.room?.id).toBeTruthy();
+    expect(copy.form.room?.id).toBeTruthy();
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
+  // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
+  // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
+  // space made from the template (the copy of the template's poll, see the UNSIGNED DEVIATION above).
+  test.skip('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
+    const { poll } = await fixturePosts(created.id);
+
+    expect(poll.content.status).toBe('OPEN');
+    const voted = await vote(poll.id, [pollOptionIds(poll)[0]], ADMIN);
+    expect(voted.error, JSON.stringify(voted.error)).toBeUndefined();
+    expect((await postAs(poll.id))!.content.totalVotes).toBe(1);
+  });
+
+  test('positive control: the new poll takes a vote and the new Form takes a response (they are live, not templates)', async () => {
+    // The poll that was OPEN in the source (the CLOSED one is the skipped case above).
+    const { openPoll, form } = await fixturePosts(created.id);
+    expect(pollShape(openPoll)).toEqual(OPEN_POLL);
+    expect(openPoll.content.totalVotes).toBe(0);
+
+    const voted = await vote(openPoll.id, [pollOptionIds(openPoll)[0]], ADMIN);
+    expect(voted.error, JSON.stringify(voted.error)).toBeUndefined();
+    expect((await postAs(openPoll.id))!.content.totalVotes).toBe(1);
+
+    const responseId = await submitFormResponse(form.id, answersTo(form), ADMIN, 'members');
+    expect((await responsesOf(form.id, ADMIN)).map(r => r.id)).toEqual([responseId]);
+    // The template the subspace came from is untouched by the vote and the response.
+    const inTemplate = await fixturePosts(template.body.id);
+    expect(inTemplate.openPoll.content.totalVotes).toBe(0);
+    expect(await responsesOf(inTemplate.form.id, ADMIN)).toHaveLength(0);
+  });
 });
 
 describe('R25 — updateCollaborationFromSpaceTemplate adds the Poll and the Form', () => {
-  // PHOENIX GAP: applyTemplate(target, template, 'add') needs a SPACE template, which cannot be created.
-  test.skip('the target holds neither before the update (control)', async () => {});
-  // PHOENIX GAP: applyTemplate needs a SPACE template, which cannot be created.
-  test.skip('after the update the target holds an OPEN poll with no votes and a Form with fresh ids and no responses', async () => {});
+  let target: SpaceRef;
+
+  beforeAll(async () => {
+    target = await newSpace({ parent: space.id });
+  });
+
+  test('the target holds neither before the update (control)', async () => {
+    const kinds = Object.values(await postsByName(target.id)).map(p => p.contentKind);
+
+    expect(kinds).not.toContain('poll');
+    expect(kinds).not.toContain('form');
+  });
+
+  test('after the update the target holds a poll with no votes and a Form with no responses', async () => {
+    const before = Object.keys(await postsByName(target.id));
+
+    const result = await applyTemplate(target.id, template.id, 'add', ADMIN);
+
+    expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+    await expectDefinitionsOnly(target.id);
+    // "add" keeps what the target already held.
+    expect(Object.keys(await postsByName(target.id))).toEqual(expect.arrayContaining(before));
+  });
 });
 
 describe('R25 — only the template may carry a Form into a new subspace (FR-027a)', () => {
-  // Legacy skip kept (the create-subspace request carries no callouts on Phoenix either: blueprint posts come only
-  // from a template), and PHOENIX GAP: no SPACE template.
-  test.skip('a FORM in the create-subspace request itself is refused even when a template is used', async () => {});
-  // PHOENIX GAP: createSpace(template:) needs a SPACE template, which cannot be created.
-  test.skip('positive control: the same template with a NONE callout in the request creates the subspace with the template Form', async () => {});
+  test('a FORM in the create-subspace request itself is refused even when a template is used', async () => {
+    const before = await subspaceIds(space.id);
+    expect(before).toContain(source.id);
+    const handle = uid('r25req');
+
+    const result = await createSpace({ parent: space.id, handle, displayName: handle, template: template.id, blueprint: blueprintWithPost(handle, formInRequest()) }, ADMIN);
+
+    // Legacy code FORM_FRAMING_NOT_ALLOWED; Phoenix answers the generic VALIDATION.
+    expect(errorCode(result)).toBe(PhoenixErrorCode.VALIDATION);
+    expect(await subspaceIds(space.id)).toEqual(before);
+  });
+
+  test('positive control: the same template without a post in the request creates the subspace with the template Form', async () => {
+    const before = await subspaceIds(space.id);
+    const handle = uid('r25ctl');
+
+    const result = await createSpace({ parent: space.id, handle, displayName: handle, template: template.id }, ADMIN);
+
+    expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+    const id = result.data!.createSpace.node.id;
+    expect(await subspaceIds(space.id)).toEqual([...before, id].sort());
+    expect((await fixturePosts(id)).form.contentKind).toBe('form');
+  });
+
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a create-space request cannot carry any post of its own. With or
+  // without a template, a blueprint that holds a post next to the space answers VALIDATION "blueprint.nodes: one root
+  // space" — also for a plain text post. Legacy accepted callouts in the create request (`calloutsData`) and refused
+  // only a Form among them; this is the legacy positive control of the case above.
+  test.skip('positive control: the same template with a NONE callout in the request creates the subspace with the template Form', async () => {
+    const handle = uid('r25none');
+    const plainName = `req-none-${uid()}`;
+
+    const result = await createSpace(
+      { parent: space.id, handle, displayName: handle, template: template.id, blueprint: blueprintWithPost(handle, { displayName: plainName, data: { content_kind: 'text' } }) },
+      ADMIN
+    );
+
+    expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+    const posts = await postsByName(result.data!.createSpace.node.id);
+    expect(Object.keys(posts)).toContain(plainName);
+    expect(posts[names.form]?.contentKind).toBe('form');
+  });
 });
 
 describe('R25 — the other template carriers carry a Form (FR-027a, R25c)', () => {
-  // PHOENIX GAP: no createTemplateFromContentSpace mutation.
-  test.skip('createTemplateFromContentSpace copies the Form definition into the new template, never respondable', async () => {});
-  // PHOENIX GAP: createTemplate(kind: SPACE) UNAVAILABLE ("needs a structural body").
-  test.skip('createTemplate (SPACE) accepts a FORM in its own content space, as a never-respondable definition', async () => {});
-  // PHOENIX GAP: no SPACE template to create an L0 from.
-  test.skip('an L0 created from the template holds an OPEN poll with no votes and Forms as-is with fresh ids and no responses', async () => {});
-  // Legacy skip kept; PHOENIX GAP: no SPACE template.
-  test.skip('a FORM in the create-space (L0) request itself is refused even when a template is used', async () => {});
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a template cannot be made from another template. Both
+  // `createTemplate(scope, kind: SPACE, source: <a template>)` — the import the signed contract names (phoenix
+  // specs/000-domain-model/templates.md §5.8) — and `source: <the template's content space>` answer FORBIDDEN for the
+  // platform admin: the capture admits a live source only. The rule (TPL-18): "A template can also be made from
+  // another space template."
+  test.skip('createTemplateFromContentSpace copies the Form definition into the new template, never respondable', async () => {
+    const copy = await captureTemplateRaw({ scope: space.id, kind: 'SPACE', source: template.id, displayName: `from-content-${uid()}` });
+
+    expect(copy.error, JSON.stringify(copy.error)).toBeUndefined();
+    const form = (await postsByName((copy.data as any).createTemplate.node.body.id))[names.form];
+    expect(formShape(form)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, FORM));
+    expect(form.id).not.toBe((await fixturePosts(template.body.id)).form.id);
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
+  });
+
+  test('createTemplate (SPACE) accepts a FORM in its own content space, as a definition', async () => {
+    // Phoenix makes a space template only from a live space; its content is then edited in place (TPL-23). The Form is
+    // added straight into the content space of a template that holds none.
+    const plain = await newSpace({ parent: space.id });
+    const own = await captureTemplate({ scope: space.id, kind: 'SPACE', source: plain.id, displayName: `space-tpl-form-${uid()}` });
+    expect(Object.values(await postsByName(own.body.id)).map(p => p.contentKind)).not.toContain('form');
+    const displayName = `tpl-own-form-${uid()}`;
+
+    const created = await createFormPostRaw(own.body.id, displayName, formDefinition(R25_FORM_QUESTIONS), FORM, ADMIN);
+
+    expect(created.error, JSON.stringify(created.error)).toBeUndefined();
+    const form = (await postsByName(own.body.id))[displayName];
+    expect(formShape(form)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, FORM));
+    // A definition, not a live post: no comments room, no response. (That it refuses a response is the skipped
+    // PHOENIX DEFECT case above.)
+    expect(form.room).toBeNull();
+    expect(form.responseCount).toBe(0);
+    // The live subspace the template was made from did not get the Form.
+    expect(Object.keys(await postsByName(plain.id))).not.toContain(displayName);
+  });
+
+  test('an L0 created from the template holds a poll with no votes and Forms as-is with no responses', async () => {
+    const handle = uid('r25l0');
+
+    const created = await createSpace({ account, handle, displayName: `L0 from template ${handle}`, template: template.id }, ADMIN);
+
+    expect(created.error, JSON.stringify(created.error)).toBeUndefined();
+    const id = created.data!.createSpace.node.id;
+    expect(((await readSpace(id, ADMIN)).data!.node as any).parent).toBeNull();
+    await expectDefinitionsOnly(id);
+  });
+
+  test('a FORM in the create-space (L0) request itself is refused even when a template is used', async () => {
+    const handle = uid('r25l0req');
+
+    const result = await createSpace({ account, handle, displayName: handle, template: template.id, blueprint: blueprintWithPost(handle, formInRequest()) }, ADMIN);
+
+    expect(errorCode(result)).toBe(PhoenixErrorCode.VALIDATION);
+    expect((await urlState(`/${handle}`)).node).toBeUndefined();
+    // Control: the same request without the post creates the space at that address.
+    const control = await createSpace({ account, handle, displayName: handle, template: template.id }, ADMIN);
+    expect(control.error, JSON.stringify(control.error)).toBeUndefined();
+    expect((await urlState(`/${handle}`)).node).toBe(control.data!.createSpace.node.id);
+  });
 });

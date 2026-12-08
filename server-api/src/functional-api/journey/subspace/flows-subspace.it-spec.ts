@@ -1,4 +1,6 @@
-import { PhoenixErrorCode, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { PhoenixErrorCode, PlatformRole, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { platformUser } from '../../_support/platform-users';
+import { rolesOn } from '../conversion/move.support';
 import { createSubspace } from './subspace.request.params';
 import { readSpaceNode, updateSpaceContext } from '../space/space.request.params';
 import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
@@ -35,9 +37,29 @@ beforeEach(async () => {
 });
 
 describe('Flows subspace', () => {
-  // ToDo - update test - failing when run in parallel with other suites
-  // (Legacy skip kept. In Phoenix a subspace created by a non-member of the parent starts without roles, JRN-13.)
-  test.skip('should not result unassigned users to a subspace', async () => {});
+  // JRN-13 (Product, 2026-11-20): "Whoever creates a Subspace becomes its member, lead and admin only if they are
+  // already a member of the parent Space. Otherwise the Subspace starts with no roles."
+  // Legacy skipped the case ("failing when run in parallel with other suites": it read the first subspace of a shared
+  // space); here each subspace is the case's own.
+  test('should not result unassigned users to a subspace', async () => {
+    // The subspace of beforeEach was created by the platform admin, who made the parent and is a member of it.
+    const creator = (await TestUserManager.user(TestUser.GLOBAL_ADMIN)).id;
+    expect((await rolesOn(baseScenario.space.id)).get(creator)).toContain('member');
+
+    // Exactly one person on the new subspace: its creator, as member, lead and admin.
+    expect([...(await rolesOn(subspaceId))]).toEqual([[creator, ['admin', 'lead', 'member']]]);
+  });
+
+  test('a subspace created by somebody who is not a member of the parent starts with no roles', async () => {
+    // Platform Content Full Access may create the subspace without being a member of the parent.
+    const outsider = await platformUser('fl-jrn13-cfa', PlatformRole.CONTENT_FULL_ACCESS);
+    expect((await rolesOn(baseScenario.space.id)).has(outsider.id)).toBe(false);
+
+    const res = await createSubspace(`${subspaceName} outsider`, `${subspaceHandle}-o`, baseScenario.space.id, outsider.actor);
+
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+    expect([...(await rolesOn(res.data!.createSpace.node.id))]).toEqual([]);
+  });
 
   test('should  modify subspace name to allready existing subspace name and/or textId', async () => {
     // Arrange: a second subspace, whose display name we copy.

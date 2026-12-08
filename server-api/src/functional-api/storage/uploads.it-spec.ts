@@ -1,5 +1,5 @@
 import path from 'path';
-import { downloadFile, TestUser } from '@alkemio/tests-lib';
+import { createInnovationHub, downloadFile, execute, readHostedOnAccount, TestUser } from '@alkemio/tests-lib';
 import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 import { deleteDocument, uploadFileOnRef, uploadImageOnVisual, visualRef } from './upload.params';
 import {
@@ -8,11 +8,12 @@ import {
   readOwnerLinks,
   upsertLink,
 } from '../references/references.request.params';
-import { readImage } from '../visual/visual.request.params';
+import { png, readImage, uploadImage } from '../visual/visual.request.params';
+import { newOrganization, orgUid } from '../roleset/_support/organizations';
 
 /**
- * Uploads on Phoenix. The legacy file uploaded onto an ORGANIZATION's reference and visuals; Phoenix cannot create
- * organizations, so the same rules are proven on a space (the space is the owner of the file and of the reference
+ * Uploads on Phoenix. The legacy file uploaded onto an ORGANIZATION's reference and visuals; this file proves the
+ * same rules on a space (the space is the owner of the file and of the reference
  * link). A file is uploaded with requestUpload + PUT (`upload.params.ts`); "a file on a reference" is a `reference`
  * link carrying the uploaded file (`upsertLink(file)`, read back as `Link.file`); a visual is the owner's image slot
  * (`About.facets` `profile/avatar`).
@@ -89,13 +90,6 @@ describe('Upload document', () => {
       }
     });
 
-    // PHOENIX DEFECT: image/avif is in config.visualConstraints.allowedTypes and requestUpload grants it, but the file
-    // container refuses the bytes: PUT /api/storage/<bucket>/files → 422 {"error":"image_processing_failed"}
-    // (files-to-upload/file-avif.avif, a valid AVIF; same answer for destination attachment).
-    const PHOENIX_DEFECTS: Record<string, string> = {
-      'file-avif.avif': 'PHOENIX DEFECT: AVIF upload → PUT 422 image_processing_failed',
-    };
-
     test.for`
       file
       ${'file-avif.avif'}
@@ -106,8 +100,7 @@ describe('Upload document', () => {
       ${'file-svg.svg'}
       ${'file-webp.webp'}
       ${'doc.pdf'}
-    `('Successful upload of file type: "$file" on reference', async ({ file }, ctx) => {
-      if (PHOENIX_DEFECTS[file]) ctx.skip(PHOENIX_DEFECTS[file]);
+    `('Successful upload of file type: "$file" on reference', async ({ file }) => {
       const res = await uploadOnReference(file, refId);
       expect(res.errors, JSON.stringify(res.errors)).toBeUndefined();
       documentEndPoint = res.data?.uploadFileOnReference?.uri || 'not found';
@@ -285,8 +278,44 @@ describe('Upload visual tests', () => {
   }
 });
 
-// PHOENIX GAP: innovation hubs cannot be created through Phoenix's API (no createInnovationHub), so a hub's visual
-// cannot be seeded.
-describe.skip('Upload visual to innovation space', () => {
-  test('upload visual', async () => {});
+// Legacy: an innovation hub's banner (its first visual) takes an uploaded image and serves it. On Phoenix a hub is
+// created with `createCatalogue` (type INNOVATION_HUB) on an account; its banner is the hub's `banner` image slot.
+describe('Upload visual to innovation space', () => {
+  let hubId = '';
+  beforeAll(async () => {
+    // An own organisation's account: an account takes one hub only (ENT), so the shared admin account is not used.
+    const org = await newOrganization();
+    const account = ((await readHostedOnAccount(org.id, TestUser.GLOBAL_ADMIN)).data!.node as { account: { id: string } }).account.id;
+    const handle = orgUid('uplhub');
+    const hub = await createInnovationHub(account, { displayName: handle, subdomain: handle }, TestUser.GLOBAL_ADMIN);
+    expect(hub.error, JSON.stringify(hub.error)).toBeUndefined();
+    hubId = hub.data!.createCatalogue.id;
+  });
+
+  /** The file in the hub's banner slot (its `profile/banner` facet). */
+  const hubBanner = async (): Promise<string | undefined> => {
+    const res = await execute<any, any>(
+      'query HubBanner($id: UUID!) { node(id: $id) { ... on InnovationHub { about { facets(namespace: "profile") { name value } } } } }' as any,
+      { id: hubId },
+      TestUser.GLOBAL_ADMIN
+    );
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+    return res.data.node.about.facets.find((f: { name: string }) => f.name === 'banner')?.value?.file_id;
+  };
+
+  test('upload visual', async () => {
+    expect(await hubBanner()).toBeUndefined();
+    const content = png(1920, 192);
+
+    const uploaded = await uploadImage(hubId, 'banner', content);
+
+    expect(uploaded.error).toBeUndefined();
+    // The hub's banner is the uploaded file, and the file is served (re-encoded by the file container, so not
+    // compared byte for byte).
+    expect(await hubBanner()).toEqual(uploaded.id);
+    const served = await downloadFile(uploaded.id!, TestUser.GLOBAL_ADMIN);
+    expect(served.status).toEqual(200);
+    expect(served.contentType).toMatch(/^image\//);
+    expect(served.body.length).toBeGreaterThan(0);
+  });
 });

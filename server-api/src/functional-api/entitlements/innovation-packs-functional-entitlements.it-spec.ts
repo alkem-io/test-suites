@@ -1,3 +1,4 @@
+// OUT OF DATE (2026-12-07): the PHOENIX GAP reason below no longer holds — packs can be created since phoenix develop 78226a9; the allowance is covered by innovation-pack/innovation-pack-lifecycle.it-spec.ts and -delete.it-spec.ts.
 // PHOENIX GAP: innovation packs cannot be created — Phoenix has no pack creation (createSpace takes no kind; the lib
 // README lists packs among the uncreatable entities), and the VC Campaign role grants no plan (ENT-01, see
 // user-entitlements.it-spec.ts). The pack allowance itself is reported: viewer.account.canCreate kind "pack".

@@ -79,8 +79,11 @@ describe('Opportunities', () => {
     expect(read?.about.displayName).toEqual(`${subsubspaceName} updated`);
   });
 
-  // PHOENIX GAP: spaces cannot be deleted — no deleteSpace mutation (only the deletePreflight read, FC-R1).
-  test.skip('should remove subsubspace and query the data', async () => {});
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
+  // mutation (only the `deletePreflight` read, FC-R1). Legacy: delete the sub-subspace; reading it answers nothing.
+  test.skip('should remove subsubspace and query the data', async () => {
+    expect.fail('no mutation deletes a space on Phoenix; write the case when one exists');
+  });
 
   test('should throw an error for creating subsubspace with same name/NameId on different subspaces', async () => {
     // Arrange

@@ -15,7 +15,9 @@
  *   src/functional-api/callout/reactions
  */
 
-import { TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createPost, PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { must } from '../phoenix-posts.helpers';
+import { captureTemplate } from '../../templates/template-capture.support';
 
 import {
   CalloutContributionType,
@@ -35,8 +37,9 @@ import {
 /*
  * Phoenix: reactions are `react(post, emoji | null)` on the callout post and its `reactions` summary
  * (callout-reactions.request.params.ts maps them to the legacy shapes). FC-REACTION-ACTORS (CHANGED): any actor that
- * may contribute can react. PHOENIX GAP: a template carries no post to react on (templates are blueprints, not
- * entities marked isTemplate), so the template-callout case has no target.
+ * may contribute can react. A template callout is the post inside a POST template (`createTemplate(scope, kind: POST,
+ * source: <post>)`, its copy is `Template.body`); the template cases make their own (seen 2026-12-08 on develop
+ * 78226a9).
  */
 import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
@@ -64,11 +67,6 @@ let draftCalloutId = '';
 let postOnlyCalloutId = '';
 let whiteboardOnlyCalloutId = '';
 let deletionTestCalloutId = '';
-// Template created for the US4-AS2 template-rejection test;
-// its callout is a real Callout entity marked as a template — reacting on it
-// must be rejected by the same lifecycle guard that blocks draft reactions.
-// PHOENIX GAP: no template callout entity to react on (see header).
-const templateCalloutId = '';
 
 // ---------------------------------------------------------------------------
 // Scenario — two space members plus a non-member available through TestUser
@@ -334,7 +332,8 @@ describe('US2 — See who reacted and when', () => {
     await removeReactionFromCallout(publishedCalloutId, TestUser.SPACE_ADMIN);
   });
 
-  // PHOENIX DEFECT: `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
+  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
+  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
   // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
   // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
   test.skip('US2-AS1 — 3 reactors: who-reacted list returns name-resolvable users, emoji slugs, updatedDate, most recent first', async () => {
@@ -361,7 +360,8 @@ describe('US2 — See who reacted and when', () => {
     }
   });
 
-  // PHOENIX DEFECT: `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
+  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
+  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
   // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
   // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
   test.skip('US2-AS4 — read-only viewer (global admin, no CONTRIBUTE needed for reads) can query summary and who-reacted list', async () => {
@@ -383,7 +383,8 @@ describe('US2 — See who reacted and when', () => {
   // unit spec on the bounded repository query. The API-level cap enforcement
   // is verified here with a lighter assertion: the bounded list never exceeds
   // 100 entries even at its current 3-reactor seed.
-  // PHOENIX DEFECT: `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
+  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
+  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
   // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
   // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
   test.skip('US2-AS3 (structure) — bounded list field never exceeds 100 entries', async () => {
@@ -494,28 +495,46 @@ describe('US4 — Lifecycle + authorization edges', () => {
     expect(res.error!.errors.length).toBeGreaterThan(0);
   });
 
-  // PHOENIX GAP: a Phoenix template is a blueprint, not a post marked isTemplate — there is no template callout id to
-  // react on, so the guard this case pins has no target.
-  test.skip('US4-AS2 — template callout rejects react (lifecycle guard)', async (ctx) => {
-    // Template callouts are marked isTemplate: true. The published guard that
-    // prevents reactions on draft callouts applies equally here — a template
-    // callout is never in a published-to-collaborators state and reacting on it
-    // must be rejected, regardless of the reactor's CONTRIBUTE privilege.
+  /** A published callout of the scenario space saved as a callout template; `bodyId` is the template's own post. */
+  const templateCallout = async (tag: string) => {
+    const live = must(
+      await createPost({ parent: baseScenario.space.id, displayName: `reactions-${tag}-${uniqueId}`, publish: true }, TestUser.GLOBAL_ADMIN),
+      'create the live callout'
+    ).createPost.node.id;
+    const template = await captureTemplate({ scope: baseScenario.space.id, kind: 'POST', source: live, displayName: `reactions-${tag}-tpl-${uniqueId}` });
+    return { liveId: live, bodyId: template.body.id };
+  };
 
-    // If template seeding in beforeAll produced no callout id (e.g. the server
-    // mutation is missing in this wave), surface a SKIPPED result rather than a
-    // silent green pass — a bare return would make this test vacuously pass and
-    // mask any regression where a template callout becomes reactable.
-    if (!templateCalloutId) {
-      ctx.skip();
-    }
-    const res = await addReactionToCallout(
-      templateCalloutId,
-      'heart',
-      TestUser.SPACE_MEMBER
-    );
-    expect(res.error).toBeDefined();
-    expect(res.error!.errors.length).toBeGreaterThan(0);
+  // Templates knowledge TPL-13: a callout template takes no reactions.
+  test('US4-AS2 — a space member cannot react on a template callout', async () => {
+    const { liveId, bodyId } = await templateCallout('member');
+
+    const res = await addReactionToCallout(bodyId, 'heart', TestUser.SPACE_MEMBER);
+
+    // The member reads the library but does not contribute to a template: refused, and nothing is counted.
+    expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.VALIDATION]).toContain(res.error?.errors[0]?.code);
+    expect((await getCalloutReactionsSummary(bodyId, TestUser.GLOBAL_ADMIN)).data?.lookup?.callout?.reactionsSummary?.total).toBe(0);
+    // Control: the same member reacts on the live callout the template was made from.
+    const live = await addReactionToCallout(liveId, 'heart', TestUser.SPACE_MEMBER);
+    expect(live.error).toBeUndefined();
+    expect(live.data?.addReactionToCallout.reactionsSummary?.total).toBe(1);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a template callout takes a reaction from anyone who may
+  // contribute to it. Sent `react(post: <the post inside a POST template>, emoji: "heart")` as the platform admin:
+  // answered `reactions: { total: 1, emojis: ["heart"] }`. The rule (TPL-13; legacy "Reactions are not allowed on
+  // template Callouts"): refused whatever the reactor's CONTRIBUTE privilege, by the same lifecycle guard that refuses
+  // a reaction on a draft — which answers VALIDATION to the same admin (the control below).
+  test.skip('US4-AS2 — template callout rejects react (lifecycle guard)', async () => {
+    const { bodyId } = await templateCallout('guard');
+    // Control: the guard on a draft, for the same reactor.
+    const draft = await addReactionToCallout(draftCalloutId, 'heart', TestUser.GLOBAL_ADMIN);
+    expect(draft.error?.errors[0]?.code).toBe(PhoenixErrorCode.VALIDATION);
+
+    const res = await addReactionToCallout(bodyId, 'heart', TestUser.GLOBAL_ADMIN);
+
+    expect(res.error?.errors[0]?.code).toBe(PhoenixErrorCode.VALIDATION);
+    expect((await getCalloutReactionsSummary(bodyId, TestUser.GLOBAL_ADMIN)).data?.lookup?.callout?.reactionsSummary?.total).toBe(0);
   });
 
   test('US4-AS3 — deleting a callout removes all its reactions; no orphan rows observable via summary', async () => {

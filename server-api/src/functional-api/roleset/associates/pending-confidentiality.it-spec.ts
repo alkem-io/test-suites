@@ -1,19 +1,120 @@
-// PHOENIX GAP: organizations cannot be created — Phoenix has no createOrganization mutation (phoenix schema
-// actors.graphql: "createOrganization is deferred until the model adds a create_organization graph factory"), and the
-// scenario factory hosts spaces on the admin account with an empty organization placeholder.
-// The legacy case bodies are in git history (`git show HEAD:server-api/src/functional-api/roleset/associates/pending-confidentiality.it-spec.ts`); every title is kept below.
-describe.skip('Pending-list confidentiality — organizations (US7-AS2, contract §6)', () => {
-  test.skip('a plain registered user is refused; ORGANIZATION_ADMIN and ORGANIZATION_OWNER read the pending lists', () => {});
-  test.skip('the applicant themself (a plain registered user) is still refused — applying grants no read on the lists', () => {});
-  test.skip('Platform Support reads every pending list of an organisation (090 FR-011)', () => {});
+/**
+ * Who is shown the pending invitations and applications of an organisation and of a space (roles-and-membership
+ * knowledge; legacy 061 US7-AS2 / AS3, 090 FR-011).
+ *
+ * The rule: the people who decide on membership read the whole list; everybody else is shown nothing about other
+ * people — at most their own request.
+ *
+ * Phoenix: `requests(resource)` does not refuse a reader who has no right to the list. It answers without an error
+ * and leaves out every row the reader may not see, so the oracle here is which rows come back, never "no error".
+ * For an organisation the whole list goes to its admin, its owner and Platform Support; for a space, to its admins.
+ */
+import { apply, invite, PlatformRole, TestUser, TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
+import { plainUser, platformUser, type Person } from '../../_support/platform-users';
+import { newSpace, seat, type SpaceRef } from '../../journey/conversion/move.support';
+import { newOrganization, personIn, requestsAs, type Org } from '../_support/organizations';
+
+const ADMIN = TestUser.GLOBAL_ADMIN;
+
+/** The subjects of the rows a reader is given, named, sorted. */
+const seenBy = async (resource: string, reader: GraphqlActor, people: Record<string, Person>) => {
+  const { rows, error } = await requestsAs(resource, reader);
+  expect(error, JSON.stringify(error)).toBeUndefined();
+  const nameOf = (id?: string) => Object.entries(people).find(([, p]) => p.id === id)?.[0] ?? 'somebody else';
+  return rows.filter(r => ['INVITED', 'NEW'].includes(r.state)).map(r => `${nameOf(r.actor?.id)}:${r.state}`).sort();
+};
+
+describe('Pending-list confidentiality — organisations', () => {
+  let org: Org;
+  let people: Record<string, Person>;
+  const ALL = ['applicant:NEW', 'invitee:INVITED'];
+
+  beforeAll(async () => {
+    org = await newOrganization();
+    people = {
+      applicant: await plainUser('pend-applicant'),
+      invitee: await plainUser('pend-invitee'),
+      outsider: await plainUser('pend-outsider'),
+      associate: await personIn(org, 'pend-associate'),
+      owner: await personIn(org, 'pend-owner', ['associate', 'owner']),
+      support: await platformUser('pend-support', PlatformRole.SUPPORT),
+    };
+    expect((await apply(org.id, people.applicant.id, [], people.applicant.actor)).error).toBeUndefined();
+    expect((await invite(org.id, { actors: [people.invitee.id] }, org.admin.actor)).data!.invite[0].outcome).toBe('SENT');
+  });
+
+  // Control first: the list is really there, so an empty answer below means "not shown", not "nothing to show".
+  test.each`
+    who                           | reader
+    ${'the organisation admin'}   | ${() => org.admin.actor}
+    ${'the organisation owner'}   | ${() => people.owner.actor}
+    ${'Platform Support'}         | ${() => people.support.actor}
+  `('$who reads both pending requests', async ({ reader }) => {
+    expect(await seenBy(org.id, reader(), people)).toEqual(ALL);
+  });
+
+  test.each`
+    who                                  | reader
+    ${'a visitor'}                       | ${() => 'anonymous'}
+    ${'a registered user outside'}       | ${() => people.outsider.actor}
+    ${'a plain associate'}               | ${() => people.associate.actor}
+  `('$who is shown none of them', async ({ reader }) => {
+    expect(await seenBy(org.id, reader(), people)).toEqual([]);
+  });
+
+  // Applying, or being invited, gives no read on anybody else's request.
+  test('the applicant is shown their own application only', async () => {
+    expect(await seenBy(org.id, people.applicant.actor, people)).toEqual(['applicant:NEW']);
+  });
+
+  test('the invitee is shown their own invitation only', async () => {
+    expect(await seenBy(org.id, people.invitee.actor, people)).toEqual(['invitee:INVITED']);
+  });
 });
-describe.skip('Pending-list confidentiality — a PUBLIC Space (US7-AS3, deliberate R3 change)', () => {
-  test.skip('a plain member is refused; a Space admin reads the pending lists', () => {});
-  test.skip('a plain member is refused each of the three lists on its own', () => {});
-  test.skip('a Space admin reads each of the three lists on its own', () => {});
-  test.skip('with allowSubspaceAdminsToInviteMembers on, a subspace admin reads the Space invitations but is refused its applications', () => {});
-  test.skip('an account admin of the hosting organization who is not a Space admin is refused — R46 (live-verified standing)', () => {});
-});
-describe.skip('Authorization reset runbook (US7-AS6, contract §11, R4)', () => {
-  test.skip('stripping the stored APPLY rule reports APPLY_NOT_GRANTED; the per-organization reset loop restores ELIGIBLE_TO_APPLY', () => {});
+
+describe('Pending-list confidentiality — a public space and its subspace', () => {
+  let l0: SpaceRef;
+  let l1: SpaceRef;
+  let people: Record<string, Person>;
+
+  beforeAll(async () => {
+    l0 = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId }, 'PUBLIC');
+    l1 = await newSpace({ parent: l0.id });
+    people = {
+      member: await plainUser('pend-member'),
+      spaceAdmin: await plainUser('pend-spaceadmin'),
+      subAdmin: await plainUser('pend-subadmin'),
+      invitee: await plainUser('pend-spaceinvitee'),
+      subInvitee: await plainUser('pend-subinvitee'),
+    };
+    await seat(people.member, [l0, l1]);
+    await seat(people.spaceAdmin, [l0], ['admin']);
+    await seat(people.subAdmin, [l0, l1], ['admin']);
+    await seat(people.subInvitee, [l0]);
+    expect((await invite(l0.id, { actors: [people.invitee.id] }, ADMIN)).data!.invite[0].outcome).toBe('SENT');
+    expect((await invite(l1.id, { actors: [people.subInvitee.id] }, ADMIN)).data!.invite[0].outcome).toBe('SENT');
+  });
+
+  test('a space admin reads the pending invitation of the space', async () => {
+    expect(await seenBy(l0.id, people.spaceAdmin.actor, people)).toEqual(['invitee:INVITED']);
+  });
+
+  test('a plain member is shown none of it, in the space or in the subspace', async () => {
+    expect(await seenBy(l0.id, people.member.actor, people)).toEqual([]);
+    expect(await seenBy(l1.id, people.member.actor, people)).toEqual([]);
+  });
+
+  test('a subspace admin reads the pending invitation of the subspace, and none of the space above', async () => {
+    expect(await seenBy(l1.id, people.subAdmin.actor, people)).toEqual(['subInvitee:INVITED']);
+    expect(await seenBy(l0.id, people.subAdmin.actor, people)).toEqual([]);
+  });
+
+  test('an invitee is shown their own invitation only', async () => {
+    expect(await seenBy(l0.id, people.invitee.actor, people)).toEqual(['invitee:INVITED']);
+    expect(await seenBy(l1.id, people.invitee.actor, people)).toEqual([]);
+  });
+
+  test('a visitor is shown nothing', async () => {
+    expect(await seenBy(l0.id, 'anonymous', people)).toEqual([]);
+  });
 });
