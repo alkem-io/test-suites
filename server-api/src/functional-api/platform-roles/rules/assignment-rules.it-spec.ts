@@ -1,493 +1,313 @@
-import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import { PLATFORM_ROLES } from '../capabilities.data';
-import { describeOutcome } from '../_support/outcome';
-import { rawRead, rawRequest } from '../_support/raw-request';
-import {
-  accessOf,
-  assignRole,
-  expectGenericRefusal,
-  holdersOf,
-  orThrow,
-  removeRole,
-  revokeAllRoles,
-  setServiceProfile,
-} from '../_support/role-set';
-import {
-  createSubject,
-  createSubjectOrganization,
-  deleteSubjectOrganization,
-  deleteSubjects,
-} from '../_support/subjects';
-import type { Subject } from '../_support/subjects';
-import type { RunContext } from '../_support/types';
-import { expectRecorded, rejectedGrant } from '../_support/audit-assertions';
-import { mcpTest } from '../_support/mcp-client';
-
 /**
- * The six assignment rules. Every negative is made by a caller that PASSES the
- * resolver's "holds any assigner capability" pre-check, so the refusal comes
- * from the rule engine and not from the door in front of it.
+ * The six assignment rules of the platform-role redesign (027: R1–R6; FR-002, FR-003, FR-013a, FR-015, FR-028).
  *
- * All grants land on disposable subjects. The acting Roles Admins of rule 6 are
- * disposable too: a broken rule would otherwise leave the shared role user with
- * a second role and poison every negative in the suite.
+ *  - R1: who may give a role depends on the role's family. A Users Admin gives and takes Feature roles; only a Roles
+ *    Admin gives and takes Platform roles.
+ *  - R2: a Feature role may be held by an organisation; a Platform role never.
+ *  - R3: Platform Spaces Reader goes to service accounts only, never to a person.
+ *  - R4: Platform Audit Reader excludes every other Platform role, in both directions; a Feature role beside it is fine.
+ *  - R5: the last Platform Roles Admin cannot be removed.
+ *  - R6: nobody gives or takes a role on themselves; a second Roles Admin does it.
+ *
+ * Phoenix (seen 2026-12-08 on develop d455e66): `setPlatformRoles(actor, roles)` writes the exact set and
+ * `setPlatformRole(actor, role, held)` one holding; see rules.support.ts. Every refusal here is made by somebody who
+ * could carry out the neighbouring allowed act in the same case, so it is the rule that refuses and not a missing
+ * privilege. Every role lands on a throwaway user or organisation; no shared persona is given or loses a role.
+ *
+ * Not on Phoenix, kept as skipped cases with the rule as their body:
+ *  - a refused assignment leaves no audit record (PHOENIX GAP, five cases);
+ *  - the service-profile marker cannot be written (PHOENIX DEFECT, see NO_SERVICE_PROFILE in rules.support.ts);
+ *  - an organisation is accepted as the holder of a Platform role (signed change FC-ANY-ACTOR-ANY-CREDENTIAL, which
+ *    contradicts 027 FR-002 — needs a ruling; what 027 protects, that nobody in the organisation gains anything, is
+ *    proven in organization-inheritance.it-spec.ts O2).
  */
-const FEATURE_ROLES = PLATFORM_ROLES.filter(r => r.startsWith('FEATURE_'));
-const PLATFORM_FAMILY = PLATFORM_ROLES.filter(r => r.startsWith('PLATFORM_'));
-const EXCLUDED_BY_AUDIT_READER = PLATFORM_FAMILY.filter(
-  r => r !== 'PLATFORM_AUDIT_READER'
-);
+import { errorCode, PhoenixErrorCode, PlatformRole, readRolePolicies, readSpace, readPlatformConfig, setPlatformRoles, setSetting, TestUserManager } from '@alkemio/tests-lib';
+import { newOrganization, type Org } from '../../roleset/_support/organizations';
+import { newSpace } from '../../journey/conversion/move.support';
+import { ADMIN, accessOf, expectNotAllowed, expectRefusalRecorded, FEATURE_ROLES, holder, isListed, NO_SERVICE_PROFILE, ok, PLATFORM_FAMILY, rolesOf, setOneRole, subject, type Subject } from './rules.support';
 
-let ctx: RunContext;
-let rolesAdmin: string;
-let usersAdmin: string;
+const { ROLES_ADMIN, USERS_ADMIN, AUDIT_READER, SPACES_READER, SUPPORT } = PlatformRole;
+const EXCLUDED_BY_AUDIT_READER = PLATFORM_FAMILY.filter(role => role !== AUDIT_READER);
+/** The eight a person can hold; Spaces Reader needs a marked service account (NO_SERVICE_PROFILE). */
+const HOLDABLE_BESIDE = EXCLUDED_BY_AUDIT_READER.filter(role => role !== SPACES_READER);
 
-/** Never marked as a service account. */
-let human: Subject;
-/** Marked as a service account for the whole file. */
-let service: Subject;
-let holder: Subject;
-/** Owns the private space rule 3's positive reads. */
-let host: Subject;
-let adminOne: Subject;
-let adminTwo: Subject;
-let organizationId: string;
-let privateSpaceId: string;
-
-const subjects = (): Subject[] =>
-  [human, service, holder, host, adminOne, adminTwo].filter(Boolean);
-
-const SPACE_READ =
-  'query($id: UUID!) { lookup { space(ID: $id) { id collaboration { id } } } }';
-type SpaceRead = {
-  lookup: { space: { id: string; collaboration: { id: string } } | null };
-};
+let rolesAdmin: Subject;
+let usersAdmin: Subject;
 
 beforeAll(async () => {
-  ctx = inject('platformRoles');
-  rolesAdmin = ctx.tokens.PLATFORM_ROLES_ADMIN;
-  usersAdmin = ctx.tokens.PLATFORM_USERS_ADMIN;
-
-  human = await createSubject('human');
-  service = await createSubject('service');
-  holder = await createSubject('holder');
-  host = await createSubject('host');
-  adminOne = await createSubject('adminone');
-  adminTwo = await createSubject('admintwo');
-
-  for (const marked of [service, holder]) {
-    await orThrow(
-      'mark as service account',
-      setServiceProfile(rolesAdmin, marked.id, true)
-    );
-  }
-  organizationId = await createSubjectOrganization(
-    ctx.tokens.PLATFORM_SUPPORT,
-    ctx.runId,
-    'rules'
-  );
-
-  // A private space nobody but its owner can read, made with target roles
-  // only: Feature Beta Tester entitles the host's own account to one space.
-  await orThrow(
-    'entitle the space host',
-    assignRole(usersAdmin, 'FEATURE_BETA_TESTER', host.id)
-  );
-  const { me } = await rawRead<{ me: { user: { account: { id: string } } } }>(
-    host.token,
-    'query { me { user { account { id } } } }'
-  );
-  const created = await rawRead<{ createSpace: { id: string } }>(
-    host.token,
-    'mutation($space: CreateSpaceOnAccountInput!) { createSpace(spaceData: $space) { id } }',
-    {
-      space: {
-        accountID: me.user.account.id,
-        nameID: `pr-rules-${ctx.runId}`,
-        about: {
-          profileData: { displayName: `platform-roles rules ${ctx.runId}` },
-        },
-        collaborationData: { calloutsSetData: {} },
-      },
-    }
-  );
-  privateSpaceId = created.createSpace.id;
-  await rawRead(
-    host.token,
-    'mutation($settings: UpdateSpaceSettingsInput!) { updateSpaceSettings(settingsData: $settings) { id } }',
-    {
-      settings: {
-        spaceID: privateSpaceId,
-        settings: { privacy: { mode: 'PRIVATE' } },
-      },
-    }
-  );
-}, 180_000);
-
-afterAll(async () => {
-  const residue: string[] = [];
-  const attempt = async (step: string, run: () => Promise<unknown>) => {
-    try {
-      await run();
-    } catch (e) {
-      residue.push(`${step}: ${(e as Error).message}`);
-    }
-  };
-
-  if (privateSpaceId) {
-    await attempt('delete the private space', () =>
-      rawRead(
-        host.token,
-        'mutation($id: UUID!) { deleteSpace(deleteData: { ID: $id }) { id } }',
-        { id: privateSpaceId }
-      )
-    );
-  }
-  if (organizationId) {
-    await attempt('delete the organization', () =>
-      deleteSubjectOrganization(ctx.tokens.PLATFORM_SUPPORT, organizationId)
-    );
-  }
-  for (const subject of subjects()) {
-    await attempt(`strip ${subject.email}`, () =>
-      revokeAllRoles(ctx.bootstrapToken, subject)
-    );
-  }
-  await attempt('delete the subjects', () =>
-    deleteSubjects(subjects())
-  );
-  if (residue.length > 0) {
-    throw new Error(`assignment-rules left residue — ${residue.join(' | ')}`);
-  }
+  rolesAdmin = await holder('rule-roles-admin', ROLES_ADMIN);
+  usersAdmin = await holder('rule-users-admin', USERS_ADMIN);
 }, 120_000);
 
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R1.assigner-capability', () => {
+describe('R1.assigner-capability', () => {
   test('positive: Users Admin grants a Feature role and the holder list shows the target', async () => {
-    const role = 'FEATURE_VIRTUAL_ASSISTANT';
-    try {
-      const granted = await assignRole(usersAdmin, role, human.id);
-      expect(granted.kind, describeOutcome(granted)).toBe('ok');
-      expect(await holdersOf(usersAdmin, role)).toContain(human.id);
-    } finally {
-      await orThrow('cleanup', removeRole(usersAdmin, role, human.id));
-    }
+    const target = await subject('r1-feature');
+    const role = PlatformRole.FEATURE_VIRTUAL_ASSISTANT;
+    expect(await isListed(role, target, 'user', usersAdmin.actor)).toBe(false);
+
+    expect((await setPlatformRoles(target.id, [role], usersAdmin.actor)).error).toBeUndefined();
+
+    expect(await rolesOf(target.actor)).toEqual([role]);
+    expect(await isListed(role, target, 'user', usersAdmin.actor)).toBe(true);
   });
 
   test('negative: Users Admin grants a Platform role — refused by rule 1, target holds nothing', async () => {
-    const role = 'PLATFORM_SUPPORT';
-    const before = await accessOf(human.token);
+    const target = await subject('r1-platform');
+    const feature = PlatformRole.FEATURE_BETA_TESTER;
+    // Control: this Users Admin does give this target a role of the family it may assign.
+    expect((await setPlatformRoles(target.id, [feature], usersAdmin.actor)).error).toBeUndefined();
+    const before = await accessOf(target.actor);
 
-    const refused = await assignRole(usersAdmin, role, human.id);
+    expectNotAllowed(await setPlatformRoles(target.id, [feature, SUPPORT], usersAdmin.actor));
+    expectNotAllowed(await setOneRole(target.id, SUPPORT, true, usersAdmin.actor));
 
-    expect(refused.kind, describeOutcome(refused)).toBe('denied');
-    expectGenericRefusal(refused);
-    expect(await accessOf(human.token)).toEqual(before);
-    expect(await holdersOf(rolesAdmin, role)).not.toContain(human.id);
+    expect(await accessOf(target.actor)).toEqual(before);
+    expect(await isListed(SUPPORT, target)).toBe(false);
   });
 
-  mcpTest('negative: the refusal is recorded against the target', () =>
-    expectRecorded(
-      ctx.tokens.PLATFORM_AUDIT_READER,
-      human.id,
-      () => assignRole(usersAdmin, 'PLATFORM_SUPPORT', human.id),
-      { newest: rejectedGrant('assigner-capability') }
-    )
-  );
+  test('negative: Users Admin takes a Platform role away — refused by rule 1, the holder keeps it', async () => {
+    const target = await holder('r1-keeps', SUPPORT, PlatformRole.FEATURE_BETA_TESTER);
+
+    expectNotAllowed(await setPlatformRoles(target.id, [PlatformRole.FEATURE_BETA_TESTER], usersAdmin.actor));
+    expectNotAllowed(await setOneRole(target.id, SUPPORT, false, usersAdmin.actor));
+    expect(await rolesOf(target.actor)).toEqual([PlatformRole.FEATURE_BETA_TESTER, SUPPORT]);
+
+    // Control: the Feature role beside it is the Users Admin's to take.
+    expect((await setOneRole(target.id, PlatformRole.FEATURE_BETA_TESTER, false, usersAdmin.actor)).error).toBeUndefined();
+    expect(await rolesOf(target.actor)).toEqual([SUPPORT]);
+  });
+
+  // PHOENIX GAP (seen 2026-12-08 on develop d455e66): a refused assignment is not recorded. After the refusal above
+  // `auditEntries(subject: <target>)` holds the committed changes only (action set_platform_roles, outcome
+  // committed); there is no rejected outcome in the trail and no ledger row saying refusals are left out.
+  test.skip('negative: the refusal is recorded against the target', async () => {
+    const target = await subject('r1-recorded');
+    await expectRefusalRecorded(target.id, () => setPlatformRoles(target.id, [SUPPORT], usersAdmin.actor));
+  });
 });
 
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R2.holder-kind', () => {
-  test.each(FEATURE_ROLES)(
-    'positive: %s granted to an organization shows in organizationsInRole',
-    async role => {
-      try {
-        const granted = await assignRole(
-          usersAdmin,
-          role,
-          organizationId,
-          'organization'
-        );
-        expect(granted.kind, describeOutcome(granted)).toBe('ok');
-        expect(await holdersOf(usersAdmin, role, 'organization')).toContain(
-          organizationId
-        );
-      } finally {
-        await orThrow(
-          'cleanup',
-          removeRole(usersAdmin, role, organizationId, 'organization')
-        );
-      }
-    }
-  );
+describe('R2.holder-kind', () => {
+  let org: Org;
+  const listed = (role: string) => isListed(role, org, 'organization');
 
-  test.each(PLATFORM_FAMILY)(
-    'negative: %s granted to an organization — refused for the holder kind, organization not listed',
-    async role => {
-      const refused = await assignRole(
-        rolesAdmin,
-        role,
-        organizationId,
-        'organization'
-      );
+  beforeAll(async () => {
+    org = await newOrganization();
+  }, 120_000);
 
-      expect(refused.kind, describeOutcome(refused)).toBe('denied');
-      expectGenericRefusal(refused);
-      // One frame deeper the role-set policy would refuse the same call for
-      // the wrong reason (its organization limit is zero).
-      expect(JSON.stringify(refused)).not.toMatch(/RoleSetPolicyRoleLimits/i);
-      expect(await holdersOf(rolesAdmin, role, 'organization')).not.toContain(
-        organizationId
-      );
-    }
-  );
+  afterAll(async () => {
+    await setPlatformRoles(org.id, [], ADMIN);
+  });
 
-  test.todo(
-    'negative: rejection audit record — the MCP audit tool filters by subjectUserId only, so an ORGANIZATION-subject record cannot be read without a server change'
-  );
-});
-
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R3.spaces-reader-service-account', () => {
-  const readSpace = () =>
-    rawRequest<SpaceRead>(service.token, SPACE_READ, { id: privateSpaceId });
-
-  test('positive: a service account is granted Spaces Reader and reads a private space', async () => {
-    const role = 'PLATFORM_SPACES_READER';
-    const withoutRole = await readSpace();
-    expect(withoutRole.errors[0]?.extensions?.code).toBe('FORBIDDEN_POLICY');
-
+  test.each(FEATURE_ROLES)('positive: %s granted to an organization shows in organizationsInRole', async role => {
     try {
-      const granted = await assignRole(rolesAdmin, role, service.id);
-      expect(granted.kind, describeOutcome(granted)).toBe('ok');
-
-      const withRole = await readSpace();
-      expect(withRole.errors).toEqual([]);
-      expect(withRole.data?.lookup.space?.collaboration.id).toMatch(
-        /^[0-9a-f-]{36}$/
-      );
+      expect(await listed(role)).toBe(false);
+      expect((await setPlatformRoles(org.id, [role], usersAdmin.actor)).error).toBeUndefined();
+      expect(await listed(role)).toBe(true);
     } finally {
-      await orThrow('cleanup', removeRole(rolesAdmin, role, service.id));
+      ok(await setPlatformRoles(org.id, [], ADMIN), 'take the role back from the organisation');
     }
+  });
+
+  // SIGNED CHANGE, NEEDS A RULING (seen 2026-12-08 on develop d455e66): Phoenix accepts an organisation as the holder
+  // of a Platform role — `setPlatformRoles(<organisation>, ["support"])`, likewise roles-admin and audit-reader, by a
+  // Roles Admin answers no error, the organisation is on that role's holder list and the grant is in the audit trail.
+  // The server's ledger signs this as FC-ANY-ACTOR-ANY-CREDENTIAL (2026-11-24, "any actor may hold any declared
+  // role"); 027 FR-002 says a Platform role is for named people only. Only spaces-reader is refused (VALIDATION), and
+  // that is rule 3, not rule 2. The rule of 027 stays as the body.
+  test.skip.each(PLATFORM_FAMILY)('negative: %s granted to an organization — refused for the holder kind, organization not listed', async role => {
+    // Control: the same Roles Admin gives the same organisation a Feature role.
+    expect((await setPlatformRoles(org.id, [PlatformRole.FEATURE_BETA_TESTER], rolesAdmin.actor)).error).toBeUndefined();
+    try {
+      const refused = await setPlatformRoles(org.id, [PlatformRole.FEATURE_BETA_TESTER, role], rolesAdmin.actor);
+      expect(errorCode(refused)).toBe(PhoenixErrorCode.VALIDATION);
+      expect(await listed(role)).toBe(false);
+    } finally {
+      await setPlatformRoles(org.id, [], ADMIN);
+    }
+  });
+
+  // Same ruling as above, and PHOENIX GAP: a refused assignment is not recorded (see R1).
+  test.skip('negative: rejection audit record for the organization', async () => {
+    await expectRefusalRecorded(org.id, () => setPlatformRoles(org.id, [SUPPORT], rolesAdmin.actor));
+  });
+});
+
+describe('R3.spaces-reader-service-account', () => {
+  // PHOENIX DEFECT: NO_SERVICE_PROFILE (rules.support.ts) — no account can be marked, so nobody can hold the role.
+  test.skip(`positive: a service account is granted Spaces Reader and reads a private space (${NO_SERVICE_PROFILE})`, async () => {
+    const service = await subject('r3-service');
+    const space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
+    // Control: without the role the private space is closed to it.
+    expect((await readSpace(space.id, service.actor)).data?.node ?? null).toBeNull();
+    ok(await setSetting(service.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
+
+    expect((await setPlatformRoles(service.id, [SPACES_READER], rolesAdmin.actor)).error).toBeUndefined();
+
+    expect(await rolesOf(service.actor)).toEqual([SPACES_READER]);
+    expect((await readSpace(space.id, service.actor)).data?.node).toMatchObject({ id: space.id });
   });
 
   test('negative: a human target — refused by rule 3, not a holder', async () => {
-    const role = 'PLATFORM_SPACES_READER';
-    const before = await accessOf(human.token);
+    const human = await subject('r3-human');
+    const before = await accessOf(human.actor);
 
-    const refused = await assignRole(rolesAdmin, role, human.id);
+    expect(errorCode(await setPlatformRoles(human.id, [SPACES_READER], rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
+    expect(errorCode(await setOneRole(human.id, SPACES_READER, true, rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
 
-    expect(refused.kind, describeOutcome(refused)).toBe('denied');
-    expectGenericRefusal(refused);
-    expect(await accessOf(human.token)).toEqual(before);
-    expect(await holdersOf(rolesAdmin, role)).not.toContain(human.id);
+    expect(await accessOf(human.actor)).toEqual(before);
+    expect(await isListed(SPACES_READER, human)).toBe(false);
+    // Control: the refusal is about this role — the same Roles Admin gives the same person another Platform role.
+    expect((await setPlatformRoles(human.id, [SUPPORT], rolesAdmin.actor)).error).toBeUndefined();
+    expect(await rolesOf(human.actor)).toEqual([SUPPORT]);
   });
 
-  mcpTest('negative: the refusal is recorded against the target', () =>
-    expectRecorded(
-      ctx.tokens.PLATFORM_AUDIT_READER,
-      human.id,
-      () => assignRole(rolesAdmin, 'PLATFORM_SPACES_READER', human.id),
-      { newest: rejectedGrant('spaces-reader-service-account') }
-    )
-  );
-});
-
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R4.audit-reader-exclusion', () => {
-  test('positive: an Audit Reader is granted a Feature role — the boundary of the exclusion', async () => {
-    try {
-      await orThrow(
-        'make the subject an Audit Reader',
-        assignRole(rolesAdmin, 'PLATFORM_AUDIT_READER', service.id)
-      );
-      const granted = await assignRole(
-        rolesAdmin,
-        'FEATURE_VIRTUAL_ASSISTANT',
-        service.id
-      );
-      expect(granted.kind, describeOutcome(granted)).toBe('ok');
-      expect((await accessOf(service.token)).myRoles).toEqual([
-        'FEATURE_VIRTUAL_ASSISTANT',
-        'PLATFORM_AUDIT_READER',
-        'REGISTERED',
-      ]);
-    } finally {
-      await revokeAllRoles(rolesAdmin, service);
-    }
-  });
-
-  test.each(EXCLUDED_BY_AUDIT_READER)(
-    'negative: direction 1 — a %s holder is refused Audit Reader, state unchanged',
-    async held => {
-      try {
-        await orThrow(`grant ${held}`, assignRole(rolesAdmin, held, holder.id));
-        const before = await accessOf(holder.token);
-
-        const refused = await assignRole(
-          rolesAdmin,
-          'PLATFORM_AUDIT_READER',
-          holder.id
-        );
-
-        expect(refused.kind, describeOutcome(refused)).toBe('denied');
-        expectGenericRefusal(refused);
-        expect(await accessOf(holder.token)).toEqual(before);
-        expect(
-          await holdersOf(rolesAdmin, 'PLATFORM_AUDIT_READER')
-        ).not.toContain(holder.id);
-      } finally {
-        await revokeAllRoles(rolesAdmin, holder);
-      }
-    }
-  );
-
-  test.each(EXCLUDED_BY_AUDIT_READER)(
-    'negative: direction 2 — an Audit Reader is refused %s, state unchanged',
-    async wanted => {
-      try {
-        await orThrow(
-          'make the subject an Audit Reader',
-          assignRole(rolesAdmin, 'PLATFORM_AUDIT_READER', service.id)
-        );
-        const before = await accessOf(service.token);
-
-        const refused = await assignRole(rolesAdmin, wanted, service.id);
-
-        expect(refused.kind, describeOutcome(refused)).toBe('denied');
-        expectGenericRefusal(refused);
-        expect(await accessOf(service.token)).toEqual(before);
-        expect(await holdersOf(rolesAdmin, wanted)).not.toContain(service.id);
-      } finally {
-        await revokeAllRoles(rolesAdmin, service);
-      }
-    }
-  );
-
-  mcpTest(
-    'negative: direction 1 — the refusal is recorded against the holder',
-    async () => {
-      try {
-        await orThrow(
-          'grant a Platform role',
-          assignRole(rolesAdmin, 'PLATFORM_SUPPORT', holder.id)
-        );
-        await expectRecorded(
-          ctx.tokens.PLATFORM_AUDIT_READER,
-          holder.id,
-          () => assignRole(rolesAdmin, 'PLATFORM_AUDIT_READER', holder.id),
-          { newest: rejectedGrant('audit-reader-exclusion') }
-        );
-      } finally {
-        await revokeAllRoles(rolesAdmin, holder);
-      }
-    }
-  );
-
-  mcpTest(
-    'negative: direction 2 — the refusal is recorded against the Audit Reader',
-    async () => {
-      try {
-        await orThrow(
-          'make the subject an Audit Reader',
-          assignRole(rolesAdmin, 'PLATFORM_AUDIT_READER', service.id)
-        );
-        await expectRecorded(
-          ctx.tokens.PLATFORM_AUDIT_READER,
-          service.id,
-          () => assignRole(rolesAdmin, 'PLATFORM_SUPPORT', service.id),
-          { newest: rejectedGrant('audit-reader-exclusion') }
-        );
-      } finally {
-        await revokeAllRoles(rolesAdmin, service);
-      }
-    }
-  );
-});
-
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R5.last-roles-admin', () => {
-  test('positive: with other holders present, revoking one Roles Admin succeeds', async () => {
-    const role = 'PLATFORM_ROLES_ADMIN';
-    await orThrow('grant', assignRole(ctx.bootstrapToken, role, human.id));
-    try {
-      const holders = await holdersOf(rolesAdmin, role);
-      expect(holders).toContain(human.id);
-      expect(holders.length).toBeGreaterThan(1);
-    } finally {
-      const revoked = await removeRole(ctx.bootstrapToken, role, human.id);
-      expect(revoked.kind, describeOutcome(revoked)).toBe('ok');
-    }
-    expect(await holdersOf(rolesAdmin, role)).not.toContain(human.id);
-    expect((await accessOf(human.token)).myRoles).toEqual(['REGISTERED']);
+  // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  test.skip('negative: the refusal is recorded against the target', async () => {
+    const human = await subject('r3-recorded');
+    await expectRefusalRecorded(human.id, () => setPlatformRoles(human.id, [SPACES_READER], rolesAdmin.actor));
   });
 });
 
-// PHOENIX GAP: written against legacy assign/removePlatformRoleToUser and organization holders. The Phoenix rules (roles-admin only, never oneself → FORBIDDEN, audit-reader exclusive → VALIDATION, spaces-reader needs a service profile → VALIDATION, and the marker cannot be written: PHOENIX DEFECT, see global-setup.ts) were probed live 2026-12-03 and are proven by roles/* (A1/A2 rows); organizations cannot be created.
-describe.skip('R6.self-assignment', () => {
+describe('R4.audit-reader-exclusion', () => {
+  /** Holds one Platform role at a time (direction 1). */
+  let other: Subject;
+  /** Holds Audit Reader for the whole block (direction 2); no case changes that. */
+  let reader: Subject;
+
   beforeAll(async () => {
-    for (const admin of [adminOne, adminTwo]) {
-      await orThrow(
-        'make a disposable Roles Admin',
-        assignRole(ctx.bootstrapToken, 'PLATFORM_ROLES_ADMIN', admin.id)
-      );
-    }
+    other = await subject('r4-other');
+    reader = await holder('r4-reader', AUDIT_READER);
+  }, 120_000);
+
+  test('positive: an Audit Reader is granted a Feature role — the boundary of the exclusion', async () => {
+    const both = await holder('r4-boundary', AUDIT_READER);
+
+    expect((await setOneRole(both.id, PlatformRole.FEATURE_VIRTUAL_ASSISTANT, true, rolesAdmin.actor)).error).toBeUndefined();
+
+    expect(await rolesOf(both.actor)).toEqual([AUDIT_READER, PlatformRole.FEATURE_VIRTUAL_ASSISTANT]);
   });
 
-  afterAll(async () => {
-    for (const admin of [adminOne, adminTwo]) {
-      await revokeAllRoles(ctx.bootstrapToken, admin);
-    }
+  const direction1 = async (held: string) => {
+    ok(await setPlatformRoles(other.id, [held], ADMIN), `give ${held}`);
+    const before = await accessOf(other.actor);
+    expect(before.roles).toEqual([held]);
+
+    expect(errorCode(await setOneRole(other.id, AUDIT_READER, true, rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
+    expect(errorCode(await setPlatformRoles(other.id, [held, AUDIT_READER], rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
+
+    expect(await accessOf(other.actor)).toEqual(before);
+    expect(await isListed(AUDIT_READER, other)).toBe(false);
+  };
+  test.each(HOLDABLE_BESIDE)('negative: direction 1 — a %s holder is refused Audit Reader, state unchanged', direction1);
+  // PHOENIX DEFECT: NO_SERVICE_PROFILE — nobody can hold Spaces Reader, so there is no holder to refuse.
+  test.skip(`negative: direction 1 — a ${SPACES_READER} holder is refused Audit Reader, state unchanged`, async () => {
+    ok(await setSetting(other.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
+    await direction1(SPACES_READER);
   });
 
-  const refusedOnSelf = async (act: () => ReturnType<typeof assignRole>) => {
-    const before = await accessOf(adminOne.token);
+  const direction2 = async (wanted: string) => {
+    const before = await accessOf(reader.actor);
+    expect(before.roles).toEqual([AUDIT_READER]);
 
-    const refused = await act();
+    expect(errorCode(await setOneRole(reader.id, wanted, true, rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
+    expect(errorCode(await setPlatformRoles(reader.id, [AUDIT_READER, wanted], rolesAdmin.actor))).toBe(PhoenixErrorCode.VALIDATION);
 
-    expect(refused.kind, describeOutcome(refused)).toBe('denied');
-    expectGenericRefusal(refused);
-    expect(await accessOf(adminOne.token)).toEqual(before);
+    expect(await accessOf(reader.actor)).toEqual(before);
+    expect(await isListed(wanted, reader)).toBe(false);
+  };
+  // The control of both directions is the positive above: the same Roles Admin does add a role beside Audit Reader
+  // when that role is a Feature role, and (direction 1) each held role was given to this very person.
+  test.each(HOLDABLE_BESIDE)('negative: direction 2 — an Audit Reader is refused %s, state unchanged', direction2);
+  // PHOENIX DEFECT: NO_SERVICE_PROFILE — a person is refused Spaces Reader by rule 3 with the same VALIDATION, so
+  // without a marked account the refusal cannot be told from rule 4's.
+  test.skip(`negative: direction 2 — an Audit Reader is refused ${SPACES_READER}, state unchanged`, async () => {
+    ok(await setSetting(reader.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
+    await direction2(SPACES_READER);
+  });
+
+  // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  test.skip('negative: direction 1 — the refusal is recorded against the holder', async () => {
+    const supportHolder = await holder('r4-recorded-1', SUPPORT);
+    await expectRefusalRecorded(supportHolder.id, () => setOneRole(supportHolder.id, AUDIT_READER, true, rolesAdmin.actor));
+  });
+
+  // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  test.skip('negative: direction 2 — the refusal is recorded against the Audit Reader', async () => {
+    await expectRefusalRecorded(reader.id, () => setOneRole(reader.id, SUPPORT, true, rolesAdmin.actor));
+  });
+});
+
+/**
+ * R5. The refusal itself — taking the role from the LAST Roles Admin — is not tested here and cannot be on a shared
+ * stack: to make a throwaway user the last holder, every other Roles Admin (the platform admin persona, the seeded
+ * role users of every run, other agents' throwaway admins) would have to lose the role first, and if the rule were
+ * broken nobody could give it back. It belongs to the on-demand `exclusive` project (scenario R5, negative half).
+ * What can be shown safely: the platform declares the minimum the rule rests on, and above it a revoke goes through.
+ */
+describe('R5.last-roles-admin', () => {
+  test('positive: with other holders present, revoking one Roles Admin succeeds', async () => {
+    const second = await holder('r5-second', ROLES_ADMIN);
+    expect(await isListed(ROLES_ADMIN, second)).toBe(true);
+    expect(await isListed(ROLES_ADMIN, rolesAdmin)).toBe(true);
+
+    expect((await setPlatformRoles(second.id, [], rolesAdmin.actor)).error).toBeUndefined();
+
+    expect(await rolesOf(second.actor)).toEqual([]);
+    expect(await isListed(ROLES_ADMIN, second)).toBe(false);
+  });
+
+  test('the platform declares a minimum of one holder for Roles Admin and for no other platform role', async () => {
+    const platformId = ok(await readPlatformConfig(ADMIN), 'config').config.platformId;
+    const policies = ok(await readRolePolicies(platformId, ADMIN), 'role policies').rolePolicies;
+
+    const floors = Object.fromEntries(policies.map(policy => [policy.role, policy.minHolders ?? 0]));
+    expect(floors).toEqual(Object.fromEntries(Object.values(PlatformRole).map(role => [role, role === ROLES_ADMIN ? 1 : 0])));
+    // The count behind the floor is live and above it — the revoke in the case above was not the last one.
+    expect(policies.find(policy => policy.role === ROLES_ADMIN)!.holders).toBeGreaterThan(1);
+  });
+});
+
+describe('R6.self-assignment', () => {
+  let adminOne: Subject;
+  let adminTwo: Subject;
+
+  beforeAll(async () => {
+    adminOne = await holder('r6-one', ROLES_ADMIN);
+    adminTwo = await holder('r6-two', ROLES_ADMIN);
+  }, 120_000);
+
+  const refusedOnSelf = async (act: () => ReturnType<typeof setPlatformRoles>) => {
+    const before = await accessOf(adminOne.actor);
+    expect(errorCode(await act())).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(await accessOf(adminOne.actor)).toEqual(before);
   };
 
-  test('negative: a Roles Admin grants itself a Platform role — refused, myRoles unchanged', () =>
-    refusedOnSelf(
-      () => assignRole(adminOne.token, 'PLATFORM_SUPPORT', adminOne.id)
-    ));
+  test('negative: a Roles Admin grants itself a Platform role — refused, myRoles unchanged', async () => {
+    await refusedOnSelf(() => setPlatformRoles(adminOne.id, [ROLES_ADMIN, SUPPORT], adminOne.actor));
+    await refusedOnSelf(() => setOneRole(adminOne.id, SUPPORT, true, adminOne.actor));
+  });
 
-  test('negative: a Roles Admin grants itself a Feature role — refused, myRoles unchanged', () =>
-    refusedOnSelf(
-      () => assignRole(adminOne.token, 'FEATURE_BETA_TESTER', adminOne.id)
-    ));
+  test('negative: a Roles Admin grants itself a Feature role — refused, myRoles unchanged', async () => {
+    await refusedOnSelf(() => setPlatformRoles(adminOne.id, [ROLES_ADMIN, PlatformRole.FEATURE_BETA_TESTER], adminOne.actor));
+    await refusedOnSelf(() => setOneRole(adminOne.id, PlatformRole.FEATURE_BETA_TESTER, true, adminOne.actor));
+  });
 
-  test('negative: a Roles Admin revokes its own role — refused, myRoles unchanged', () =>
-    refusedOnSelf(
-      () => removeRole(adminOne.token, 'PLATFORM_ROLES_ADMIN', adminOne.id)
-    ));
+  test('negative: a Roles Admin revokes its own role — refused, myRoles unchanged', async () => {
+    await refusedOnSelf(() => setPlatformRoles(adminOne.id, [], adminOne.actor));
+    await refusedOnSelf(() => setOneRole(adminOne.id, ROLES_ADMIN, false, adminOne.actor));
+  });
 
   test('positive: the two-person path — a second Roles Admin grants the first the same role', async () => {
-    const role = 'PLATFORM_SUPPORT';
     try {
-      const granted = await assignRole(adminTwo.token, role, adminOne.id);
-      expect(granted.kind, describeOutcome(granted)).toBe('ok');
-      expect((await accessOf(adminOne.token)).myRoles).toEqual([
-        'PLATFORM_ROLES_ADMIN',
-        role,
-        'REGISTERED',
-      ]);
+      expect((await setOneRole(adminOne.id, SUPPORT, true, adminTwo.actor)).error).toBeUndefined();
+      expect(await rolesOf(adminOne.actor)).toEqual([ROLES_ADMIN, SUPPORT]);
     } finally {
-      await orThrow('cleanup', removeRole(adminTwo.token, role, adminOne.id));
+      ok(await setPlatformRoles(adminOne.id, [ROLES_ADMIN], adminTwo.actor), 'take the second role back');
     }
   });
 
-  mcpTest(
-    'negative: a self-grant refusal is recorded against the acting admin itself',
-    () =>
-      expectRecorded(
-        ctx.tokens.PLATFORM_AUDIT_READER,
-        adminOne.id,
-        () => assignRole(adminOne.token, 'PLATFORM_SUPPORT', adminOne.id),
-        { newest: rejectedGrant('self-assignment') }
-      )
-  );
+  // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  test.skip('negative: a self-grant refusal is recorded against the acting admin itself', async () => {
+    await expectRefusalRecorded(adminOne.id, () => setOneRole(adminOne.id, SUPPORT, true, adminOne.actor));
+  });
 });

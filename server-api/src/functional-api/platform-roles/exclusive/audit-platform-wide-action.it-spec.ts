@@ -1,59 +1,39 @@
-import { describe, expect, inject } from 'vitest';
-import {
-  createDisposableUser,
-  deleteDisposableUser,
-} from '../_support/disposable-user';
-import { countFor, mcpTest, recordsFor } from '../_support/mcp-client';
-import { rawRead, rawRequest } from '../_support/raw-request';
-
 /**
- * AR2, the platform-wide half: an operational action with NO subject (a
- * platform authorization reset) must not show up as self-affecting on the
+ * AR2, the platform-wide half (workspace#027 SC-015: "zero false positives — no category writes the actor into the
+ * subject as a placeholder"): an operational action with NO user subject must not show up as self-affecting on the
  * operator who ran it.
  *
- * ON DEMAND ONLY. The reset recomputes every platform policy in place: tests
- * reading a policy meanwhile see it empty, and the reset itself failed with a
- * NOT NULL violation on `authorization_policy.type` when entities were created
- * and deleted beside it. Written and type-checked; NEVER executed as of
- * 2026-09-18.
+ * Phoenix: the operational action is `ops(command: "reindex")` (PLATFORM_OPERATIONS_ADMIN), which audits the
+ * operator's request and, where a search engine is attached, queues a rebuild of the search index through the shared
+ * outbox. ON DEMAND ONLY (project `platform-roles-exclusive`) for that reason. The safe-beside-other-tests half — an
+ * Operations Admin inspecting access on the platform — is in ../audit-records.it-spec.ts.
  */
-const platformRole = (verb: 'assign' | 'remove', role: string) =>
-  `mutation($id: UUID!) { ${verb}PlatformRole${verb === 'assign' ? 'To' : 'From'}User(roleData: { actorID: $id, role: ${role} }) { id } }`;
-const RESET_PLATFORM = 'mutation { authorizationPolicyResetOnPlatform { id } }';
-const ROLES = ['PLATFORM_ROLES_ADMIN', 'PLATFORM_OPERATIONS_ADMIN'];
+import { describe, expect, test } from 'vitest';
+import { execute, PlatformRole as Role, readPlatformConfig, TestUser } from '@alkemio/tests-lib';
+import { platformUser } from '../../_support/platform-users';
+import { auditTrail } from '../_support/audit-assertions';
 
-// PHOENIX GAP: the platform-wide actions it audits (authorization reset, ingest) do not exist on Phoenix.
-describe.skip('AR2.self-affecting-predicate — platform-wide action', () => {
-  mcpTest(
-    'negative: a platform-wide reset writes nothing onto the trail of the operator who ran it',
-    async () => {
-      const ctx = inject('platformRoles');
-      const auditReader = ctx.tokens.PLATFORM_AUDIT_READER;
-      const operator = await createDisposableUser(ctx, 'ar2reset');
-      try {
-        for (const role of ROLES) {
-          await rawRead(ctx.bootstrapToken, platformRole('assign', role), {
-            id: operator.id,
-          });
-        }
-        const before = await countFor(auditReader, operator.id);
+const OPS = 'mutation PlatformWideReindex($command: String!) { ops(command: $command) { command ok auditEntryId } }';
+type Ops = { ops: { command: string; ok: boolean; auditEntryId: string } };
 
-        await rawRead(operator.token, RESET_PLATFORM);
+describe('AR2.self-affecting-predicate — platform-wide action', () => {
+  test('negative: a platform-wide reindex writes nothing onto the trail of the operator who ran it', async () => {
+    const platformId = (await readPlatformConfig(TestUser.GLOBAL_ADMIN)).data!.config.platformId;
+    // A throwaway operator: the request sits on this user's record only, never on a shared role user's.
+    const operator = await platformUser('pr-ar2-reindex', Role.OPERATIONS_ADMIN);
+    const before = await auditTrail({ subject: operator.id });
 
-        expect(await countFor(auditReader, operator.id)).toBe(before);
-        expect(
-          (await recordsFor(auditReader, operator.id)).filter(
-            record => record.initiatorUserId === operator.id
-          )
-        ).toEqual([]);
-      } finally {
-        for (const role of ROLES) {
-          await rawRequest(ctx.bootstrapToken, platformRole('remove', role), {
-            id: operator.id,
-          });
-        }
-        await deleteDisposableUser(ctx, operator);
-      }
-    }
-  );
+    const res = await execute<Ops, { command: string }>(OPS, { command: 'reindex' }, operator.actor);
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+
+    // Control: the request was recorded, as this operator's, about the platform.
+    const made = await auditTrail({ initiator: operator.id });
+    expect(made.map(entry => [entry.id, entry.category, entry.action, entry.subjectId])).toEqual([
+      [res.data!.ops.auditEntryId, 'platform_operations', 'reindex', platformId],
+    ]);
+
+    // Nothing landed on the operator's own trail, and the self-affecting predicate returns nothing.
+    expect(await auditTrail({ subject: operator.id })).toEqual(before);
+    expect(await auditTrail({ subject: operator.id, initiator: operator.id })).toEqual([]);
+  });
 });

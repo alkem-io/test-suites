@@ -1,18 +1,21 @@
 import {
   createPost,
   execute,
+  readAuditEntries,
   readViewer,
   registerTestUser,
   setPlatformRoles,
+  setSetting,
   TestUser,
   type GraphqlActor,
   type GraphqlResult,
 } from '@alkemio/tests-lib';
 import { expect, inject } from 'vitest';
 import type { PhoenixFixtures } from './global-setup';
+import { PLATFORM_ROLES } from '../capabilities.data';
 import type { CapabilityGroupId, PlatformRole } from '../capabilities.data';
 import { phoenixPlatformRole } from '../../platform/authorization-platform-mutation';
-import { PHOENIX_ADMIN_INVOCATIONS } from './phoenix-invocations-admin';
+import { cleanupAdminCreated, featureRoleOrganization, PHOENIX_ADMIN_INVOCATIONS, virtualContributorFor } from './phoenix-invocations-admin';
 
 /**
  * The capabilities of `capabilities.data.ts` re-expressed against Phoenix.
@@ -21,7 +24,9 @@ import { PHOENIX_ADMIN_INVOCATIONS } from './phoenix-invocations-admin';
  * only a roles-admin for Platform roles, also a users-admin for Feature roles, never on oneself), the holder lists as
  * the admin actor listing `actors(filter:{ types, platformRole })`, the audit trail `auditEntries` (audit-reader
  * only) and `viewer.platformRoles/platformPrivileges`. A refusal answers FORBIDDEN or NOT_FOUND with a generic message
- * (FC-D36: a caller without the privilege is answered not-found).
+ * (FC-D36: a caller without the privilege is answered not-found). Since develop d455e66 there is also
+ * `setPlatformRole(actor, role, held)` (one holding at a time, same gate, probed 2026-12-08); the capability table has no
+ * row for it, so no cell calls it.
  *
  * Each invocation: `prepare` (as the admin persona, may be shared by both halves), ONE `call` as the role user, and
  * for a positive a `verify` that reads the declared effect back. Every capability without an entry here is skipped
@@ -99,14 +104,15 @@ const HOLDERS = `query Holders($role: String!) {
   actors(filter: { types: ["user"], platformRole: $role }, first: 100) { edges { node { id } } }
 }`;
 
-/** PHOENIX DEFECT shared by both holder-list families (see `holderListDefect`). */
-const holderListDefect = (family: string) => ({
+/** PHOENIX DEFECT shared by both holder-list families. */
+const holderListDefect = (family: string, kind = 'user') => ({
   half: 'positive' as const,
   note:
-    `PHOENIX DEFECT: the ${family} holder list (actors(filter:{types:["user"], platformRole})) answers FORBIDDEN to ` +
+    `PHOENIX DEFECT: the ${family} holder list (actors(filter:{types:["${kind}"], platformRole})) answers FORBIDDEN to ` +
     'this role although its viewer.platformPrivileges list PLATFORM_ROLE_HOLDERS_READ / FEATURE_ROLE_HOLDERS_READ: the ' +
-    'admin listing also demands the user-listing privilege (PLATFORM_LIST_USERS), which only users-admin holds. ' +
-    'Reproduced 2026-12-03 with fresh single-role users.',
+    `admin listing also demands the ${kind}-listing privilege (PLATFORM_LIST_${kind === 'user' ? 'USERS' : 'ORGANIZATIONS'}), which ` +
+    `${kind === 'user' ? 'only users-admin holds' : 'none of the three holder-list roles holds'}. ` +
+    'First seen 2026-12-03; still so 2026-12-08 on develop d455e66 with fresh single-role users.',
 });
 
 const holdersInvocation = (role: string, family: 'Platform' | 'Feature'): PhoenixInvocation => ({
@@ -122,6 +128,35 @@ const holdersInvocation = (role: string, family: 'Platform' | 'Feature'): Phoeni
   defects: {
     PLATFORM_ROLES_ADMIN: holderListDefect(family),
     PLATFORM_AUDIT_READER: holderListDefect(family),
+  },
+});
+
+/**
+ * A20 / A20b organisation holders: the same listing asked for organisations. Only a Feature role can sit on an
+ * organisation (`setPlatformRoles(<organisation>, …)`), so the Platform-role list is asserted EMPTY (the table's own
+ * oracle) and the Feature-role list must contain the organisation `phoenix-invocations-admin.ts` granted the role to.
+ */
+const HOLDER_ORGANIZATIONS = `query HolderOrganizations($role: String!) {
+  actors(filter: { types: ["organization"], platformRole: $role }, first: 100) { edges { node { id } } }
+}`;
+const organizationHoldersInvocation = (role: string, family: 'Platform' | 'Feature'): PhoenixInvocation => ({
+  gate: 'actors',
+  call: async caller => {
+    const holder = family === 'Feature' ? await featureRoleOrganization() : undefined;
+    return {
+      target: holder ? { id: holder, actor: TestUser.GLOBAL_ADMIN } : undefined,
+      result: await execute<{ actors: { edges: { node: { id: string } }[] } }, { role: string }>(HOLDER_ORGANIZATIONS, { role }, caller),
+    };
+  },
+  verify: async ({ result, target }) => {
+    const ids = (result.data as { actors: { edges: { node: { id: string } }[] } }).actors.edges.map(e => e.node.id);
+    if (target) expect(ids).toContain(target.id);
+    else expect(ids).toEqual([]);
+  },
+  defects: {
+    PLATFORM_ROLES_ADMIN: holderListDefect(family, 'organization'),
+    PLATFORM_AUDIT_READER: holderListDefect(family, 'organization'),
+    ...(family === 'Feature' ? { PLATFORM_USERS_ADMIN: holderListDefect(family, 'organization') } : {}),
   },
 });
 
@@ -151,6 +186,7 @@ const adminPost = async (parent: () => string, label: string) => {
 export const cleanupCreated = async (): Promise<void> => {
   for (const id of created) await execute(DELETE_POST, { id }, TestUser.GLOBAL_ADMIN);
   created.clear();
+  await cleanupAdminCreated();
 };
 
 const sharedPosts = new Map<string, ReturnType<typeof adminPost>>();
@@ -185,33 +221,198 @@ const deletePostInvocation = (key: string, parent: () => string): PhoenixInvocat
   verify: expectGone,
 });
 
+/** The role a caller of this suite acts as (its e-mail is in the run context), and that role user's id. */
+const callerId = (caller: GraphqlActor): string => {
+  const ctx = inject('platformRoles');
+  const email = (caller as { email?: string }).email;
+  const role = PLATFORM_ROLES.find(r => ctx.emails[r] === email);
+  if (!role) throw new Error(`set-up: ${JSON.stringify(email)} is not a role user of this run`);
+  return ctx.userIds[role];
+};
+
+/**
+ * The audit trail as the independent read of a platform-configuration write that has no read field. Read as this run's
+ * Platform Audit Reader (the admin persona cannot hold that role: it excludes every other Platform role).
+ */
+const configurationChangesBy = async (initiator: string) => {
+  const reader = { email: inject('platformRoles').emails.PLATFORM_AUDIT_READER! };
+  const read = await readAuditEntries({ initiator, category: 'platform_configuration', first: 1 }, reader);
+  if (read.error) throw new Error(`audit read: ${JSON.stringify(read.error)}`);
+  const page = read.data.auditEntries;
+  return { total: page.totalCount ?? 0, newest: page.edges[0]?.node as { action: string; outcome?: string | null; payload: Record<string, unknown> } | undefined };
+};
+
 /**
  * A10: the platform settings are one declared setting `core.platform_settings` on the platform
- * (`{ iframe_allowlist, notificationEmailBlacklist }`, write privilege PLATFORM_SETTINGS_ADMIN), written whole with
- * `setSettings`. The value names a run-unique probe so an unexpected success would be visible.
+ * (`{ iframe_allowlist, notificationEmailBlacklist }`, write privilege PLATFORM_SETTINGS_ADMIN). Since develop d455e66
+ * they are written with `setAttribute` (each key given replaces that list; a key left out keeps its value);
+ * `setSettings` on the platform id still answers NOT_FOUND to a settings-admin. Seen 2026-12-08 on develop d455e66.
+ *
+ * - The iframe allow-list is read back from the public `config.iframeAllowlist`, which follows the write within about a
+ *   second (polled). A positive adds or removes ONE run-unique entry and leaves the list as it found it.
+ * - PHOENIX GAP: the notification e-mail blacklist has no read field. Its positives are verified through the audit
+ *   trail (one more `platform_configuration` / `platform_settings` entry by the caller, outcome `configuration_changed`);
+ *   the entry's payload is empty, so the written VALUE is not read back. A write replaces the whole list, so these two
+ *   positives empty the blacklist — nothing else in the suite uses it, and on an environment with real entries they
+ *   must not run (needs a ruling, reported to the lead).
  */
-const PLATFORM_SETTINGS =
-  'mutation($id: UUID!, $v: JSON!) { setSettings(id: $id, namespace: "core", name: "platform_settings", value: $v) { id } }';
-const platformSettingsDefect = {
-  PLATFORM_SETTINGS_ADMIN: {
-    half: 'positive' as const,
-    note:
-      'PHOENIX DEFECT: a settings-admin writing core.platform_settings (setSettings on the platform id) is answered ' +
-      'NOT_FOUND although its viewer.platformPrivileges list PLATFORM_SETTINGS_ADMIN (it holds no READ on the platform ' +
-      'node); even the admin persona, holding settings-admin plus READ, gets VALIDATION "invalid" for a real change ' +
-      '({iframe_allowlist:["https://probe.example.org"]}), so the platform settings cannot be written at all. ' +
-      'Reproduced 2026-12-03.',
+const SET_ATTRIBUTE = 'mutation($input: SetAttributeInput!) { setAttribute(input: $input) { id } }';
+const writePlatformSettings = (value: Record<string, string[]>, actor: GraphqlActor) =>
+  execute(SET_ATTRIBUTE, { input: { entity: fixtures().platformId, namespace: 'core', name: 'platform_settings', value } }, actor);
+const iframeAllowlist = async (): Promise<string[]> => {
+  const read = await execute<{ config: { iframeAllowlist: string[] } }, Record<string, never>>(
+    'query { config { iframeAllowlist } }',
+    {},
+    TestUser.GLOBAL_ADMIN
+  );
+  if (read.error || !read.data) throw new Error(`config read: ${JSON.stringify(read.error)}`);
+  return read.data.config.iframeAllowlist;
+};
+const PROBE_HOST = 'pr-probe-';
+const probeTag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const adminWrites = async (value: Record<string, string[]>) => {
+  const written = await writePlatformSettings(value, TestUser.GLOBAL_ADMIN);
+  if (written.error) throw new Error(`set-up: platform settings: ${JSON.stringify(written.error)}`);
+};
+
+type IframeTarget = { id: string; actor: GraphqlActor; base: string[] };
+const iframeInvocation = (mode: 'add' | 'remove'): PhoenixInvocation => ({
+  gate: 'setAttribute',
+  call: async (caller, fresh) => {
+    const probe = `https://${PROBE_HOST}${probeTag()}.example.org`;
+    // Entries an interrupted earlier run left behind are dropped with the next write.
+    const base = (await iframeAllowlist()).filter(url => !url.includes(PROBE_HOST));
+    if (mode === 'remove' && fresh) {
+      await adminWrites({ iframe_allowlist: [...base, probe] });
+      await expect.poll(iframeAllowlist, { timeout: 15_000 }).toContain(probe);
+    }
+    const value = mode === 'add' ? [...base, probe] : base;
+    return { target: { id: probe, actor: TestUser.GLOBAL_ADMIN, base } as IframeTarget, result: await writePlatformSettings({ iframe_allowlist: value }, caller) };
+  },
+  verify: async ({ target }) => {
+    const { id: probe, base } = target as IframeTarget;
+    if (mode === 'remove') {
+      await expect.poll(iframeAllowlist, { timeout: 15_000 }).not.toContain(probe);
+      return;
+    }
+    await expect.poll(iframeAllowlist, { timeout: 15_000 }).toContain(probe);
+    await adminWrites({ iframe_allowlist: base });
+    await expect.poll(iframeAllowlist, { timeout: 15_000 }).not.toContain(probe);
+  },
+});
+
+type AuditedTarget = { id: string; actor: GraphqlActor; initiator: string; before: number };
+const blacklistInvocation = (mode: 'add' | 'remove'): PhoenixInvocation => ({
+  gate: 'setAttribute',
+  call: async (caller, fresh) => {
+    const probe = `${PROBE_HOST}${probeTag()}@example.org`;
+    if (mode === 'remove' && fresh) await adminWrites({ notificationEmailBlacklist: [probe] });
+    const initiator = fresh ? callerId(caller) : '';
+    const before = fresh ? (await configurationChangesBy(initiator)).total : 0;
+    return {
+      target: { id: probe, actor: TestUser.GLOBAL_ADMIN, initiator, before } as AuditedTarget,
+      result: await writePlatformSettings({ notificationEmailBlacklist: mode === 'add' ? [probe] : [] }, caller),
+    };
+  },
+  verify: async ({ target }) => {
+    const { initiator, before } = target as AuditedTarget;
+    const after = await configurationChangesBy(initiator);
+    expect(after.total).toBe(before + 1);
+    expect(after.newest).toMatchObject({ action: 'platform_settings', outcome: 'configuration_changed' });
+    if (mode === 'add') await adminWrites({ notificationEmailBlacklist: [] });
+  },
+});
+
+/**
+ * A10 well-known virtual contributor: `setPlatformWellKnownVirtualContributor` (new on develop d455e66). The cell maps
+ * STEWARD_OWNERSHIP_EXPERT, never CHAT_GUIDANCE (that one is the live guidance pointer every chat test depends on).
+ * Read back twice: the mutation answers the mappings after the write, and the audit trail holds the caller's
+ * `well_known_virtual_contributor` entry naming the marker and the chosen virtual contributor.
+ * PHOENIX GAP: the mapping has no read field and no way to clear it, so the positive cannot put the old value back; the
+ * marker stays on a throwaway virtual contributor (needs a ruling, reported to the lead).
+ */
+const WELL_KNOWN = `mutation($mapping: SetPlatformWellKnownVirtualContributorInput!) {
+  setPlatformWellKnownVirtualContributor(mappingData: $mapping) { mappings { wellKnown virtualContributorID } }
+}`;
+const STEWARD = 'STEWARD_OWNERSHIP_EXPERT';
+const wellKnownInvocation: PhoenixInvocation = {
+  gate: 'setPlatformWellKnownVirtualContributor',
+  call: async (caller, fresh) => {
+    const agent = await virtualContributorFor('a10-well-known', fresh);
+    const initiator = fresh ? callerId(caller) : '';
+    const before = fresh ? (await configurationChangesBy(initiator)).total : 0;
+    return {
+      target: { id: agent, actor: TestUser.GLOBAL_ADMIN, initiator, before } as AuditedTarget,
+      result: await execute(WELL_KNOWN, { mapping: { wellKnown: STEWARD, virtualContributorID: agent } }, caller),
+    };
+  },
+  verify: async ({ target, result }) => {
+    const { id: agent, initiator, before } = target as AuditedTarget;
+    const mappings = (result.data as { setPlatformWellKnownVirtualContributor: { mappings: unknown[] } }).setPlatformWellKnownVirtualContributor.mappings;
+    expect(mappings).toContainEqual({ wellKnown: STEWARD, virtualContributorID: agent });
+    const after = await configurationChangesBy(initiator);
+    expect(after.total).toBe(before + 1);
+    expect(after.newest).toMatchObject({ action: 'well_known_virtual_contributor', payload: { marker: STEWARD, actor: agent } });
   },
 };
-const platformSettingsInvocation = (value: () => Record<string, string[]>): PhoenixInvocation => ({
+
+/**
+ * A11: of the operational machinery Phoenix serves one command through `ops`: `reindex` (PLATFORM_OPERATIONS_ADMIN). Its
+ * positive is `exclusive` in the table (it rebuilds the search index) and does not run here; the control for these
+ * refusals was a single probe on 2026-12-08 (develop d455e66): an operations-admin is answered
+ * `{ command: "reindex", ok: false }` with an audit entry on a stack without search, every other role FORBIDDEN.
+ */
+const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
+
+/**
+ * A16: reading across spaces, observed as the legacy oracle did — the CONTENT of a private space the caller is no member
+ * of (`spacePosts`), not the space's face. Platform Resource Admin holds READ on the space it moves but is answered an
+ * empty list (it does not see inside); that counts as refused, exactly the 027 ruling quoted in the table.
+ */
+const SPACE_POSTS = 'query($space: UUID!) { spacePosts(space: $space, first: 100) { edges { node { id } } } }';
+const postsIn = (call: PhoenixCall): string[] =>
+  (call.result.data as { spacePosts?: { edges: { node: { id: string } }[] } } | undefined)?.spacePosts?.edges.map(e => e.node.id) ?? [];
+
+/**
+ * A21: the service-profile marker is the setting `core.service_profile` on a user. It has no read field; its one visible
+ * effect is that only a marked user can be granted Platform Spaces Reader.
+ */
+const SPACES_READER = phoenixPlatformRole('PLATFORM_SPACES_READER');
+const SERVICE_PROFILE_DEFECT = {
+  PLATFORM_ROLES_ADMIN: {
+    half: 'positive' as const,
+    note:
+      'PHOENIX DEFECT: setSettings(<user>, "core", "service_profile", …) answers FORBIDDEN to a roles-admin although its ' +
+      'viewer.platformPrivileges list SET_SERVICE_PROFILE — the write demands the privilege on the user node, it is ' +
+      'granted on the platform (and setAttribute answers UNAVAILABLE for this setting). Every other role is refused ' +
+      'too, so the refusals of this row pass without a working control. First seen 2026-12-03; still so 2026-12-08 on ' +
+      'develop d455e66.',
+  },
+};
+const serviceProfileInvocation = (marked: boolean): PhoenixInvocation => ({
   gate: 'setSettings',
-  call: async caller => ({
-    result: await execute(PLATFORM_SETTINGS, { id: fixtures().platformId, v: value() }, caller),
-  }),
-  defects: platformSettingsDefect,
+  call: async (caller, fresh) => {
+    const target = await targetFor(`service-profile:${marked}`, [], fresh);
+    // Clearing needs a marked user; the refusals share an unmarked one (they change nothing).
+    if (!marked && fresh) {
+      const set = await setSetting(target.id, 'core', 'service_profile', true, TestUser.GLOBAL_ADMIN);
+      if (set.error) throw new Error(`set-up: mark the target as a service profile: ${JSON.stringify(set.error)}`);
+    }
+    return { target, result: await setSetting(target.id, 'core', 'service_profile', marked, caller) };
+  },
+  verify: async ({ target }) => {
+    const granted = await setPlatformRoles(target!.id, [SPACES_READER], TestUser.GLOBAL_ADMIN);
+    if (marked) {
+      expect(granted.error, JSON.stringify(granted.error)).toBeUndefined();
+      expect(await rolesOf(target!.actor)).toEqual([SPACES_READER]);
+      await setPlatformRoles(target!.id, [], TestUser.GLOBAL_ADMIN);
+    } else {
+      expect(granted.error?.errors.map(e => e.code)).toEqual(['VALIDATION']);
+      expect(await rolesOf(target!.actor)).toEqual([]);
+    }
+  },
+  defects: SERVICE_PROFILE_DEFECT,
 });
-const probeUrl = () => [`https://pr-probe-${Date.now().toString(36)}.example.org`];
-const probeEmail = () => [`pr-probe-${Date.now().toString(36)}@example.org`];
 
 const SPACE_PRIVILEGES = 'query($id: UUID!) { node(id: $id) { ... on Space { can { privileges } } } }';
 const privilegesIn = (call: PhoenixCall): string[] =>
@@ -241,17 +442,31 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
   'A8.deleteCallout': deletePostInvocation('callout', () => fixtures().spaceId),
   'A8.deleteContribution': deletePostInvocation('contribution', () => fixtures().collectionId),
 
-  'A10.updatePlatformSettings': platformSettingsInvocation(() => ({ iframe_allowlist: probeUrl() })),
-  'A10.addIframeAllowedURL': platformSettingsInvocation(() => ({ iframe_allowlist: probeUrl() })),
-  'A10.removeIframeAllowedURL': platformSettingsInvocation(() => ({ iframe_allowlist: [] })),
-  'A10.addNotificationEmailToBlacklist': platformSettingsInvocation(() => ({
-    iframe_allowlist: [],
-    notificationEmailBlacklist: probeEmail(),
-  })),
-  'A10.removeNotificationEmailFromBlacklist': platformSettingsInvocation(() => ({
-    iframe_allowlist: [],
-    notificationEmailBlacklist: [],
-  })),
+  'A10.updatePlatformSettings': iframeInvocation('add'),
+  'A10.addIframeAllowedURL': iframeInvocation('add'),
+  'A10.removeIframeAllowedURL': iframeInvocation('remove'),
+  'A10.addNotificationEmailToBlacklist': blacklistInvocation('add'),
+  'A10.removeNotificationEmailFromBlacklist': blacklistInvocation('remove'),
+  'A10.setPlatformWellKnownVirtualContributor': wellKnownInvocation,
+
+  'A11.adminSearchIngestFromScratch': {
+    gate: 'ops',
+    call: async caller => ({ result: await execute(OPS, { command: 'reindex' }, caller) }),
+  },
+
+  'A16.createPlatformRolesAccess': {
+    gate: 'spacePosts',
+    call: async caller => ({ result: await execute(SPACE_POSTS, { space: fixtures().spaceId }, caller) }),
+    // The admin persona's collection callout is among what the reader is served.
+    verify: async call => expect(postsIn(call)).toContain(fixtures().collectionId),
+    refused: call => isDenied(call.result, 'spacePosts') || (!call.result.error && !postsIn(call).includes(fixtures().collectionId)),
+  },
+
+  'A20.organizationsInRole': organizationHoldersInvocation('support', 'Platform'),
+  'A20b.organizationsInRole': organizationHoldersInvocation('feature-beta-tester', 'Feature'),
+
+  'A21.updateUser#0': serviceProfileInvocation(true),
+  'A21.updateUser#1': serviceProfileInvocation(false),
 
   // A15 support flag: the legacy query answered the privileges Platform Support gets in a space; on Phoenix that is
   // the support user's own `can` on a space with `allow_platform_support_as_admin` on — admin rights (GRANT) for
@@ -298,33 +513,62 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
       ),
     }),
   },
+  // A17: the same for an actor's handle (`updateActor(handle)`, served since develop d455e66): only the actor itself
+  // renames. The target is a throwaway user.
+  'A17.updateActorNameID': {
+    gate: 'updateActor',
+    call: async (caller, fresh) => {
+      const target = await targetFor('rename-actor', [], fresh);
+      return {
+        target,
+        result: await execute(
+          'mutation($id: UUID!, $handle: String) { updateActor(id: $id, handle: $handle) { id } }',
+          { id: target.id, handle: `pr-renamed-${probeTag()}` },
+          caller
+        ),
+      };
+    },
+    defects: {
+      PLATFORM_CONTENT_FULL_ACCESS: {
+        half: 'negative',
+        note:
+          "UNSIGNED DEVIATION: Platform Content Full Access renames another user's handle (updateActor(handle) succeeds; " +
+          'an organisation likewise). 027 A17 / FR-020 lets no global role rename an entity it does not administer, and ' +
+          'the change ledger has no row for it. Seen 2026-12-08 on develop d455e66.',
+      },
+    },
+  },
   ...PHOENIX_ADMIN_INVOCATIONS,
 };
 
-/** Why a group's capabilities have no Phoenix invocation (PHOENIX GAP unless stated otherwise). */
+/**
+ * Per group: what runs, and why each capability WITHOUT a Phoenix invocation has none. Every "PHOENIX GAP" below was
+ * checked against the schema (internal/adapter/graphql/schema/*.graphql) and, where a surface could be tried, by a live
+ * call — seen 2026-12-08 on develop d455e66.
+ */
 export const GROUP_GAPS: Record<CapabilityGroupId, string> = {
-  A1: 'PHOENIX GAP: grantCredentialToActor / revokeCredentialFromActor do not exist; setPlatformRoles is the one assignment surface (covered by #0/#1).',
+  A1: 'Assign / revoke run (setPlatformRoles). PHOENIX GAP: grantCredentialToActor / revokeCredentialFromActor — there is no generic credential mutation; the nearest surface, setRoles(<platform id>, <user>, ["support"]), answers VALIDATION "invalid" to every caller, the admin persona included, so there is no gate to test. (setPlatformRole(actor, role, held), new on d455e66, is a second assignment surface with the same gate; the table has no row for it.)',
   A2: "Both user and organisation rows run (setPlatformRoles on the actor's id).",
-  A3: 'PHOENIX GAP: no authorization-policy or license reset mutations (Phoenix evaluates live grants; no stored policies).',
-  A4: 'adminUserEmailChange runs (adminChangeEmail). PHOENIX GAP: no drift-resolve mutation.',
-  A5: "deleteUser (parkActor SCRUB), adminUserAccountDelete (parkActor KEPT) and adminRevokeMcpApiKey (revokeApiKey) run. PHOENIX GAP: no identity-only delete and no read of another user's keys (keys are read by their owner).",
+  A3: 'PHOENIX GAP, all ten rows: no authorization-policy or licence reset mutation in the schema, and ops(command) serves "reindex", "delete-identity" and "outbox-replay" only (any other command: VALIDATION). Phoenix evaluates live grants; there are no stored policies to reset.',
+  A4: 'adminUserEmailChange runs (adminChangeEmail). PHOENIX GAP: adminUserEmailChangeDriftResolve — no drift-resolve mutation or ops command.',
+  A5: 'All five rows run: deleteUser (parkActor SCRUB), adminUserAccountDelete (parkActor KEPT), adminIdentityDeleteKratosIdentity (ops "delete-identity"), mcpApiKeys (User.apiKeys) and adminRevokeMcpApiKey (revokeApiKey).',
   A6: 'Both rows run (createOrganization, parkActor SCRUB); see ORG_DELETE in phoenix-invocations-admin.ts for the cells that differ.',
-  A7: "Pack, hub, createTemplate, updateTemplate and deleteTemplate run on an organisation's library. PHOENIX GAP: no capture from a space (createTemplateFromSpace / FromContentSpace / updateTemplateFromSpace) and no callout template (kind POST answers UNAVAILABLE).",
-  A8: 'deleteCallout / deleteContribution (deletePost) and deleteInnovationPack / deleteInnovationHub (deleteCatalogue) run. PHOENIX GAP: no deleteSpace mutation (only deletePreflight) and no callout publisher mutation.',
-  A9: 'The six space moves (moveSpace) and the four transfers (transfer) run. PHOENIX GAP: movePost to another space answers UNAVAILABLE for the admin persona too (transferCallout, moveContributionToCallout; 2026-12-07); convertVirtualContributorToUseKnowledgeBase not re-expressed in this pass.',
-  A10: 'The settings rows run as setSettings(platform, "core", "platform_settings") (positive: PHOENIX DEFECT, see platformSettingsDefect). PHOENIX GAP: setPlatformWellKnownVirtualContributor — config.pointers.guidanceVirtualContributor is read-only, no mutation.',
-  A11: 'PHOENIX GAP: no operational machinery mutations (ingest, migrations, prune, Matrix housekeeping).',
-  A12: 'Assign and revoke run on an account and on a PUBLIC space (a License Manager is answered NOT_FOUND on a space it cannot read — seen 2026-12-07, not ruled on). PHOENIX GAP: no baseline plan mutation.',
-  A13: 'Create, update and delete of a plan run (upsertPlan / deletePlan). PHOENIX GAP: no credential-rule mutations.',
+  A7: "Pack, hub, createTemplate, createTemplateFromSpace (createTemplate(kind SPACE, source)), updateTemplate, deleteTemplate and updateCallout (a template of kind POST) run on an organisation's library. PHOENIX GAP: createTemplateFromContentSpace — a template has no separate content space, createTemplate(source) is the one capture; updateTemplateFromSpace — updateTemplate takes no source (about, tags, settings, init only).",
+  A8: 'deleteCallout / deleteContribution (deletePost) and deleteInnovationPack / deleteInnovationHub (deleteCatalogue) run. PHOENIX GAP: deleteSpace — no such mutation (VALIDATION: unknown field; parkActor on a space id: VALIDATION), only deletePreflight; updateCalloutPublishInfo — no mutation writes publishedBy / publishedAt (the privilege UPDATE_CALLOUT_PUBLISHER exists in the catalogue and nothing uses it).',
+  A9: 'The six space moves (moveSpace), the four transfers (transfer), convertVirtualContributorToUseKnowledgeBase (convertAgentKnowledge) and moveContributionToCallout (movePost to another callout of the same space) run. PHOENIX GAP: transferCallout — movePost to a parent in another space answers UNAVAILABLE to the admin persona too.',
+  A10: 'All six rows run: the settings as setAttribute(platform, "core", "platform_settings") and setPlatformWellKnownVirtualContributor. PHOENIX GAP inside the group: the e-mail blacklist and the well-known mapping have no read field (their positives are verified through the audit trail, see the comments above).',
+  A11: 'adminSearchIngestFromScratch runs as ops("reindex") (refusals only here; its positive is exclusive). PHOENIX GAP, the other fourteen rows: ops serves "reindex", "delete-identity" and "outbox-replay" only, and the schema has no mutation for collection clean-up, assistant capabilities, notification prune, avatars, geo data, memo / whiteboard migration, template-file repair, bodies of knowledge or Matrix housekeeping.',
+  A12: 'Assign and revoke run on an account and on a PUBLIC space (a License Manager is answered NOT_FOUND on a space it cannot read — seen 2026-12-07, not ruled on). PHOENIX GAP: updateBaselineLicensePlanOnAccount — an account has no baseline plan; plan.graphql offers upsertPlan / deletePlan / assignPlan / revokePlan only.',
+  A13: 'Create, update and delete of a plan run (upsertPlan / deletePlan). PHOENIX GAP, the three credential-rule rows: no licence-policy mutation; the nearest thing, Plan.autoAssignTo, is one more field of upsertPlan and so already behind the gate the three plan rows test.',
   A14: 'Runs as setSpaceStatus(space, demo): the legacy visibility (active / demo / archived) is the space status.',
-  A15: 'Support flag and discussion moderation run. PHOENIX GAP: adminForumRemoveDiscussionCategory — forum categories are fixed seed rows, no category mutation.',
-  A16: 'PHOENIX DEFECT: Platform Spaces Reader cannot be seeded — setSettings(user, "core", "service_profile", true) answers FORBIDDEN to a roles-admin holding SET_SERVICE_PROFILE (see global-setup.ts).',
-  A17: 'updateSpace.nameID runs (updateSpace(handle)). PHOENIX GAP: updateActorNameID — updateActor answers UNAVAILABLE "unavailable" for every caller, the admin persona and a user on itself included (not mounted, 2026-12-03).',
-  A19: 'The audit trail and the e-mail change entries of a user run (auditEntries). PHOENIX GAP: no latest-entry field.',
-  A20: 'PHOENIX GAP: one holder-list surface (actors filter); usersInRoles/organizationsInRole(s)/actorsWithCredential/usersWithAuthorizationCredential do not exist (organizations cannot hold roles yet).',
-  A20b: 'PHOENIX GAP: one holder-list surface (actors filter); the other legacy fields do not exist.',
-  A21: 'PHOENIX DEFECT: the service-profile marker core.service_profile cannot be written (FORBIDDEN for a roles-admin, see global-setup.ts).',
-  A22: 'The three user rows run (setRoles answers an error and adds nobody). PHOENIX GAP: virtual contributors and organisations as direct space members not re-expressed in this pass.',
+  A15: 'Support flag and discussion moderation run. PHOENIX GAP: adminForumRemoveDiscussionCategory — forum categories are fixed seed rows; forums.graphql has no mutation at all.',
+  A16: 'Runs (spacePosts of a private space). Platform Spaces Reader is the service account Phoenix seeds at boot, because the service-profile marker still cannot be written through the API (PHOENIX DEFECT, see global-setup.ts).',
+  A17: 'Both rows run (updateSpace(handle), updateActor(handle)).',
+  A19: 'The audit trail and the e-mail change entries of a user run (auditEntries). PHOENIX GAP: latestUserEmailChangeAuditEntry — no latest-entry field; the newest entry is the first edge of auditEntries(subject), the call userEmailChangeAuditEntries already makes.',
+  A20: 'usersInRole and organizationsInRole run (actors filter). PHOENIX GAP: usersInRoles / organizationsInRoles — the filter takes one role (platformRoles: VALIDATION); actorsWithCredential / usersWithAuthorizationCredential — no credential search, the actors filter is the one holder-list surface.',
+  A20b: 'usersInRole and organizationsInRole run (actors filter). PHOENIX GAP: the other four rows, as A20.',
+  A21: 'Both rows run as setSettings(<user>, "core", "service_profile"). The owner cell is a PHOENIX DEFECT (the marker cannot be written by anyone, see SERVICE_PROFILE_DEFECT), so the refusals of these two rows have no working control.',
+  A22: 'All five rows run (setRoles answers an error and adds nobody).',
   A23: 'All nine rows run on an organisation made for the case; see SUPPORT_ORG_PEOPLE in phoenix-invocations-admin.ts for the cells that differ.',
 };
 

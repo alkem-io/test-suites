@@ -7,15 +7,21 @@ import {
   createInnovationHub,
   createInnovationPack,
   createOrganization,
+  createPost,
+  convertAgentKnowledge,
   deleteCatalogue,
+  deleteIdentity,
   deletePlan,
   execute,
+  findIdentityByEmail,
   invite,
   leave,
   listActors,
   mintApiKey,
+  movePost,
   ParkMode,
   parkActor,
+  PostKind,
   PlatformRole as Role,
   readAdminNode,
   readAuditEntries,
@@ -35,6 +41,7 @@ import {
   setRoles,
   setSpaceStatus,
   SpaceStatusEvent,
+  testConfig,
   TestUser,
   TestUserManager,
   transfer,
@@ -52,7 +59,9 @@ import type { PhoenixCall, PhoenixInvocation } from './phoenix-invocations';
 
 /**
  * The administrative capabilities Phoenix serves since develop 78226a9 (organisations, packs, hubs, templates, moves,
- * transfers, plans, e-mail change, removing users, API keys, organisation community), re-expressed against Phoenix.
+ * transfers, plans, e-mail change, removing users, API keys, organisation community) and d455e66 (identity-only delete,
+ * a user's keys read by a users-admin, capture of a space into a pack, callout templates, a contribution moved between
+ * callouts, a virtual contributor's knowledge conversion), re-expressed against Phoenix.
  *
  * Same contract as `phoenix-invocations.ts`: `call` is ONE request as the role user; everything before it is set-up as
  * the admin persona; `verify` reads the effect back as the admin persona. A negative shares one target per capability
@@ -162,8 +171,13 @@ const transferOf = (key: string, make: () => Promise<string>): PhoenixInvocation
 });
 
 // ---------------------------------------------------------------- A12 / A13: plans
-const newPlan = async (scope: 'SPACE' | 'ACCOUNT') =>
-  ok(await upsertPlan({ name: uid('prplan'), scope: scope as any, tier: 'qa', sortOrder: 99, enabled: true }, ADMIN), 'plan').upsertPlan;
+/** Plans made for a file; what is left of them is deleted after it (`cleanupAdminCreated`). */
+const strayPlans = new Set<string>();
+const newPlan = async (scope: 'SPACE' | 'ACCOUNT') => {
+  const plan = ok(await upsertPlan({ name: uid('prplan'), scope: scope as any, tier: 'qa', sortOrder: 99, enabled: true }, ADMIN), 'plan').upsertPlan;
+  strayPlans.add(plan.id);
+  return plan;
+};
 const planNames = async (scope: 'SPACE' | 'ACCOUNT') => ok(await readPlans(ADMIN, scope as any), 'plans').plans;
 
 const assignTo = (scope: 'SPACE' | 'ACCOUNT', where: () => Promise<string>): PhoenixInvocation => ({
@@ -189,6 +203,89 @@ const revokeFrom = (scope: 'SPACE' | 'ACCOUNT', where: () => Promise<string>): P
   verify: async ({ target }) => expect((await revokePlan(target!.id, ADMIN)).error).toBeDefined(),
 });
 const planSpace = async () => (await newSpace({ account: await adminAccount() }, 'PUBLIC')).id;
+
+// ---------------------------------------------------------------- shared throwaways of the new rows (d455e66)
+/** An organisation holding a Feature role, for the organisation holder list (A20b). */
+export const featureRoleOrganization = (): Promise<string> =>
+  targetFor('feature-role-organization', false, async () => {
+    const org = await newOrganization();
+    ok(await setPlatformRoles(org.id, [FEATURE], ADMIN), 'grant to organization');
+    return org.id;
+  });
+
+/**
+ * A virtual contributor on an organisation's account — outside the admin persona's own account, so it does not use up
+ * that account's allowance (a virtual contributor cannot be deleted on Phoenix) and is "from another account" for the
+ * fixture space.
+ */
+const outsideAgent = async () => {
+  const org = await newOrganization();
+  const agent = ok(await createAgent(org.account, { displayName: uid('Agent ') }, ADMIN), 'agent').createAgent.node.id as string;
+  return { org: org.id, agent };
+};
+const sharedOutsiders = () => targetFor('outsiders', false, outsideAgent);
+export const virtualContributorFor = async (key: string, fresh: boolean): Promise<string> =>
+  (await targetFor(`agent:${key}`, fresh, async () => (fresh ? outsideAgent() : sharedOutsiders()))).agent;
+
+// ---------------------------------------------------------------- A5: an identity with no user behind it
+/**
+ * `ops(command: "delete-identity", args: { kratosId })` (PLATFORM_USERS_ADMIN) deletes a provider identity that has NO
+ * platform user; one that has a user is answered CONFLICT (remove the user with parkActor SCRUB instead). A registration
+ * always creates the user, so the target is made through the provider's admin API (as the lib does for look-ups).
+ */
+const strayIdentities = new Set<string>();
+const unboundIdentity = async () => {
+  const email = `${uid('pr-identity')}@${testConfig.personaEmailDomain}`;
+  const response = await fetch(`${testConfig.kratosAdminUrl}/admin/identities`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ schema_id: 'default', traits: { email, name: { first: 'QA', last: 'Identity' }, accepted_terms: true } }),
+  });
+  const body = (await response.json()) as { id?: string };
+  if (!body.id) throw new Error(`set-up: identity for ${email} (${response.status}): ${JSON.stringify(body).slice(0, 200)}`);
+  strayIdentities.add(body.id);
+  return { id: body.id, email };
+};
+
+/** Removes the identities and plans a file left in place (best effort: a plan still assigned stays). */
+export const cleanupAdminCreated = async (): Promise<void> => {
+  for (const id of strayIdentities) await deleteIdentity(id);
+  strayIdentities.clear();
+  for (const id of strayPlans) await deletePlan(id, ADMIN);
+  strayPlans.clear();
+};
+
+const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
+const USER_KEYS = 'query($id: UUID!) { node(id: $id) { ... on User { id apiKeys { id } } } }';
+
+// ---------------------------------------------------------------- A7: capture into an organisation's pack
+/**
+ * FC-D22 (signed): saving as a template needs UPDATE on the source and CREATE on the destination. The source is the
+ * fixture space with the support flag on, where Platform Support holds admin rights — so the cell tests the destination
+ * (the organisation's pack) for the two roles 027 names, and both gates for everyone else. On a source Support does not
+ * administer (a public space of the admin persona) Support is answered FORBIDDEN, by that signed rule (2026-12-08).
+ */
+const CAPTURE = `mutation($scope: UUID!, $kind: TemplateKind!, $source: UUID!, $about: UpdateAboutInput) {
+  createTemplate(scope: $scope, kind: $kind, source: $source, about: $about) { node { id } }
+}`;
+const capture = (scope: string, kind: 'SPACE' | 'POST', source: string, displayName: string, actor: GraphqlActor) =>
+  execute<{ createTemplate: { node: { id: string } } }, Record<string, unknown>>(CAPTURE, { scope, kind, source, about: { displayName } }, actor);
+
+// ---------------------------------------------------------------- A9: a contribution between two callouts
+const POST_PARENT = 'query($id: UUID!) { post(id: $id) { id parentPost { id } } }';
+const newPost = async (parent: string, label: string, collection = false) =>
+  ok(
+    await createPost({ parent, displayName: uid(`${label} `), publish: true, ...(collection ? { responseKind: PostKind.TEXT } : {}) }, ADMIN),
+    label
+  ).createPost.node.id as string;
+/** Two collection callouts in one PUBLIC space of the admin persona (a Resource Admin does not see inside a private one). */
+const moveBoard = () =>
+  targetFor('a9-move-board', false, async () => {
+    const space = await planSpace();
+    return { from: await newPost(space, 'Collection from', true), to: await newPost(space, 'Collection to', true) };
+  });
+const AGENT_KNOWLEDGE = 'query($id: UUID!) { node(id: $id) { ... on Agent { id knowledgeKind } } }';
+const SPACE_POST_IDS = 'query($space: UUID!) { spacePosts(space: $space, first: 100) { edges { node { id } } } }';
 
 // ---------------------------------------------------------------- A23: an organisation's people
 const ORG_ENTRY = 'associate';
@@ -217,8 +314,10 @@ const associate = async (org: string) => {
 };
 
 // ---------------------------------------------------------------- Cells where Phoenix differs from the 027 role table
-// Seen 2026-12-07 on develop 78226a9. No row of the change ledger (specs/000-domain-model/functional-changes.md)
-// covers any of them, so each is an UNSIGNED DEVIATION until product rules on it.
+// First seen 2026-12-07 on develop 78226a9; every cell re-run 2026-12-08 on develop d455e66
+// (PLATFORM_ROLES_RUN_DEFECT_CELLS=1) and still so. No row of the change ledger
+// (specs/000-domain-model/functional-changes.md) covers any of them, so each is an UNSIGNED DEVIATION until product
+// rules on it.
 const SUPPORT_ORG_PEOPLE = {
   PLATFORM_SUPPORT: {
     half: 'positive' as const,
@@ -315,6 +414,35 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
     },
     verify: async ({ target, result }) => expect((result.data as any).parkActor).toEqual({ id: target!.id, mode: ParkMode.Kept }),
   },
+  // Identity-only delete: the provider identity is gone (a look-up by its address finds nothing).
+  'A5.adminIdentityDeleteKratosIdentity': {
+    gate: 'ops',
+    call: async (caller, fresh) => {
+      const identity = await targetFor('a5-identity', fresh, unboundIdentity);
+      return {
+        target: { id: identity.id, actor: ADMIN, email: identity.email } as Target,
+        result: await execute(OPS, { command: 'delete-identity', args: { kratosId: identity.id } }, caller),
+      };
+    },
+    verify: async ({ target }) => {
+      expect(await findIdentityByEmail((target as unknown as { email: string }).email)).toBeUndefined();
+      strayIdentities.delete(target!.id);
+    },
+  },
+  // Another user's API keys, read on the user (`User.apiKeys`).
+  'A5.mcpApiKeys': {
+    gate: 'node',
+    call: async caller => {
+      const made = await targetFor('a5-keys-read', false, async () => {
+        const owner = await newUser('pr-keys');
+        const key = ok(await mintApiKey({ actor: owner.id, name: 'role probe', scopes: [ApiKeyScope.Read] }, owner.actor), 'api key');
+        return { owner: owner.id, key: key.mintApiKey.key.id };
+      });
+      return { target: asTarget(made.key), result: await execute(USER_KEYS, { id: made.owner }, caller) };
+    },
+    verify: async ({ target, result }) =>
+      expect((result.data as { node: { apiKeys: { id: string }[] } }).node.apiKeys.map(k => k.id)).toContain(target!.id),
+  },
   'A5.adminRevokeMcpApiKey': {
     gate: 'revokeApiKey',
     call: async (caller, fresh) => {
@@ -383,6 +511,32 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
     },
     verify: async ({ target }) => expect(await templateNames(target!.id)).toContain((target as unknown as { name: string }).name),
   },
+  'A7.createTemplateFromSpace': {
+    gate: 'createTemplate',
+    call: async (caller, fresh) => {
+      const lib = await orgLibrary(fresh);
+      const result = await capture(lib.pack, 'SPACE', fixtures().flaggedSpaceId, uid('Captured space '), caller);
+      return { target: { id: lib.pack, actor: ADMIN, template: result.data?.createTemplate.node.id } as Target, result };
+    },
+    verify: async ({ target }) => expect(await templateIds(target!.id)).toContain((target as unknown as { template: string }).template),
+  },
+  // The legacy row edited a CALLOUT TEMPLATE inside the pack: on Phoenix a template of kind POST, captured by the admin.
+  'A7.updateCallout': {
+    gate: 'updateTemplate',
+    call: async (caller, fresh) => {
+      const made = await targetFor('a7-callout-template', fresh, async () => {
+        const lib = await orgLibrary(true);
+        const template = ok(await capture(lib.pack, 'POST', fixtures().collectionId, uid('Callout template '), ADMIN), 'callout template');
+        return { pack: lib.pack, template: template.createTemplate.node.id };
+      });
+      const name = uid('Edited callout ');
+      return {
+        target: { id: made.pack, actor: ADMIN, name } as Target,
+        result: await updateTemplate(made.template, { about: { displayName: name } } as any, caller),
+      };
+    },
+    verify: async ({ target }) => expect(await templateNames(target!.id)).toContain((target as unknown as { name: string }).name),
+  },
   'A7.updateTemplate': {
     gate: 'updateTemplate',
     call: async (caller, fresh) => {
@@ -439,6 +593,40 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
   'A9.convertSpaceL1ToSpaceL0': spaceMove('promote-L1'),
   'A9.convertSpaceL2ToSpaceL1': spaceMove('up-L2'),
   'A9.convertSpaceL1ToSpaceL2': spaceMove('down-L1'),
+  // A virtual contributor that draws on a space of its own account gets that space's posts as its own knowledge base.
+  'A9.convertVirtualContributorToUseKnowledgeBase': {
+    gate: 'convertAgentKnowledge',
+    call: async (caller, fresh) => {
+      const made = await targetFor('a9-convert', fresh, async () => {
+        const account = await adminAccount();
+        const space = (await newSpace({ account })).id;
+        const post = await newPost(space, 'Knowledge');
+        const agent = ok(await createAgent(account, { displayName: uid('Agent '), knowledgeSource: 'space', knowledge: space }, ADMIN), 'agent')
+          .createAgent.node.id as string;
+        return { agent, space, post };
+      });
+      return { target: { id: made.agent, actor: ADMIN, space: made.space, post: made.post } as Target, result: await convertAgentKnowledge(made.agent, caller) };
+    },
+    verify: async ({ target }) => {
+      const { space, post } = target as unknown as { space: string; post: string };
+      const agent = ok(await execute<any, any>(AGENT_KNOWLEDGE as any, { id: target!.id }, ADMIN), 'agent').node;
+      expect(agent.knowledgeKind).toBe('knowledge_base');
+      const left = ok(await execute<any, any>(SPACE_POST_IDS as any, { space }, ADMIN), 'space posts').spacePosts.edges.map((e: any) => e.node.id);
+      expect(left).not.toContain(post);
+    },
+  },
+  'A9.moveContributionToCallout': {
+    gate: 'movePost',
+    call: async caller => {
+      const board = await moveBoard();
+      const post = await newPost(board.from, 'Contribution');
+      return { target: { id: post, actor: ADMIN, to: board.to } as Target, result: await movePost(post, { parent: board.to }, caller) };
+    },
+    verify: async ({ target }) => {
+      const read = ok(await execute<any, any>(POST_PARENT as any, { id: target!.id }, ADMIN), 'moved post');
+      expect(read.post.parentPost.id).toBe((target as unknown as { to: string }).to);
+    },
+  },
   'A9.transferInnovationPackToAccount': transferOf('pack', async () =>
     ok(await createInnovationPack(await adminAccount(), uid('Pack '), ADMIN), 'pack').createCatalogue.id
   ),
@@ -527,6 +715,21 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       return { target: asTarget(user.id), result: await setRoles(fixtures().spaceId, user.id, ['member'], caller) };
     },
     refused: call => !!call.result.error,
+  },
+  // A virtual contributor of another account and an organisation not in the space: refused at the gate for every role.
+  'A22.assignRoleToVirtualContributor': {
+    gate: 'setRoles',
+    call: async caller => {
+      const { agent } = await sharedOutsiders();
+      return { target: asTarget(agent), result: await setRoles(fixtures().spaceId, agent, ['member'], caller) };
+    },
+  },
+  'A22.assignRoleToOrganization': {
+    gate: 'setRoles',
+    call: async caller => {
+      const { org } = await sharedOutsiders();
+      return { target: asTarget(org), result: await setRoles(fixtures().spaceId, org, ['member'], caller) };
+    },
   },
   'A22.assignRoleToUser#org-entry': {
     gate: 'setRoles',
