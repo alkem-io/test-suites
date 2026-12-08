@@ -28,7 +28,7 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   showMoreOf,
-  SPACES_CONTENT_GAP,
+  EXPANDED_EXCERPTS_DEFECT,
 } from './subspaces-callout.helpers';
 import { UniqueIDGenerator } from '@alkemio/tests-lib';
 
@@ -129,8 +129,9 @@ test.describe(
     // default config's 30s test timeout applies regardless of a longer hook
     // timeout.
     test.describe.configure({ mode: 'serial', timeout: 180_000 });
-    // PHOENIX GAP: see SPACES_CONTENT_GAP — a Subspaces post renders no cards on Phoenix.
-    test.skip(true, SPACES_CONTENT_GAP);
+    // Every case measures where the What excerpt sits, and the Phoenix client renders none: all three failed with
+    // arrangement "unknown" (no `[data-testid="excerpt-what"]`) when run with the skip off (2026-12-07).
+    test.skip(true, EXPANDED_EXCERPTS_DEFECT);
 
     test.beforeAll(async () => {
       test.setTimeout(180_000);

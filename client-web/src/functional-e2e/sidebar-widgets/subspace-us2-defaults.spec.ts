@@ -74,7 +74,11 @@ async function expectTodaysSidebar(
 }
 
 test.describe('086 US2 — untouched subspaces look as before', () => {
-  test.skip(true, 'PHOENIX GAP: an untouched subspace has no sidebar list — createSpace seeds the template sidebars on the the subspace stages but never sets settings.subspace_sidebar, the one list the phoenix client renders (useCrdSubspace.ts resolveSidebarPlan(settings.subspace_sidebar)); a fresh L1/L2 therefore renders no SubSpace sidebar at all');
+  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): a subspace created through `createSpace` has no
+  // `settings.subspace_sidebar` (its stages carry the template's `settings.sidebar` lists, the space setting is
+  // never set), and the client renders a subspace sidebar only from that setting, so an untouched L1 or L2 opens
+  // with no SubSpace sidebar at all. All four cases fail at "the sidebar is visible".
+  test.skip(true, 'PHOENIX DEFECT: a newly created subspace has no settings.subspace_sidebar, so it renders no sidebar');
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(180_000);
     fixture = await seedSubspaceFixture('086-us2-subspace-defaults');

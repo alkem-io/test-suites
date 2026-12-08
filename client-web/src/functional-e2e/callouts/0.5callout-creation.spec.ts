@@ -186,8 +186,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     await adminFixture.teardownAuthentication();
   });
 
-  adminFixture.test.skip(
-    '1.1 Create Post Callout - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.1 Create Post Callout - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -213,8 +213,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.2 Create Whiteboard Callout - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.2 Create Whiteboard Callout - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -238,8 +238,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.3 Create CTA (Call To Action) Callout - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.3 Create CTA (Call To Action) Callout - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -266,8 +266,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.4 Create Memo Callout - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.4 Create Memo Callout - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -292,8 +292,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
   );
 
   // Response Options - Collection Types
-  adminFixture.test.skip(
-    '1.5 Create Callout with Posts Collection - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.5 Create Callout with Posts Collection - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -318,8 +318,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.6 Create Callout with Links & Files Collection - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.6 Create Callout with Links & Files Collection - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -344,8 +344,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.7 Create Callout with Memos Collection - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.7 Create Callout with Memos Collection - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);
@@ -370,8 +370,8 @@ adminFixture.test.describe.serial('Callout Creation', () => {
     }
   );
 
-  adminFixture.test.skip(
-    '1.8 Create Callout with Whiteboards Collection - As Space Admin (CLIENT GAP: Create Post dialog sends legacy createCalloutOnCalloutsSet → VALIDATION "invalid")',
+  adminFixture.test(
+    '1.8 Create Callout with Whiteboards Collection - As Space Admin',
     async ({ page }) => {
       adminFixture.test.setTimeout(30_000);
       const collaborationPage = new CollaborationPage(page, baseUrl);

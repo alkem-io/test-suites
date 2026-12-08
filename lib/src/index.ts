@@ -23,6 +23,7 @@ export * from './domain/platform';
 export * from './domain/matrix';
 export * from './domain/extras';
 export * from './domain/admin';
+export * from './domain/whiteboards';
 
 export * from './scenario/test.user';
 export * from './scenario/TestUserManager';

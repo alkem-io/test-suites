@@ -19,6 +19,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
+import { must } from '../helpers/lib-actor.helper';
 
 /**
  * workspace#080-form-callout-framing — User Story 2 (P1): Submit a response to a Form.
@@ -393,11 +394,11 @@ test.describe(
       expect(draftRes.error).toBeTruthy();
     });
 
-    // PHOENIX DEFECT (intermittent race): five concurrent submits on a Form allowing one response per contributor
-    // stored TWO responses in the 2026-12-03 full nightly run (Expected length: 1, Received length: 2); the same case
-    // passed in the run before. The per-contributor limit is not enforced atomically under concurrency. Un-skip to
-    // reproduce; it goes red only when the race is hit.
-    test.skip('US2-AS12 five parallel submits in SINGLE mode store exactly one response', async () => {
+    // PHOENIX DEFECT (race, re-measured 2026-12-07 on phoenix 78226a9): five concurrent submits on a Form allowing
+    // one response per contributor stored TWO responses in 4 of 10 consecutive runs of this case
+    // (`--repeat-each=10`: Expected length: 1, Received length: 2, each time); first seen in the 2026-12-03
+    // nightly. The per-contributor limit is not enforced atomically under concurrency. Un-skip to reproduce.
+    test.skip('US2-AS12 five parallel submits in SINGLE mode store exactly one response (PHOENIX DEFECT: two responses stored in 4 of 10 runs)', async () => {
       const f = await createForm('a2', fx.subId, `US2 Parallel ${RUN}`);
       const results = await Promise.all([1, 2, 3, 4, 5].map(() => submitApi('m1', f, validAnswers(f))));
       const stored = results.filter(r => !r.error);
@@ -478,8 +479,54 @@ test.describe(
       await page.context().close();
     });
 
-    // CLIENT GAP: the browser submits with legacy submitCalloutFormResponse and lists own responses with legacy calloutFormResponses (Phoenix: VALIDATION "invalid"; the dialog shows "The responses could not be loaded.").
-    test.skip('US2-AS14 SINGLE after MULTIPLE: both own responses listed with Withdraw, no Submit until both are withdrawn (CLIENT GAP)', () => {});
+    test('US2-AS14 SINGLE after MULTIPLE: both own responses listed with Withdraw, no Submit until both are withdrawn', async ({
+      browser,
+    }) => {
+      const f = await createForm('a2', fx.subId, `US2 Mode Switch ${RUN}`, { settings: { mode: 'MULTIPLE' } });
+      must(await submitApi('m1', f, validAnswers(f, 'Mode First')), 'first response');
+      must(await submitApi('m1', f, validAnswers(f, 'Mode Second')), 'second response');
+      // R19a: the switch is allowed although M1 holds two responses.
+      await updateFormDefinition(f.id, { policy: { max_per_contributor: 1 } }, users.a2.actor);
+      expect(await responsesAs('m1', f)).toHaveLength(2);
+      // The server holds the limit while M1 keeps a response from the MULTIPLE period.
+      expect(errorCode(await submitApi('m1', f, validAnswers(f, 'Mode Refused')))).toBe(PhoenixErrorCode.FORBIDDEN);
 
+      const page = await signIn(browser, 'm1');
+      await open(page, f.url);
+      const dialog = dialogOf(page);
+      const withdrawButtons = dialog.getByRole('button', { name: 'Withdraw' });
+      await expect(dialog.getByRole('heading', { name: 'Your responses' })).toBeVisible();
+      // The Phoenix client lists the newest own response and pages the earlier ones in behind "Show earlier
+      // responses" (CalloutFramingFormConnector reads own responses with `first: 1`); the legacy client listed the
+      // 50 newest at once (spec R13). The step is added, the assertions on both responses are unchanged.
+      await expect(dialog.getByText('Mode Second')).toBeVisible();
+      await expect(submitButton(dialog)).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Show earlier responses' }).click();
+      await expect(dialog.getByText('Mode First')).toBeVisible();
+      await expect(dialog.getByText('Mode Second')).toBeVisible();
+      await expect(withdrawButtons).toHaveCount(2);
+      await expect(submitButton(dialog)).toHaveCount(0);
+      await shot(page, 'US2-AS14-two-own-responses-single');
+
+      // One withdrawn: still no Submit.
+      await withdrawButtons.first().click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Withdraw' }).click();
+      await expect(withdrawButtons).toHaveCount(1);
+      await expect(submitButton(dialog)).toHaveCount(0);
+      expect(await responsesAs('m1', f)).toHaveLength(1);
+
+      // Both withdrawn: the fill-in returns and one submission is stored.
+      await withdrawButtons.first().click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Withdraw' }).click();
+      await expect(dialog.getByRole('textbox', { name: /What is your name/ })).toBeVisible();
+      await expect(submitButton(dialog)).toBeVisible();
+      await fillValid(dialog, 'Mode Third');
+      await submitButton(dialog).click();
+      await expect(dialog.getByText('Mode Third')).toBeVisible();
+      await expect(submitButton(dialog)).toHaveCount(0);
+      await shot(page, 'US2-AS14-single-after-withdrawals');
+      await page.context().close();
+      expect(await responsesAs('m1', f)).toHaveLength(1);
+    });
   }
 );

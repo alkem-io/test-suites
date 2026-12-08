@@ -25,11 +25,8 @@
 // ../organization-user-associates/ (us1, us5); this file only owns the
 // authorization contract above.
 import { expect, Locator, Page, test } from '@playwright/test';
-import { TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
-import {
-  assignUserRoleOnOrganization,
-  getUserIdsInRole,
-} from '../organization-user-associates/organization-user-associates.helpers';
+import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { getUserIdsInRole } from '../organization-user-associates/organization-user-associates.helpers';
 import {
   adminToken,
   deleteEmailInvitationRaw,
@@ -38,16 +35,19 @@ import {
 } from '../organization-email-invitations/organization-email-invitations.helpers';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { DENIED_TOAST } from './authz-admin-guard.helpers';
+import { addScenarioAssociate, seedScenarioOrganization } from '../helpers/organization-seed.helper';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 
-// PHOENIX GAP: organizations cannot be created in Phoenix (no createOrganization; the scenario factory builds
-// spaces only on the admin's account — lib README "Scenario"), so there is no organization whose associates
-// tab could be probed. Every case of this file needs one.
-test.skip(true, 'PHOENIX GAP: no organization creation — the scenario has no organization to manage');
+// PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): every organization page crashes to the error page
+// ("Oops! Looks like something went wrong: unavailable"), the Associates tab included. The client's organization
+// read selects `Organization.can.invite`, and Phoenix answers UNAVAILABLE for it (also `can.read`, `can.update`) on
+// an organization, which nulls the whole node. The scenario organization and its associate are seeded below, so
+// the walks are ready to run once the read is served.
+test.skip(true, 'PHOENIX DEFECT: Organization.can.invite answers UNAVAILABLE, so every organization page crashes');
 
-/** The legacy organization roles (only referenced by the skipped walks). */
+/** The organization roles. */
 const RoleName = { Associate: 'associate', Admin: 'admin', Owner: 'owner' } as const;
 
 const scenarioConfig: TestScenarioConfig = {
@@ -67,8 +67,9 @@ orgAdminTest.describe.configure({ mode: 'serial' });
 
 orgAdminTest.beforeAll(async () => {
   baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-  // No UI adds an associate any more (062 US5), so the row under edit is seeded.
-  await assignUserRoleOnOrganization(baseScenario.organization.roleSetId, subjectId(), RoleName.Associate);
+  // The scenario adapter returns an empty organization placeholder; Phoenix can create one now. No UI adds an
+  // associate any more (062 US5), so the row under edit is seeded (on Phoenix: invited as associate, accepted).
+  baseScenario.organization = await seedScenarioOrganization(scenarioConfig.name, { associates: [TestUser.QA_USER] });
 });
 
 /** The address the 4.1 probe invites. Run-unique, under the reserved `.test` TLD. */
@@ -106,7 +107,7 @@ const openAssociatesTab = async (page: Page) => {
 const reseedSubjectAsAssociate = async () => {
   const associates = await getUserIdsInRole(baseScenario.organization.roleSetId, RoleName.Associate);
   if (!associates.includes(subjectId())) {
-    await assignUserRoleOnOrganization(baseScenario.organization.roleSetId, subjectId(), RoleName.Associate);
+    await addScenarioAssociate(baseScenario.organization.id, TestUser.QA_USER);
   }
 };
 

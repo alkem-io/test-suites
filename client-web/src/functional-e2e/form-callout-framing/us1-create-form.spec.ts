@@ -19,6 +19,7 @@ import {
   type FormUser,
   type SeededForm,
 } from './form-callout-framing.helpers';
+import { seedSubspaceSidebar } from '../helpers/subspace-sidebar-seed.helper';
 import { acceptCookiesIfVisible } from '../helpers/cookies.helper';
 
 /**
@@ -205,6 +206,10 @@ test.describe(
       const { space, subspace } = await createFormSpaces(`us1-${RUN}`);
       fixture.subUrl = subspace.url.startsWith('http') ? subspace.url : `${BASE}${subspace.url}`;
       fixture.subId = subspace.id;
+      // PHOENIX DEFECT (space-structure thread, D1): a subspace made by `createSpace` has no
+      // `settings.subspace_sidebar`, so its page has no sidebar and no Add Post. AS1 is about the Form chip a
+      // Subspace-only admin is offered, so the sidebar is seeded as the importer would have set it.
+      await seedSubspaceSidebar(subspace.id);
       fixture.spaceUrl = space.url.startsWith('http') ? space.url : `${BASE}${space.url}`;
       users.a2 = await ledger.registerUser('us1-a2', RUN, 'Ada', 'Admin');
       users.m1 = await ledger.registerUser('us1-m1', RUN, 'Mia', 'Memberone');
@@ -243,7 +248,7 @@ test.describe(
       );
     });
 
-    test.skip('US1-AS1 a Subspace-only admin is offered the Form chip (CLIENT GAP: the Subspace page renders no Add Post)', async ({
+    test('US1-AS1 a Subspace-only admin is offered the Form chip', async ({
       browser,
     }) => {
       const page = await signIn(browser, 'a2');

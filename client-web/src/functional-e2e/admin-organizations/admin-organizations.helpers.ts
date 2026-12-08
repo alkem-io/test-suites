@@ -1,15 +1,17 @@
+import { TestUser } from '@alkemio/tests-lib';
+import { readOrganization } from '@alkemio/tests-lib/domain/organizations';
+import { must } from '../helpers/lib-actor.helper';
+import { createTestOrganization, type TestOrganization } from '../helpers/organization.helper';
+
 /**
  * Shared set-up and reads for the Administration › Organisations walks (W2
  * journey 12, docs/qa/server-rebuild/plan.md § W2, audit L2 / H5). The list's
- * row and delete helpers are contributors-crud's (`adminOrganizationRow`), so
- * one page object serves every admin-organisation case.
+ * row helper is contributors-crud's (`adminOrganizationRow`), so one page
+ * object serves every admin-organisation case.
  *
- * PHOENIX GAP: Phoenix cannot create organisations (no createOrganization in
- * internal/adapter/graphql/schema/*.graphql) and the lib has no organisation
- * reads (readOrganization / readOrganizationVerification), so the seeding and
- * server-side reads this file held are gone with the walks they served. The
- * pre-port file is in git history
- * (git show HEAD:client-web/src/functional-e2e/admin-organizations/admin-organizations.helpers.ts).
+ * Phoenix: an organisation is created by the platform admin through
+ * `createOrganization` (it starts NOT_VERIFIED) and cannot be deleted, so
+ * every display name is run-unique and nothing is torn down.
  */
 
 export {
@@ -21,5 +23,22 @@ export {
   adminOrganizationRow,
   runCleanup,
   runId,
-  teardownScenario,
 } from '../contributors-crud/contributors-crud.helpers';
+
+/** A run-owned organisation, left NOT_VERIFIED (what `createOrganization` gives), so the admin's toggle has a state to change. */
+export const seedUnverifiedOrganization = (displayName: string): Promise<TestOrganization> =>
+  createTestOrganization({ displayName });
+
+/** The organisation as the server holds it (platform admin read). */
+export const serverOrganization = async (organizationId: string) => {
+  const node = must(
+    await readOrganization(organizationId, TestUser.GLOBAL_ADMIN),
+    `readOrganization(${organizationId})`
+  ).node;
+  if (!node) throw new Error(`readOrganization(${organizationId}): not found`);
+  return node;
+};
+
+/** The organisation's verification state as the server holds it (`NOT_VERIFIED`, `PENDING`, `VERIFIED`). */
+export const serverVerification = async (organizationId: string): Promise<string | null> =>
+  (await serverOrganization(organizationId)).verification;

@@ -10,8 +10,15 @@ import {
 import { type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
 import { phoenixGap, type LegacyAny } from './phoenix-gap';
 
-/** PHOENIX GAP: Phoenix does not serve the memo PDF export (GET /api/private/rest/memo/<id>/pdf answers 501 on this stack), and a memo with content is a COLLAB document whose session is UNAVAILABLE here (collab sessions are not configured). */
-const MEMO_PDF_GAP = 'PHOENIX GAP: Phoenix does not serve the memo PDF export (GET /api/private/rest/memo/<id>/pdf answers 501 on this stack), and a memo with content is a COLLAB document whose session is UNAVAILABLE here (collab sessions are not configured)';
+/**
+ * NOT PORTED (2026-12-07). The reason this walk was skipped with is no longer true: Phoenix serves the memo PDF at
+ * `GET /api/private/rest/document/<memoId>/pdf` and memo editor sessions open (US1 runs on both). What is left is
+ * the port: the fixtures below are still the legacy callout / space / user API (the stand-ins that follow), and the
+ * refusals this walk pins are the legacy server's (a JSON body with `code: FORBIDDEN_POLICY`, 400 for a malformed
+ * id), where Phoenix answers bare statuses (phoenix cmd/file/document_pdf.go › pdfFailure: 401, 404, 422, 501, 503).
+ * Not in the nightly project (its testMatch names US1 only).
+ */
+const MEMO_PDF_GAP = 'NOT PORTED: Phoenix serves the memo PDF today (GET /api/private/rest/document/<memoId>/pdf, see US1), but this walk still seeds through the legacy callout/space/user API and pins the legacy refusal bodies; it needs a port, not a server change';
 // Legacy stand-ins (this walk's fixtures are the legacy callout/space/user API; see MEMO_PDF_GAP).
 const applyForEntryRoleOnRoleSet: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('applyForEntryRoleOnRoleSet', 'legacy lib call');
 const createCalloutWithData: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createCalloutWithData', 'legacy lib call');
@@ -553,7 +560,7 @@ test.describe(
   'US2 — memo PDF download access control',
   { tag: ['@forge-acceptance'] },
   () => {
-    // PHOENIX GAP: memo PDF export (see MEMO_PDF_GAP).
+    // Not ported yet (see MEMO_PDF_GAP).
     test.skip(true, MEMO_PDF_GAP);
     test.skip(
       KRATOS_ADMIN === '',

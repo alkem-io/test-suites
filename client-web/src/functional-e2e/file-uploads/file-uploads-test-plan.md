@@ -2,6 +2,8 @@
 
 > **Status:** Draft · **Depth:** Standard (storage contract + download access; files move to the file container in the rebuild), capped at the journey: 6 cases · **Source:** `docs/qa/server-rebuild/plan.md` § W2 row 11; client-net audit rows N2, N3, N4 and § 4 item 27; issue alkem-io/test-suites#721
 
+> **On Phoenix (2026-12-07):** MG-1 and MG-2 run and pass. RF-1 and RF-2 are skipped on two product defects (D-3, D-4 below). MA-1 and MA-2 were not revisited. Everything below this note describes the suite as designed against the legacy server, except the section *Phoenix port* at the end, which says what changed.
+
 There is no diff. The basis is the plan, the audit, and product source read at client-web `origin/develop` @ `25ded1467` and server `origin/develop` @ `e120d25a1`. In the CRD client a callout is a **Post**. Before this suite **no browser test uploaded a file reference, a media-gallery image or a chat attachment** (audit N2/N3/N4 ABSENT). The storage API area (`server-api/…/storage/`) covers uploads and the document-access matrix over the API only. The `comment-images` forge walks (`client-web/tests/`) send images in comments, but never read the stored file back.
 
 Every case has the same three-part oracle, through named `@alkemio/tests-lib` functions:
@@ -90,6 +92,11 @@ DT matrix: a member of the container who did not upload the file (`space.member`
 | D-1 | `MediaGallery.storageBucket` always resolves `null`. The field is declared in the schema, but the server has no field resolver for it and the relation is not eager (`media.gallery.entity.ts`, `media.gallery.resolver.fields.ts`). A client cannot read a gallery's bucket, its policy or its documents through the field. Reproduced: a gallery with one uploaded image reads `storageBucket: null` as the platform admin | Minor (API) | MG-1 first run; worked around with `readStoredDocument` by the visual's URI |
 | D-2 | A DIRECT conversation can be neither deleted (no actor, the platform admin included, holds DELETE) nor left (`Cannot remove members from a non-group conversation`). A DIRECT conversation therefore outlives any test, and any user who no longer wants it. Possibly by design (Matrix DM semantics); needs a product ruling | Question | MA runs 1–3 (DIRECT) |
 
+| D-3 | **Phoenix.** Edit Post offers no "Attach file" on a reference row. The dialog reads the post's upload verdict with `node(id: <post>) { ... on Post { can { privileges } } }`, and Phoenix answers `UNAVAILABLE` at `node.can.privileges` with `node: null`, while `post(id: <post>) { can { privileges } }` answers the list (with `FILE_UPLOAD`) for the same viewer. Without a verdict the client shows no upload control and no message. Create Post is not affected (it reads the space's storage) | Major: no file can be attached to an existing post | RF-1/RF-2, 2026-12-07; `file-uploads.helpers` › `REFERENCE_UPLOAD_DEFECT` |
+| D-4 | **Client.** A reference whose URL is an uploaded file is saved as `https:///api/files/<id>`: the row holds `/api/files/<id>`, the save runs `ensureHttps` over it (`CalloutFormConnector`, `calloutFormMapper`) and sends `upsertLink(uri: "https:///api/files/<id>")`. The post then renders a link that resolves to `https://api/files/<id>`. Reproduced on Create Post with no intervention, and on Edit Post with D-3's read answered by hand | Major: every file reference on a post is a dead link | RF-1 probe and a Create Post walk, 2026-12-07 |
+| D-5 | **Client / Phoenix (wording).** A refused file type shows the toast "MIME_NOT_ALLOWED" with a "Contact Support" link. Phoenix refuses at the grant with `message: "MIME_NOT_ALLOWED"`, code `VALIDATION`, and the client shows a VALIDATION message as it is. Nothing is stored, which is right | Minor | RF-2 probe and a Create Post walk, 2026-12-07 |
+| D-6 | **Question.** A file attached while creating a post is uploaded to the space (`requestUpload(owner: <space>)`) and stays there: `files(<post>)` is empty after the post is created, `files(<space>)` lists it. Whether that is the intended end location on Phoenix needs a ruling (the legacy relocation is the #10126 class) | Question | Create Post walk, 2026-12-07 |
+
 ## Open rulings for the lead
 | # | Question | Provisional default |
 |---|---|---|
@@ -133,3 +140,27 @@ It does **not** prove:
 | MG-2 | pick the PNG instead of the text file | the "Unsupported file type" warning (not shown) |
 | MA-1 | download the recipient's link as the outsider | `download of …` (403, expected 200) |
 | MA-2 | attach the PDF instead of the executable | the unsupported-type alert (not shown) |
+
+## Phoenix port (2026-12-07)
+
+Run against the Phoenix local stack (phoenix `78226a9`, client-web `60a2f211f`), branded Chrome, headless.
+
+**What the client sends now.** An upload is two requests: the `requestUpload` mutation (core's grant: a token and the bucket URL), then one PUT of the bytes to `/api/storage/<bucket>/files`, answered `201 { id, mime, size, reused }`. A reference file names the post as owner with destination `attachment`; a gallery image names the gallery post with destination `gallery`, and that one upload also adds the image to the gallery (no `addVisualToMediaGallery`). A file is served at `/api/files/<id>`. `file-uploads.helpers` › `uploadAnswered` / `uploadGrantAnswered` / `expectUploadAccepted` wait for those requests; the multipart wait is gone.
+
+**Oracles that changed, and why.**
+- The served URL is `/api/files/<id>`, where `<id>` is the id the PUT answered. RF-1 and MG-1 now tie the stored record to that id.
+- RF-1 waits for `upsertLink` on Save: on Phoenix a reference is a link of the post, and a save that changes nothing else sends no `updatePost`.
+- RF-2 expects the refusal at the grant to be exactly `MIME_NOT_ALLOWED` (it was "some GraphQL error"). The client knows no type limit for a post (`config.storage.allowedMime` is empty), so the server's refusal is the only one.
+- MG-1's image is still canonicalised on upload (a 236-byte PNG is stored as 463 bytes), so the image read-back is unchanged. The outsider is still refused with 403 (`{"error":"file_access_denied"}`).
+
+**Results.**
+
+| Case | State | Evidence |
+|---|---|---|
+| MG-1 | passes | two runs; grant and PUT 201; one image with the uploaded alt text and the published file id; `image/png` at the uploaded pixel size for `space.admin` and `space.member`; 403 for `non.space` |
+| MG-2 | passes | two runs; "Unsupported file type" shown, no image added; the control PNG is the only image |
+| RF-1 | skipped, D-3 then D-4 | no "Attach file" in Edit Post. With D-3's read answered by hand in a probe, every step passes except the two that D-4 breaks: the stored reference and the rendered link are `https:///api/files/<id>`. The file itself is stored once on the post and served byte-identical to `space.admin` and `space.member`, and refused (403) to `non.space` |
+| RF-2 | skipped, D-3 (D-5 behind it) | no "Attach file" in Edit Post. With D-3's read answered by hand, every step passes except the toast wording (D-5): the grant is refused with `MIME_NOT_ALLOWED`, the URL stays empty, nothing is stored, the control PDF uploads, and after Discard only the control is stored |
+| MA-1, MA-2 | not revisited | `@local-stack`, outside the nightly. The written skip reason was stale: the client now sends a chat attachment to Matrix media (`POST /_matrix/media/v3/upload`), and the walk still waits for the legacy route |
+
+The probe answered `NativeStorageOwner` for the admin's page with the privileges `post(id)` serves; it lived in an untracked copy of the spec and is not in the suite.

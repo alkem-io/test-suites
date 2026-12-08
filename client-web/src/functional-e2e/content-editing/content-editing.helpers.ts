@@ -4,13 +4,17 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { createDocument, DocRole, DocType, PostKind, postBlueprint, readPost, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { PostKind, postBlueprint, readPost, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import { createCalloutPost } from '../callouts/callout-posts.helper';
+import { createMemoPost, letContributorsEditMemo, memoDialog } from './memo.helpers';
+import { createOfficeTextPost, entitleSpaceForOfficeDocuments } from './office-document.helpers';
 import type { WhiteboardPeer } from './phoenix-gaps';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import {
   closePeers,
+  entitleSpaceForWhiteboardMultiUser,
+  letContributorsEdit,
   type WhiteboardSpace,
 } from '../whiteboard-collaboration/whiteboard-collaboration.helpers';
 import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
@@ -23,8 +27,8 @@ import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel 
  *
  * The oracle of every case is a server or service read-back, never the editor:
  * the whiteboard's raw Yjs doc and the durability barrier (lib peer), the
- * memo's stored `markdown` (GraphQL), the Collabora document's stored bytes
- * (storage REST).
+ * memo's stored checkpoint (`readMemoContent`), the Collabora document's stored
+ * bytes (`readOfficeDocumentText`).
  */
 
 export type ContentKind = 'whiteboard' | 'memo' | 'collabora';
@@ -74,27 +78,29 @@ export const seedContentSpace = async (
     case 'whiteboard': {
       const calloutTitle = `WB callout ${uid}`;
       const { calloutId, documentId } = await createDocumentPost(spaceId, calloutTitle, 'excalidraw', 'Whiteboard');
-      // Legacy `entitleSpaceForWhiteboardMultiUser` has no Phoenix counterpart: the harness plan already carries it.
+      // The two legacy defaults the whiteboard walks rely on, stated on Phoenix: contributors may edit the board (a
+      // blueprint document starts ADMINS-only, so a member's editor would be read-only), and the Space holds the
+      // multi-user whiteboard plan (without it the room admits ONE writer: the Node peer next to an open editor, or a
+      // guest next to the peer, would be admitted `read`, reason `multi-user-not-allowed`). Both are read back.
+      await letContributorsEdit(documentId);
+      await entitleSpaceForWhiteboardMultiUser(scenario.space.id);
       return { scenario, uid, calloutId, calloutTitle, whiteboardId: documentId };
     }
     case 'memo': {
       const calloutTitle = `Memo callout ${uid}`;
       const memoTitle = `Memo ${uid}`;
-      // The seed markdown (`Seed ${uid}`) cannot be set: a blueprint document starts empty (`has_content: false`).
-      const { calloutId, documentId, url } = await createDocumentPost(spaceId, calloutTitle, 'richtext', memoTitle);
-      return { scenario, uid, calloutId, calloutTitle, memoId: documentId, memoTitle, calloutUrl: url ?? undefined };
+      // Seeded with one paragraph (`Seed ${uid}`), as the walks read it back before they type.
+      const memo = await createMemoPost(spaceId, calloutTitle, memoTitle, `Seed ${uid}`, TestUser.SPACE_ADMIN);
+      // The member edits in E10-2: see `letContributorsEditMemo` (a new memo is ADMINS-only on Phoenix today).
+      await letContributorsEditMemo(memo.memoId, TestUser.SPACE_ADMIN);
+      return { scenario, uid, calloutId: memo.calloutId, calloutTitle, memoId: memo.memoId, memoTitle, calloutUrl: memo.url };
     }
     case 'collabora': {
       const calloutTitle = `Doc ${uid}`;
-      // PHOENIX GAP: an office document cannot be created on the local stack — `createDocument(OFFICE_TEXT)`
-      // answers ENTITLEMENT "entitlement unavailable" (no legacy `entitleSpaceForOfficeDocuments` equivalent).
-      const post = await createCalloutPost({ parent: spaceId, displayName: calloutTitle }, TestUser.SPACE_ADMIN);
-      const doc = must(
-        await createDocument({ parent: post.id, docType: DocType.OfficeText, role: DocRole.Content, displayName: calloutTitle }, TestUser.SPACE_ADMIN),
-        'createDocument(OFFICE_TEXT)'
-      );
-      const node = doc.createDocument.node as { id: string } | null;
-      return { scenario, uid, calloutId: post.id, calloutTitle, collaboraDocumentId: node?.id };
+      // The Space needs the office-documents plan before the document exists (legacy `entitleSpaceForOfficeDocuments`).
+      await entitleSpaceForOfficeDocuments(scenario.space.id);
+      const { calloutId, documentId } = await createOfficeTextPost(spaceId, calloutTitle, TestUser.SPACE_ADMIN);
+      return { scenario, uid, calloutId, calloutTitle, collaboraDocumentId: documentId };
     }
   }
 };
@@ -158,7 +164,7 @@ export const paragraphsOf = (markdown: string | null | undefined): string[] =>
 /**
  * Open the memo of the seeded callout: the callout's deep link, then the
  * callout DIALOG (named after the callout), then its "Open Memo", then the memo
- * dialog (named after the memo's own title). Opening the memo from the Space page
+ * dialog (`memoDialog`: it has no name on Phoenix today). Opening the memo from the Space page
  * behind a lazily arriving callout dialog makes it nameless (see
  * authz-admin-guard/memo-sign-action-gate.spec.ts, nightlies 2026-10-22 and 2026-10-27).
  */
@@ -173,10 +179,7 @@ export const openMemo = async (
   });
   await expect(calloutDialog).toBeVisible();
   await calloutDialog.getByRole('button', { name: 'Open Memo' }).click();
-  const dialog = page.getByRole('dialog', {
-    name: seeded.memoTitle,
-    exact: true,
-  });
+  const dialog = memoDialog(page);
   await expect(dialog).toBeVisible();
   await expect(
     dialog.getByRole('button', { name: 'Close', exact: true })
@@ -277,11 +280,11 @@ export const openDocument = async (
   });
   await expect(dialog).toBeVisible();
   // The dialog shows "The document editor is temporarily unavailable" instead when the server cannot mint the editor
-  // URL (collaboraEditorUrl answers an error: wopi-service unreachable from the server, bad WOPI_SERVICE_URL, no
+  // URL (`openDocument` answers an error: the file service's WOPI routes unreachable from core, Collabora down, no
   // office-documents plan). That is an environment red, and it is meant to be loud.
   await expect(
     dialog.locator('iframe[title="Document Editor"]'),
-    'the Collabora editor did not mount: check collaboraEditorUrl on this stack (wopi-service reachable from the server, WOPI_SERVICE_URL, CODE up)'
+    'the Collabora editor did not mount: check openDocument on this stack (file service WOPI reachable from core, WOPI_COLLABORA_URL, CODE up)'
   ).toBeVisible();
   const frame = dialog.frameLocator('iframe[title="Document Editor"]');
   await expect(frame.getByText(/^Page \d+ of \d+$/)).toBeVisible();

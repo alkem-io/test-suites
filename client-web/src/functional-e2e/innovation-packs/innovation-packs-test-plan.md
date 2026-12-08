@@ -4,6 +4,24 @@
 
 The audit rated K2 and L6 ABSENT: packs are only ever seeded through the lib. This suite creates a pack in the browser, edits every field of the pack's details form except avatar and references, and deletes it from Administration. Each write is read back with `readInnovationPack` (new) and `readAccountResources`. Product source read at client-web `origin/develop` @ `f33325b2b`, server `origin/develop` @ `e120d25a1`.
 
+## On Phoenix (2026-12-07, phoenix `78226a9`, client-web `60a2f211f`)
+The suite runs against Phoenix through native operations; the oracles below keep their meaning, the names change:
+
+| Legacy | Phoenix |
+|---|---|
+| `createInnovationPack` / `updateInnovationPack` / `deleteInnovationPack` | `createCatalogue` / `updateCatalogue` (+ `setLabels` for the tags, a second write of the same save) / `deleteCatalogue` |
+| `readInnovationPack` | `node(id) { ... on InnovationPack { url about tags listed searchVisibility host } }` (`serverPack`) |
+| `readAccountResources` | `node(<organisation>) { account { hosted { packs } } }` (`accountPackIds`) |
+| factory organisation + licence | `seedOrganizationScenario`: `createOrganization`, `assignPlan` ACCOUNT_LICENSE_PLUS, invite + accept + `setRoles` for `organization.admin` |
+
+| Case | State | Why |
+|---|---|---|
+| K2-1 | **skipped — PHOENIX DEFECT** | No organisation page renders: `NativeOrganizationProfile` selects `Organization.can.invite` and `node(id)` then answers UNAVAILABLE for every viewer; the client shows "Oops! … unavailable", so the Account tab cannot be reached. |
+| K2-2 | passes | While K2-1 is skipped, the pack is created over the API by the organisation admin with the dialog's own `createCatalogue` blueprint. |
+| L6-1 | passes | The last positive control ("Template Packs 0/3" on the owner's Account tab) is blocked by the same defect; the same usage and limit are read as the organisation admin (`packCapacity`: 1/3 before the delete, 0/3 after). Restore the heading check with K2-1. |
+
+- `afterAll` deletes any pack left on the account. Phoenix has no organisation delete, so the seeded organisation stays (run-unique handle).
+
 ## How to run
 ```bash
 cd client-web && pnpm run test:nightly --project="Innovation packs"   # tier extended, ~40 s

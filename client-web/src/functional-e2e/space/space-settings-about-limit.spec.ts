@@ -252,6 +252,8 @@ test.describe('Space settings About — description limits (client-web#9972)', (
   // contract #10422 delivered for #9972: an inline over-limit error and no
   // persisted save. Assertions below are the expected behaviour; drop the
   // skip when #10452 lands.
+  // Re-checked 2026-12-07 on the Phoenix client (60a2f211f): still true. Run unskipped, AL-1b and AL-2b both fail
+  // at the inline error ("This text exceeds the length limits for this field." never shows); client-web#10452 is open.
   test.skip('AL-1b What over 50,000: inline over-limit error, nothing persists (client-web#10452)', async ({
     page,
   }) => {

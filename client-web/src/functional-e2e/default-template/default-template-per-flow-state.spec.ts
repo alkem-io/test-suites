@@ -3,8 +3,9 @@
 
 import { expect, Page } from '@playwright/test';
 import { acceptCookiesIfVisible } from '@src/functional-e2e/helpers/cookies.helper';
-import { TestUserManager } from '@alkemio/tests-lib';
-import { TestUser } from '@alkemio/tests-lib';
+import { createPost, deletePost, TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { must } from '../helpers/lib-actor.helper';
+import { captureTemplate } from '../templates-CRD/template-types/phoenix-templates.helper';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { SpacePage, SpaceSettingsPage } from '../space/pages';
 import { TestScenarioFactory, TestScenarioConfig, OrganizationWithSpaceModel, CommunityMembershipPolicy, SpacePrivacyMode } from '../helpers/scenario.helper';
@@ -140,13 +141,27 @@ const { test, setupAuthentication, teardownAuthentication } =
     cleanupAfterTests: process.env.cleanupAfterTests === 'true',
   });
 
-// PHOENIX GAP: the legacy scenario also published an innovation pack ("Default Template Test Pack") with two
-// CALLOUT templates. Phoenix cannot create innovation packs, and a POST template cannot be created through the
-// served API at all: `createTemplate(scope, kind: POST, …)` answers UNAVAILABLE ("this template kind needs a
-// structural body", core log) and the `source:` argument that would capture a post (surface.graphql:646, sent by
-// the phoenix client only for SPACE templates) is not in the served schema (VALIDATION 422). `templates(scope,
-// POST)` and `library({ itemType: TEMPLATE, kinds: [POST] })` are both empty on the local stack, so there is no
-// post template to pick. Cases 3.x and 4.1 are skipped for that reason; 1.1 and 2.1 still walk the Layout tab.
+// The legacy scenario published an innovation pack ("Default Template Test Pack") with two CALLOUT templates.
+// Phoenix: a collaboration-tool template is captured from a live post (createTemplate with `source`), so the two
+// templates are seeded in the space's own library that way (`seedPostTemplates`), each from a text post titled as
+// the template — the title a post started from the template arrives with (case 4.1).
+const POST_TEMPLATES = ['Alternative Post Template - Test', 'Default Post Template - Test'] as const;
+
+const seedPostTemplates = async (spaceId: string): Promise<void> => {
+  for (const name of POST_TEMPLATES) {
+    const post = must(
+      await createPost({ parent: spaceId, displayName: name, description: `Body of ${name}`, publish: true, notify: false }, TestUser.GLOBAL_ADMIN),
+      `seed the source post of "${name}"`
+    ).createPost.node;
+    const captured = must(
+      await captureTemplate({ scope: spaceId, kind: 'POST', source: post.id, about: { displayName: name } }, TestUser.GLOBAL_ADMIN),
+      `capture "${name}"`
+    ).createTemplate;
+    expect(captured.omissions, `capture of "${name}" omitted nothing`).toEqual([]);
+    must(await deletePost(post.id, TestUser.GLOBAL_ADMIN), `delete the source post of "${name}"`);
+  }
+};
+
 const scenarioConfig: TestScenarioConfig = {
   name: 'default-template-per-flow-state',
   space: {
@@ -181,6 +196,7 @@ test.describe('Default Template Per Flow State', () => {
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(120_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
+    await seedPostTemplates(baseScenario.space.id);
     await setupAuthentication(browser, TestUserManager.users.spaceAdmin.email);
   });
 
@@ -241,7 +257,7 @@ test.describe('Default Template Per Flow State', () => {
   });
 
   test.describe('Template Selection Flow', () => {
-    test.skip('3.1 Add new default template for a flow state (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({ page }) => {
+    test('3.1 Add new default template for a flow state', async ({ page }) => {
       const spacePage = new SpacePage(page, baseUrl);
 
       await spacePage.goto(baseScenario.space.nameId + '/settings/layout');
@@ -255,7 +271,7 @@ test.describe('Default Template Per Flow State', () => {
       await selectTemplateInDialog(page, 'Alternative Post Template - Test');
     });
 
-    test.skip('3.2 Update existing default template (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({ page }) => {
+    test('3.2 Update existing default template', async ({ page }) => {
       const spacePage = new SpacePage(page, baseUrl);
 
       await spacePage.goto(baseScenario.space.nameId + '/settings/layout');
@@ -275,7 +291,14 @@ test.describe('Default Template Per Flow State', () => {
     // Recorded cause of the stale default this case once showed: the previous selection clicked
     // the first "Use template" control on the page, the first listed card's, so 3.1 and 3.2
     // assigned the same template.
-    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416) (PHOENIX GAP: no POST template can be created — see scenarioConfig)', async ({
+    // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): on a top-level space the phase's default post template is
+    // never loaded into Create Post. The binding is stored (3.2's setTemplateDefault answer names it, and
+    // Space.stages[].defaultTemplate reads it back), but the Create Post dialog opens with an empty Title for the
+    // member and for the admin alike and sends no template read: useSpaceTabProvider
+    // (src/domain/space/layout/tabbedLayout/SpaceTabProvider.tsx) maps each stage to a flow state WITHOUT
+    // defaultCalloutTemplate, so CrdSpaceTabPage hands CalloutFormConnector an undefined defaultTemplateId (the
+    // subspace page maps it: subspacePageDataMapper.ts). The steps after the Title check have not run on Phoenix.
+    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416) (CLIENT DEFECT: a phase\'s default post template is not loaded into Create Post on a top-level space)', async ({
       browser,
     }) => {
       // Create new context and login as Space Member

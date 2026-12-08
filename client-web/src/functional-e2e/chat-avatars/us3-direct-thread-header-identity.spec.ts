@@ -18,6 +18,7 @@ import {
   srOnlyAuthorName,
   teardownAccounts,
   type TestPerson,
+  uploadProfileAvatar,
 } from './chat-avatars.helpers';
 
 /**
@@ -45,8 +46,8 @@ const initialsOf = (name: string) =>
 
 test.describe('US3 — direct (1:1) thread header identity', { tag: ['@chat-avatars'] }, () => {
   let viewer: TestPerson, pictured: TestPerson, plain: TestPerson;
-  // CLIENT GAP (PROFILE_AVATAR_GAP): no profile picture can be uploaded, so this stays undefined.
-  let picturedAvatarSrc: string | undefined;
+  // The picture `pictured` uploads in set-up, as her own settings page shows it (`/api/files/<id>?size=small`).
+  let picturedAvatarSrc: string;
   let uid: string;
 
   test.beforeAll(async ({ browser }) => {
@@ -61,7 +62,7 @@ test.describe('US3 — direct (1:1) thread header identity', { tag: ['@chat-avat
       { email: `chatavatars3-plain-${uid}@alkem.io`, firstName: `Percy3${uid}`, lastName: 'Plain' },
     ]);
 
-    // CLIENT GAP (PROFILE_AVATAR_GAP): `picturedAvatarSrc = await uploadProfileAvatar(pictured)` left out.
+    picturedAvatarSrc = await uploadProfileAvatar(pictured);
 
     await openChatPanel(viewer.page);
     await createConversation(viewer.page, [pictured.displayName]);
@@ -74,7 +75,9 @@ test.describe('US3 — direct (1:1) thread header identity', { tag: ['@chat-avat
     await teardownAccounts();
   });
 
-  test.skip("US3-AS1: the header shows the other person's profile picture, exactly as their list row does (CLIENT GAP: profile picture upload, see PROFILE_AVATAR_GAP)", async ({}, testInfo) => {
+  // PHOENIX DEFECT (chat-avatars.helpers › PROFILE_AVATAR_GAP): the upload in set-up works, but the picture never
+  // reaches the Matrix member the chat reads, so the list row and the header show "PP" initials instead of it.
+  test.skip("US3-AS1: the header shows the other person's profile picture, exactly as their list row does (PHOENIX DEFECT: an uploaded profile picture is not on the Matrix member, see PROFILE_AVATAR_GAP)", async ({}, testInfo) => {
     await ensureConversationList(viewer.page);
     const row = conversationRow(viewer.page, [pictured.displayName]);
     await expect(row).toHaveCount(1, { timeout: 20000 });

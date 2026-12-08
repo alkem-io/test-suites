@@ -91,10 +91,9 @@ const openBoard = async (page: PersonaPage['page']) => {
 };
 
 test.describe('W2 extras — moving tasks on a Tasks board', () => {
-  // CLIENT GAP: a drag sends legacy `moveTaskToColumn` / `updateContributionsSortOrder` (phoenix client
-  // TaskBoardConnector.tsx); Phoenix serves neither (it moves a task with `movePost(stage:)` and orders with
-  // `reorderPosts`).
-  test.skip('TB-3 (CLIENT GAP: drag sends legacy moveTaskToColumn) a member drags a task into another column; the server re-tags it and the counts follow', async () => {
+  // A drag to another column sends `movePost(id, stage)` and then `reorderPosts` for the target column; a drag
+  // inside a column sends `reorderPosts` only (phoenix client TaskBoardConnector.tsx).
+  test('TB-3 a member drags a task into another column; the server re-tags it and the counts follow', async () => {
     const page = member!.page;
     const before = await readBoard(boardId);
     expect(taskNamed(before, A).column).toBe('To Do');
@@ -104,8 +103,8 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
     const source = taskCard(boardColumn(card, 'To Do'), A);
     // An empty column is dropped onto as a whole (its droppable).
     await dragTask(page, source, boardColumn(card, 'In Progress'), [
-      'moveTaskToColumn',
-      'updateContributionsSortOrder',
+      'movePost',
+      'reorderPosts',
     ]);
 
     const after = await readBoard(boardId);
@@ -127,7 +126,7 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
     ).toHaveCount(0);
   });
 
-  test.skip('TB-4 (CLIENT GAP: drag sends legacy updateContributionsSortOrder) a member drags a task above another in the same column; the server stores the new order and the reloaded board shows it', async () => {
+  test('TB-4 a member drags a task above another in the same column; the server stores the new order and the reloaded board shows it', async () => {
     const page = member!.page;
     const before = columnOrder(await readBoard(boardId), 'Done');
     expect(before).toHaveLength(2);
@@ -142,7 +141,7 @@ test.describe('W2 extras — moving tasks on a Tasks board', () => {
       page,
       taskCard(done, bottom),
       taskCard(done, top),
-      ['updateContributionsSortOrder'],
+      ['reorderPosts'],
       'top'
     );
 

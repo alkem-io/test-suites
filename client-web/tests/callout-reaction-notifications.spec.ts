@@ -103,13 +103,18 @@ test.describe(
   'Callout reaction notifications — US1 P1 acceptance walk',
   { tag: ['@callout-reaction-notifications'] },
   () => {
-    // PHOENIX GAP: a reaction emits no notification. `PostService.React` (phoenix internal/app/post_poll.go:230)
-    // only replaces the actor's reaction choice and fires `postChanged`; the kind
-    // `space_collaboration_callout_reaction` is registered (migrations/0001_initial.up.sql:6017) but nothing produces
-    // it. Evidence (run 2026-12-03): the ported preconditions ran (space, published post, fresh member A invited +
-    // accepted, A's `react(post, "heart")` succeeded), yet `notifications` for the admin stayed empty and the
-    // notification table has no row whose payload mentions a reaction; the bell showed "No notifications".
-    test.skip(true, 'PHOENIX GAP: reactions produce no space_collaboration_callout_reaction notification');
+    // CLIENT GAP (re-checked 2026-12-07, phoenix 78226a9, client-web 60a2f211f). Phoenix now notifies: a member's
+    // `react(post, "clapping-hands")` on a post the admin published gave the admin, within 3 s,
+    // `notifications { type: "space_collaboration_callout_reaction", category: SPACE_MEMBER, payload: { emoji:
+    // "clapping-hands", refs: { actors: [<reactor>], posts: [<post>], spaces: [<space>] } } }` (the 3 December reason,
+    // "reactions produce no notification", is no longer true). What is missing is the client's row: the native inbox
+    // (src/main/inAppNotifications/native/notificationItem.tsx) titles every row
+    // `t('notifications.purposes.<type>', { defaultValue: type.replaceAll('_', ' ') }) · <actor name>`, and
+    // notifications.en.json has no entry for this type, so the row reads
+    // "space collaboration callout reaction · <reactor>" — no "<reactor> reacted to your Post with <glyph>", no bold
+    // name, no emoji. Every case below reads that copy (AS1 the glyph, AS2 that the row keeps its emoji, AS4 the
+    // row attributed to the admin, AS6 finds the row by it), so the walk stays off until the client renders it.
+    test.skip(true, 'CLIENT GAP: the notification centre has no row copy for space_collaboration_callout_reaction (it shows the raw type name and no emoji); Phoenix does send the notification');
 
     let scenario: OrganizationWithSpaceModel;
     let calloutId: string;

@@ -15,10 +15,10 @@ import { expect, Page, Route } from '@playwright/test';
 import { TestUser } from '@alkemio/tests-lib';
 import { TestUserManager } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { NOT_AVAILABLE_MESSAGE } from '../helpers/lib-actor.helper';
 import {
   DENIED_TOAST,
   DENIED_TOOLTIP,
+  UNVERIFIABLE_TOOLTIP,
   expectGatedWithReason,
   memberDialogControls,
   openMemberSettingsDialog,
@@ -80,6 +80,10 @@ const injectRoleSetAuthorizationFault = (
   mutate: (authorization: Record<string, unknown>) => void
 ) =>
   page.route(GRAPHQL, async route => {
+    // The client sends `NativeConfiguration` without credentials and rejects an authenticated answer to it.
+    // `route.fetch()` replays a request with the context's cookies, so replaying this one retires the client's
+    // session and the app shows its "Sorry, Alkemio is offline right now" page, whatever the fault is.
+    if (operationName(route) === 'NativeConfiguration') return route.continue();
     try {
       const response = await route.fetch();
       const body = await response.json();
@@ -113,26 +117,55 @@ const injectRoleSetAuthorizationFault = (
     }
   });
 
-test('5.1 unverifiable: a space read without the manageMembers verdict leaves no admin surface at all', async ({ page }) => {
-  // Strip the verdict wherever the settings page reads it, leaving everything
-  // else intact. Phoenix client behaviour: the space read is then incomplete
-  // for Apollo, and since client 7a3ff3eca the app replaces the page with its
-  // error page ("Sorry, Alkemio is offline right now", in an iframe) instead of
-  // an endless loader — fail-closed all the way down: no Community tab, no
-  // member list, no per-member "Actions".
-  // (useCommunityActionPermissions' `unverifiable` reason is only reachable
-  // for `undefined`; a null verdict decides `denied`, see 5.2.)
-  await injectRoleSetAuthorizationFault(page, can => {
-    delete can.manageMembers;
+/**
+ * Answer the Community tab's own verdict read (`SpaceCommunityAdmin`) the way Phoenix answers a verdict it could
+ * not compute: an `unavailable` error on `can.manageMembers`, null at the nearest nullable ancestor (`node`), and
+ * the request context kept (an answer without it retires the client's session). Every other request is left alone.
+ */
+const failCommunityVerdictRead = (page: Page) =>
+  page.route(GRAPHQL, async route => {
+    if (operationName(route) !== 'SpaceCommunityAdmin') return route.continue();
+    try {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          data: { ...body.data, node: null },
+          errors: [
+            {
+              message: 'unavailable',
+              path: ['node', 'can', 'manageMembers'],
+              extensions: { code: 'UNAVAILABLE' },
+            },
+          ],
+        },
+      });
+    } catch (error) {
+      // A request still in flight when the test ends finds its page closed.
+      const message = String(error);
+      if (!message.includes('already handled') && !message.includes('has been closed')) throw error;
+    }
   });
 
-  await page.goto(`${baseUrl}/${baseScenario.space.nameId}/settings`);
-  await expect(
-    page.frameLocator('iframe').first().getByRole('heading', { name: 'Sorry, Alkemio is offline right now' })
-  ).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('tab', { name: 'Community' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Actions' })).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: subject() })).toHaveCount(0);
+test('5.1 unverifiable: when the manageMembers verdict cannot be read, every control is gated with the tooltip', async ({ page }) => {
+  // The verdict read fails as the server reports it; the Space page and the members list are intact. The gate
+  // fails closed: the tab still lists members, and every control of the member dialog is disabled with
+  // "Permissions could not be verified." (useCommunityActionPermissions: no verdict and no read in flight).
+  //
+  // Deleting `can.manageMembers` from the answers instead is not a state a server can produce: GraphQL either
+  // returns a selected field or an error. The client keeps its loader up on such an answer (the read never
+  // completes for Apollo), which says nothing about the gate.
+  await failCommunityVerdictRead(page);
+
+  await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
+  const dialog = await openMemberSettingsDialog(page, subject());
+  const { lead, admin, remove } = memberDialogControls(dialog);
+  await expectGatedWithReason(page, lead, UNVERIFIABLE_TOOLTIP);
+  await expectGatedWithReason(page, admin, UNVERIFIABLE_TOOLTIP);
+  await expectGatedWithReason(page, remove, UNVERIFIABLE_TOOLTIP);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   // Fault removed: a plain reload restores the surface.
   await page.unroute(GRAPHQL);
@@ -161,27 +194,40 @@ test('5.2 denied by derivation: privileges present but without the assign token 
   await page.unroute(GRAPHQL);
 });
 
-// CLIENT GAP: the phoenix client's Community path (useSpaceCommunityMutations.setRoles) has no denied-toast
-// handling — the 085 copy "You don't have permission to make this change…" is gone from src/crd/i18n — and a
-// FORBIDDEN answer to `SetSpaceCommunityRoles` escapes to the app error boundary ("If the error persists please
-// contact support" + ApolloError stack; observed 2026-12-03 with the injected refusal below).
-test.skip('6.1 denied: a server refusal after an allowed control shows the toast and applies nothing (CLIENT GAP: FORBIDDEN on setRoles crashes to the error page, no denied toast)', async ({ page }) => {
+// CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): a refused role change fails silently. With
+// `SetSpaceCommunityRoles` answered FORBIDDEN in the server's own shape (request context kept), the Member settings
+// dialog stays open with the box still ticked and no toast appears in 6 s: the 085 copy "You don't have permission
+// to make this change. The change was not saved." is no longer in the client, and nothing replaces it. Nothing is
+// applied (the reload below reads the old roles).
+// The reason recorded on 2026-12-03 ("FORBIDDEN crashes to the error page") was an artefact of this test: its
+// fabricated answer carried no `extensions.requestContext`, which the client rejects by retiring its session.
+test.skip('6.1 denied: a server refusal after an allowed control shows the toast and applies nothing (CLIENT DEFECT: a refused role change shows no toast)', async ({ page }) => {
+  // The client rejects any answer without `extensions.requestContext` and retires its session (the offline page),
+  // so the fabricated refusal carries the context of this session, taken from a real answer.
+  let sessionExtensions: { requestContext?: { anonymous?: boolean } } | undefined;
+  page.on('response', async response => {
+    if (sessionExtensions || !response.url().endsWith('/graphql')) return;
+    const extensions = await response.json().then(body => body?.extensions, () => undefined);
+    if (extensions?.requestContext && !extensions.requestContext.anonymous) sessionExtensions = extensions;
+  });
   await page.route(GRAPHQL, async route => {
     // Phoenix client: every role change is one `SetSpaceCommunityRoles` (setRoles) mutation.
     if (operationName(route) !== 'SetSpaceCommunityRoles') return route.continue();
+    expect(sessionExtensions, 'a real answer of this session was seen before the mutation').toBeDefined();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       json: {
         errors: [
           {
-            message: NOT_AVAILABLE_MESSAGE,
+            message: 'forbidden',
             path: ['setRoles'],
-            // Phoenix's refusal code (PhoenixErrorCode.FORBIDDEN).
+            // Phoenix's refusal code (PhoenixErrorCode.FORBIDDEN) and fixed message.
             extensions: { code: 'FORBIDDEN' },
           },
         ],
         data: null,
+        extensions: sessionExtensions,
       },
     });
   });

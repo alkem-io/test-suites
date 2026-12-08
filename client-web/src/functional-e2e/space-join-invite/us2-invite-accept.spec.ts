@@ -142,9 +142,13 @@ test.describe('W2 journey 2 — invite an existing user, accept in the UI, open 
     expect(invitations.some(i => i.actor?.id === bystanderUser!.id)).toBe(false);
   });
 
-  // PHOENIX GAP: Phoenix sends no invitation mail to an existing user (lib contract, "inviting an existing user
-  // mails them"). Re-enable when the invitation notification is bound.
-  test.skip('I2-2 exactly one invitation mail reaches the invitee, pointing at the invitations dialog; the bystander gets none', async () => {
+  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): inviting an existing user to a RESTRICTED (private)
+  // Space sends no invitation mail. Isolated over the API with fresh users whose `invitation_received.email` is on:
+  // `invite(space, { actors: [user], roles: ['member'] })` as the Space admin answers SENT each time; on a PUBLIC
+  // Space "Invitation to join <space>" reaches the invitee within 5 s, on the same Space set to RESTRICTED none
+  // arrives in 20 s (membership policy `applications` or `invitations` makes no difference). This scenario's Space
+  // is private, so the mail never comes; the in-app invitation works (I2-3).
+  test.skip('I2-2 exactly one invitation mail reaches the invitee, pointing at the invitations dialog; the bystander gets none (PHOENIX DEFECT: no invitation mail for a private Space)', async () => {
     // The invitee's box also holds its sign-up mails, so wait for THIS
     // subject to arrive, then for the box to settle, then count.
     await expect

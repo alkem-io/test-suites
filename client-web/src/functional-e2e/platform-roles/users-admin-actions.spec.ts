@@ -8,12 +8,17 @@ import { deleteIdentity, registerTestUser, TestUserManager, type TestUserAccount
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-// CLIENT GAP: Administration → Users is on legacy GraphQL in the phoenix client
-// (domain/platformAdmin/domain/users/useAdminGlobalUserList, emailChange/useChangeUserEmail and
-// admin/users/CrdAdminUserPage import '@/core/apollo/generated/apollo-hooks'), so the list never renders.
-// PHOENIX GAP: there is no user deletion and no admin login-email change in Phoenix's schema
-// (no deleteUser / adminUserEmailChange in internal/adapter/graphql/schema).
-base.skip(true, 'CLIENT GAP: admin Users page on legacy GraphQL; PHOENIX GAP: no user deletion / email change');
+// CLIENT DEFECT (DEFECT-3), reproduced 2026-12-07 (client 60a2f211f, Phoenix 78226a9): Administration → Users is
+// empty for a Platform Users Admin. The page's `NativeAdminUsers` query selects `account { planAssignments { … } }`
+// for every user (the licence column), which Phoenix refuses for a viewer without licence privileges:
+//   {"errors":[{"message":"forbidden","path":["actors","edges",0,"node","account","planAssignments"],
+//               "extensions":{"code":"FORBIDDEN"}}, … one per row]}
+// The client then drops the whole list and shows "This action is not available yet." / "Showing 0 of 0", so neither
+// "Change email" nor "Delete" can be reached. The same query without `planAssignments` answers all 264 users for the
+// same viewer, and the page lists them for the platform admin (who also holds license-manager). Both actions exist
+// natively now (`NativeAdminChangeEmail` → adminChangeEmail, `NativeAdminParkUser` → parkActor(SCRUB)), and the
+// operation names below are already the native ones, so the walk can be switched on as soon as the list renders.
+base.skip(true, 'CLIENT DEFECT (DEFECT-3): Administration → Users lists nothing for a Platform Users Admin — NativeAdminUsers selects account.planAssignments, Phoenix answers FORBIDDEN per row and the client shows "This action is not available yet."');
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const victim = `pr-usersadmin-${Math.random().toString(36).slice(2, 7)}`;
@@ -55,7 +60,7 @@ asUsersAdmin.describe('PLATFORM_USERS_ADMIN on Administration → Users', () => 
     await dialog.getByRole('textbox', { name: 'Approved by' }).fill('QA lead');
     await dialog.getByRole('textbox', { name: "Approver's role", exact: true }).fill('QA');
     const done = page.waitForResponse(
-      r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'AdminUserEmailChange'
+      r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'NativeAdminChangeEmail'
     );
     await dialog.getByRole('button', { name: 'Change email' }).click();
     expect((await (await done).json()).errors).toBeUndefined();
@@ -73,7 +78,7 @@ asUsersAdmin.describe('PLATFORM_USERS_ADMIN on Administration → Users', () => 
     await row.first().getByRole('button', { name: 'Delete' }).click();
     const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
     const done = page.waitForResponse(
-      r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'deleteUser'
+      r => r.url().includes('/graphql') && r.request().postDataJSON()?.operationName === 'NativeAdminParkUser'
     );
     await confirm.getByRole('button', { name: 'Delete' }).click();
     expect((await (await done).json()).errors).toBeUndefined();

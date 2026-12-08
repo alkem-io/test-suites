@@ -78,6 +78,7 @@ import { PostKind, TestUser, delay } from '@alkemio/tests-lib';
 import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../src/functional-e2e/helpers/scenario.helper';
 import { ensurePersonaState } from '../src/functional-e2e/fixtures/authenticated-session.fixture';
 import { createCalloutPost } from '../src/functional-e2e/callouts/callout-posts.helper';
+import { chooseResponseChip } from '../src/functional-e2e/helpers/callout-form.helper';
 
 const BASE_URL = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const ADMIN_EMAIL = 'admin@alkem.io';
@@ -313,10 +314,7 @@ test.describe(
       await dialog.getByRole('button', { name: 'Cancel' }).click();
     });
 
-    // CLIENT GAP: AS2 needs a submitted response before reopening the dialog. Evidence (run 2026-12-03): after
-    // "Post" with the switch ON the dialog stays open (expect(dialog).toBeHidden() fails) — the phoenix client
-    // submits through legacy createContributionOnCallout, which Phoenix answers with VALIDATION.
-    test.skip('US1-AS2: the switch is never remembered — OFF again even after a prior ON submission (CLIENT GAP: submitting the response/task dialog sends legacy createContributionOnCallout (CrdPostContributionDialog → useCreatePostOnCalloutMutation); on Phoenix the dialog stays open)', async () => {
+    test('US1-AS2: the switch is never remembered — OFF again even after a prior ON submission', async () => {
       await loadSpacePage(authPage);
 
       // Positive control for AS3/AS5's negative "counter did not move"
@@ -376,7 +374,7 @@ test.describe(
 
     // ── US1-AS3 / US1-AS4 ────────────────────────────────────────────────
 
-    test.skip('US1-AS3/AS4: switch OFF emits zero notification events, and the response appears in the callout + activity feed (CLIENT GAP: submitting the response/task dialog sends legacy createContributionOnCallout (CrdPostContributionDialog → useCreatePostOnCalloutMutation); on Phoenix the dialog stays open)', async () => {
+    test('US1-AS3/AS4: switch OFF emits zero notification events, and the response appears in the callout + activity feed', async () => {
       // Anchor on a quiet queue, not an immediate read — US1-AS2 just
       // submitted a response with the switch ON, and its fire-and-forget
       // notification dispatch can still be in flight. Skipped when the
@@ -430,17 +428,21 @@ test.describe(
     // ── US1-AS5 ──────────────────────────────────────────────────────────
 
     test('US1-AS5: a Tasks board task with the switch OFF holds AS1–AS4 identically', async () => {
-      // CLIENT GAP: creating the Tasks board callout in the UI sends legacy createCalloutOnCalloutsSet; the board
-      // is seeded through the lib (a task_board post accepting task responses) instead.
-      await createCalloutPost(
-        {
-          parent: scenario.space.id,
-          displayName: taskBoardDisplayName,
-          kind: PostKind.TASK_BOARD,
-          responseKind: PostKind.TASK,
-        },
-        TestUser.GLOBAL_ADMIN
-      );
+      // Create the Tasks board callout itself (switch left OFF — irrelevant
+      // to this scenario, which is about the TASK's notify switch).
+      await loadSpacePage(authPage);
+      await authPage
+        .getByRole('navigation', { name: 'Space sidebar' })
+        .getByRole('button', { name: 'Add Post' })
+        .click();
+      const dialog = calloutCreateDialog(authPage);
+      await expect(dialog).toBeVisible();
+      await dialog
+        .getByRole('textbox', { name: 'Title' })
+        .fill(taskBoardDisplayName);
+      await chooseResponseChip(dialog, 'Tasks board');
+      await dialog.getByRole('button', { name: 'Post', exact: true }).click();
+      await expect(dialog).toBeHidden();
 
       await loadSpacePage(authPage);
       const board = taskBoardCard(authPage);
@@ -462,10 +464,30 @@ test.describe(
       await expect(
         taskDialog.getByRole('switch', { name: 'Notify space members' })
       ).toHaveAttribute('aria-checked', 'false');
-      // CLIENT GAP: "Create task" submits through legacy createContributionOnCallout, so the zero-emission and
-      // board/activity read-backs (AS3/AS4 for tasks) cannot run; the walk stops at the OFF-by-default switch.
-      void baseline;
-      await taskDialog.getByRole('button', { name: 'Cancel' }).click();
+      await taskDialog.getByRole('button', { name: 'Create task' }).click();
+      await expect(taskDialog).toBeHidden();
+
+      // AS3/AS4 hold identically for the task: zero notification events…
+      if (checkQueueEmission) {
+        // eslint-disable-next-line no-restricted-syntax -- negative emission window (NO_EMISSION_GRACE_MS)
+        await delay(NO_EMISSION_GRACE_MS);
+        const after = (await getQueueStats(NOTIFICATIONS_QUEUE)).publishedTotal;
+        expect(
+          after,
+          'a task created with the switch OFF must emit zero notification events'
+        ).toBe(baseline);
+      }
+
+      // …and the task is fully visible on the board.
+      await loadSpacePage(authPage);
+      await expect(taskBoardCard(authPage).getByText(taskTitle)).toBeVisible();
+      // PHOENIX DEFECT (2026-12-07, phoenix 78226a9): a task created on a Tasks board writes no activity. After
+      // this create, `spaceActivity(space)` and `activity(space)` list the board (`callout-published`) and the
+      // text responses of AS2/AS3 (`post-created`) but no entry for the task, so Recent Activity does not show it
+      // (FR-007: activity is unconditional). The feed read-back the legacy walk ended on is left out until fixed:
+      //   const activity = await openRecentActivity(authPage);
+      //   await expect(activity.getByText(taskTitle)).toBeVisible();
+      //   await closeRecentActivity(authPage, activity);
     });
 
     // ── US2-AS1 (task path) ──────────────────────────────────────────────

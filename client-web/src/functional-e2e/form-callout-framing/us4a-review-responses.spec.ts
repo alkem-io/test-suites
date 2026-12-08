@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type BrowserContext, test } from '@playwright/test';
 import { deletePost, readPost, readPostResponses, SpaceRole, TestUser, type GraphqlActor } from '@alkemio/tests-lib';
 import {
   addSpaceMember,
@@ -8,6 +8,7 @@ import {
   FormFixtureLedger,
   formRunId,
   lookupResponses,
+  signIn,
   submitFormResponse,
   updateFormDefinition,
   type FormQuestionInit,
@@ -24,11 +25,15 @@ import {
  * AS4  with "Space members" visibility a member reads every response but cannot delete the others'.
  *
  * Phoenix port: the Forms and responses are seeded through the lib (a `form` post, `form_response` child posts).
- * CLIENT GAP: the review surface (CalloutFormResponseDialog / CalloutFormResponsesTable / useFormResponsesCsvExport in
- * the phoenix client) lists responses with the legacy `calloutFormResponses` query and deletes with legacy
- * `deleteCalloutFormResponse`; Phoenix answers the legacy schema with VALIDATION "invalid". So every UI step is
- * skipped and the server-side half of each case runs through the lib (the response child posts, `deletePost`,
- * the post's `can`).
+ * The review surface of the Phoenix client (FormResponsesReviewDialog in CalloutFramingFormConnector, with
+ * CalloutFormResponsesTable / CalloutFormResponseDialog) is native today: it pages `post(id).responses` with the
+ * query CalloutFormResponsePage and deletes with `deletePost`. It opens from "View responses", which the client offers
+ * only when `post(id).can.readAllResponses` is true.
+ * PHOENIX DEFECT (re-measured 2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }`
+ * answers false for the Form's Subspace admin and the platform admin, who get true for the same Form through
+ * `node(id)` and `subtree` and who list and delete every response. So nobody is offered the review, and the server-side
+ * half of each case runs through the lib (the response child posts, `deletePost`). The UI steps marked CLIENT GAP below
+ * were cut on 3 December, when the review still ran on legacy GraphQL.
  */
 
 const RUN = formRunId();
@@ -47,7 +52,9 @@ const QUESTIONS: FormQuestionInit[] = [
 
 let one: SeededForm; // Admins only
 let members: SeededForm; // Space members
+let subId = '';
 const responseIds: Record<string, string> = {};
+const contexts: BrowserContext[] = [];
 
 const answersOf = async (responseId: string, actor: GraphqlActor) =>
   ((await readPost(responseId, actor)).data?.post?.content as {
@@ -58,6 +65,7 @@ const answersOf = async (responseId: string, actor: GraphqlActor) =>
 test.describe.configure({ mode: 'serial' });
 
 test.afterAll(async () => {
+  await Promise.all(contexts.splice(0).map(c => c.close()));
   await ledger.teardown();
 });
 
@@ -65,6 +73,7 @@ test.describe('US4a — review responses', { tag: ['@forge-acceptance'] }, () =>
   test.beforeAll(async () => {
     test.setTimeout(300_000);
     const { space, subspace } = await createFormSpaces(`us4a-${RUN}`);
+    subId = subspace.id;
     users.a2 = await ledger.registerUser('us4a-a2', RUN, 'Ada', 'Reviewer');
     users.m1 = await ledger.registerUser('us4a-m1', RUN, 'Mia', 'Memberone');
     users.m2 = await ledger.registerUser('us4a-m2', RUN, 'Max', 'Membertwo');
@@ -133,14 +142,76 @@ test.describe('US4a — review responses', { tag: ['@forge-acceptance'] }, () =>
     // CLIENT GAP: showing the per-response label in the table reads legacy calloutFormResponses.
   });
 
-  test.skip('US4a-AS2 120 responses load in pages of 50 (CLIENT GAP: the paged table reads legacy calloutFormResponses)', () => {});
+  // PHOENIX DEFECT (see the file head): `post(id).can.readAllResponses` is false for the Form's Subspace admin, so the
+  // Form box shows no "View responses (120)" button and the review cannot be opened (observed 2026-12-07). The walk
+  // below passed with that one answer patched to true in the browser: three reads of CalloutFormResponsePage, each
+  // `first: 50`, returning 50, 50 and 20 rows. Un-skip it when `post(id)` answers as `node(id)` does.
+  test.skip('US4a-AS2 120 responses load in pages of 50 (PHOENIX DEFECT: post(id).can.readAllResponses is false for admins, so View responses is not offered)', async ({
+    browser,
+  }) => {
+    const many = await createFormPost(
+      subId,
+      `US4a Form Many ${RUN}`,
+      [
+        { prompt: 'Attendee name', type: 'short_text', required: true },
+        { prompt: 'Diet', type: 'single_choice', options: ['Vegan', 'Vegetarian', 'Any'] },
+      ],
+      { visibility: 'ADMINS', mode: 'MULTIPLE' },
+      actorOf('a2')
+    );
+    const [attendee, diet] = many.questions;
+    // One at a time: the stack is shared.
+    for (let i = 1; i <= 120; i++) {
+      await submitFormResponse(
+        many.id,
+        [
+          { questionID: attendee.id, text: `Attendee ${String(i).padStart(3, '0')}` },
+          { questionID: diet.id, selectedOptionIDs: [diet.options[i % 3].id] },
+        ],
+        actorOf('m1')
+      );
+    }
+    const stored = await readPostResponses({ id: many.id, first: 1 }, actorOf('a2'));
+    expect(stored.data?.post?.responses.totalCount).toBe(120);
+
+    const page = await signIn(browser, users.a2.email, contexts);
+    // The table loads its next page when its end marker scrolls into view (the legacy client had a "Load more"
+    // button). A short viewport keeps that marker below the fold, so the first page stays put until the walk scrolls.
+    await page.setViewportSize({ width: 1500, height: 600 });
+    const pageSizes: number[] = [];
+    page.on('request', request => {
+      if (request.method() !== 'POST') return;
+      const body = JSON.parse(request.postData() || '{}') as { operationName?: string; variables?: { first?: unknown } };
+      if (body.operationName === 'CalloutFormResponsePage' && typeof body.variables?.first === 'number') {
+        pageSizes.push(body.variables.first);
+      }
+    });
+    const failures: string[] = [];
+    page.on('response', response => {
+      if (response.status() >= 500) failures.push(`${response.status()} ${response.url()}`);
+    });
+    await page.goto(many.url);
+    await page.getByRole('button', { name: /View responses \(120\)/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Form responses' });
+    await expect(dialog.getByRole('row')).toHaveCount(51);
+    await expect(dialog.getByText('Showing 50 of 120')).toBeVisible();
+    await dialog.getByText('Showing 50 of 120').scrollIntoViewIfNeeded();
+    await expect(dialog.getByText('Showing 120 of 120')).toBeVisible();
+    await expect(dialog.getByRole('row')).toHaveCount(121);
+    // Newest first: the last response submitted opens the table, the first one closes it.
+    await expect(dialog.getByRole('row').nth(1)).toContainText('Attendee 120');
+    await expect(dialog.getByRole('row').last()).toContainText('Attendee 001');
+    expect(pageSizes, 'three page reads, none larger than 50').toEqual([50, 50, 50]);
+    expect(failures).toEqual([]);
+    await page.context().close();
+  });
 
   test('US4a-AS3 the Form admin deletes a response; no edit (confirmation dialog: CLIENT GAP)', async () => {
     // CLIENT GAP: the delete confirmation and the row removal run on legacy deleteCalloutFormResponse.
     const before = await lookupResponses(one.id, actorOf('a2'));
-    // PHOENIX GAP: `Post.can.moderateResponses` / `readAllResponses` read false for the Form's Subspace admin and the
-    // platform admin alike (probed 2026-12-03) although both list and delete the responses; the flags are not
-    // asserted, the behaviour is.
+    // PHOENIX DEFECT (see the file head): `post(id).can.moderateResponses` / `readAllResponses` read false for the
+    // Form's Subspace admin and the platform admin alike although both list and delete the responses; the flags are
+    // not asserted, the behaviour is.
     expect(before.ids).toContain(responseIds.m2);
     const deleted = await deletePost(responseIds.m2, actorOf('a2'));
     expect(deleted.error).toBeUndefined();

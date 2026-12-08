@@ -199,14 +199,28 @@ export const applyAs = async (
  *   V2PendingMemberships   the viewer's open applications / invitations
  *                          (replaces the legacy `UserPendingMemberships`)
  *
- * The legacy names stay in the sets so the helper still settles on a legacy
- * client.
+ * Since client-web e74c8b93a (2026-12-07) a full page load sends ONE request
+ * for all three:
+ *
+ *   V2SpaceStartup         `resolve(url:)`, the resolved space page
+ *                          (`spacePage`, unless `withSpacePage` is false) and
+ *                          the viewer with `pageStatus.pendingInvitations` /
+ *                          `pendingApplications`
+ *
+ * The separate operations are still sent on in-app navigation and by older
+ * clients, so they stay in the sets; so do the legacy names.
  */
+const STARTUP_OPERATIONS = new Set(['V2SpaceStartup']);
 const RESOLVER_OPERATIONS = new Set(['NativeRouteResolution', 'UrlResolver']);
 const PENDING_OPERATIONS = new Set(['V2PendingMemberships', 'UserPendingMemberships']);
 const SPACE_OPERATIONS = new Set(['SpacePage', 'ApplicationButton']);
 
-const SETTLE_OPERATIONS = new Set([...RESOLVER_OPERATIONS, ...PENDING_OPERATIONS, ...SPACE_OPERATIONS]);
+const SETTLE_OPERATIONS = new Set([
+  ...STARTUP_OPERATIONS,
+  ...RESOLVER_OPERATIONS,
+  ...PENDING_OPERATIONS,
+  ...SPACE_OPERATIONS,
+]);
 
 type GraphqlOperation = {
   operationName?: string;
@@ -233,7 +247,8 @@ const readOperation = (request: Request): GraphqlOperation | undefined => {
  *
  * "Settled" means: the route resolved, after that a pending-memberships read
  * started and a space read (the viewer's membership and `can`) finished, and
- * every tracked request has finished. `buttonSpaceId` is kept for the callers'
+ * every tracked request has finished. A finished `V2SpaceStartup` is all three
+ * reads at once. `buttonSpaceId` is kept for the callers'
  * signature: the phoenix client's `SpacePage` is keyed by the resolved route,
  * not by a `spaceId` variable, so any space read after the resolution counts.
  *
@@ -263,8 +278,17 @@ export const applyFlowSettled = (
     if (!inFlight.delete(request)) {
       return;
     }
-    const name = readOperation(request)?.operationName ?? '';
-    if (RESOLVER_OPERATIONS.has(name)) {
+    const op = readOperation(request);
+    const name = op?.operationName ?? '';
+    if (STARTUP_OPERATIONS.has(name)) {
+      // One response carries the route, the viewer's pending requests and,
+      // unless the client asked without it, the space page.
+      urlResolved = true;
+      pendingStartedAfterResolve++;
+      if (op?.variables?.withSpacePage !== false) {
+        spaceReadAfterResolve = true;
+      }
+    } else if (RESOLVER_OPERATIONS.has(name)) {
       urlResolved = true;
     } else if (SPACE_OPERATIONS.has(name) && urlResolved) {
       spaceReadAfterResolve = true;

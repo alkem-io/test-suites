@@ -6,10 +6,11 @@
 // then finds it in Administration › Innovation Packs with that state and
 // deletes it there (L6-1). Every write is read back over the lib.
 //
-// The organisation is self-seeded (factory: ACCOUNT_LICENSE_PLUS, 3 packs,
-// with `organization.admin` as its Admin); the persona only acts on that
+// The organisation is self-seeded (ACCOUNT_LICENSE_PLUS, 3 packs, with
+// `organization.admin` as its Admin); the persona only acts on that
 // organisation. The file is SERIAL: K2-2 edits K2-1's pack, L6-1 deletes it.
-// afterAll deletes any pack left on the account, then the organisation.
+// afterAll deletes any pack left on the account. PHOENIX GAP: there is no
+// organisation delete, so the organisation itself stays (run-unique handle).
 
 import { test, expect } from '@playwright/test';
 import { SearchVisibility, TestUserManager } from '@alkemio/tests-lib';
@@ -20,11 +21,13 @@ import {
   adminPackRow,
   baseUrl,
   chipButtons,
+  createPackAsOrganizationAdmin,
   deleteAccountPacks,
   expectMutationAnswered,
   markdownEditor,
   openPersonaPage,
   orgSettingsUrl,
+  packCapacity,
   packGone,
   packDescriptionPlaceholder,
   packDetails,
@@ -34,10 +37,9 @@ import {
   seedOrganizationScenario,
   serverPack,
   tagsInput,
-  teardownScenario,
+  type PackScenario,
   type PersonaPage,
 } from './innovation-packs.helpers';
-import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const RUN = runId();
 const NAME = `W2 Pack ${RUN}`;
@@ -46,20 +48,12 @@ const NEW_NAME = `W2 Pack edited ${RUN}`;
 const NEW_DESCRIPTION = `The edited description ${RUN}.`;
 const TAGS = [`pack-a-${RUN}`, `pack-b-${RUN}`];
 
-let scenario: OrganizationWithSpaceModel | undefined;
+let scenario: PackScenario | undefined;
 let orgAdmin: PersonaPage | undefined;
 let packId = '';
 let packUrl = '';
 
 test.describe.configure({ mode: 'serial' });
-
-// PHOENIX GAP: the whole walk needs an organisation (Phoenix cannot create organizations) hosting an innovation
-// pack created, edited and deleted through createInnovationPack / updateInnovationPack / deleteInnovationPack —
-// none of which Phoenix serves (schema/boot.graphql:97: `InnovationPack` is only `{ id, entityType, about }`).
-// CLIENT GAP as well: the phoenix client's Create Innovation Pack dialog still sends the legacy
-// `createInnovationPack` (worktrees/phoenix/client-web src/main/crdPages/innovationPack/useCreateInnovationPack.ts,
-// generated/apollo-hooks, not generated-v2).
-test.skip(true, 'PHOENIX GAP: organizations and innovation-pack create/update/delete are not served');
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
@@ -74,20 +68,26 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   await runCleanup([
     ['close organisation admin', () => orgAdmin?.close() ?? Promise.resolve()],
-    [
-      'delete packs',
-      () => deleteAccountPacks(scenario?.organization.accountId),
-    ],
-    ['delete organisation', () => teardownScenario(scenario)],
+    ['delete packs', () => deleteAccountPacks(scenario?.organization)],
   ]);
 });
 
-test('K2-1 an organisation admin creates a pack on the Account tab; it is stored with its name, description and provider, and counted', async () => {
+// PHOENIX DEFECT: no organisation page renders, so the Account tab cannot be reached. The organisation route
+// reads `NativeOrganizationProfile` (client OrganizationProfile.v2.graphql), which selects
+// `Organization.can { privileges join apply invite message }`; Phoenix 78226a9 answers the whole `node(id)`
+// UNAVAILABLE as soon as `can.invite` is selected, for every viewer (platform admin, organisation admin, a plain
+// user, anonymous), and the client shows "Oops! Looks like something went wrong: unavailable". The seeded rule
+// `(,invite,{INVITE},,)` of `organization` has no read context (specs/019-complete-seed/types/entity_type_config.tsv),
+// and the actor face only answers rules declared for the Actor context (postgres/queries/subtree.sql type_rule).
+// `can.read`, `can.update` and `can.delete` answer the same; `can.message`, `can.join`, `can.apply` are served.
+// The create itself is served: K2-2 seeds its pack with the dialog's own `createCatalogue`.
+test.skip('K2-1 an organisation admin creates a pack on the Account tab; it is stored with its name, description and provider, and counted (PHOENIX DEFECT: every organisation page shows "Oops! … unavailable" — node(id) answers UNAVAILABLE once Organization.can.invite is selected, which NativeOrganizationProfile does — so the Account tab never renders)', async () => {
   const page = orgAdmin!.page;
-  const accountId = scenario!.organization.accountId;
-  expect(await accountPackIds(accountId), 'no pack before the create').toEqual(
-    []
-  );
+  const organization = scenario!.organization;
+  expect(
+    await accountPackIds(organization),
+    'no pack before the create'
+  ).toEqual([]);
 
   await page.goto(orgSettingsUrl(scenario!.organization.nameId, 'account'));
   await accountSection(page, 'Template Packs 0/3').click();
@@ -105,13 +105,13 @@ test('K2-1 an organisation admin creates a pack on the Account tab; it is stored
   // Create is enabled only once the description has reached the form (it is required).
   const create = dialog.getByRole('button', { name: 'Create', exact: true });
   await expect(create).toBeEnabled();
-  const answered = expectMutationAnswered(page, 'createInnovationPack');
+  const answered = expectMutationAnswered(page, 'createCatalogue');
   await create.click();
   await answered();
   await expect(dialog).toBeHidden();
 
-  await expect.poll(() => accountPackIds(accountId)).toHaveLength(1);
-  [packId] = await accountPackIds(accountId);
+  await expect.poll(() => accountPackIds(organization)).toHaveLength(1);
+  [packId] = await accountPackIds(organization);
   const stored = await serverPack(packId);
   expect(stored.profile.displayName).toBe(NAME);
   expect((stored.profile.description ?? '').trim()).toBe(DESCRIPTION);
@@ -126,16 +126,28 @@ test('K2-1 an organisation admin creates a pack on the Account tab; it is stored
 });
 
 test('K2-2 the organisation admin edits name, description, tags, store listing and search visibility; all are stored and survive a reload', async () => {
-  expect(packId, 'K2-1 must have created the pack').not.toBe('');
+  // While K2-1 is skipped (PHOENIX DEFECT above) the pack is created over the API by the organisation admin,
+  // with the mutation and blueprint the dialog sends. Drop this seed when K2-1 runs again.
+  if (!packId) {
+    ({ id: packId, url: packUrl } = await createPackAsOrganizationAdmin(
+      scenario!.organization,
+      NAME,
+      DESCRIPTION
+    ));
+  }
+  expect(packId, 'a pack to edit').not.toBe('');
   const page = orgAdmin!.page;
   const before = await serverPack(packId);
+  expect(before.provider.id, 'the organisation provides the pack').toBe(
+    scenario!.organization.id
+  );
   expect([
     before.listedInStore,
     before.searchVisibility,
     before.profile.tagset?.tags,
   ]).toEqual([true, SearchVisibility.Account, []]);
 
-  await page.goto(`${packUrl}/settings`);
+  await page.goto(`${baseUrl}${packUrl}/settings`);
   const form = packDetails(page);
   await expect(
     form.getByRole('textbox', { name: 'Pack name', exact: true })
@@ -161,9 +173,13 @@ test('K2-2 the organisation admin edits name, description, tags, store listing a
   await expect(
     form.getByRole('combobox', { name: 'Search visibility', exact: true })
   ).toHaveText('Public');
-  const answered = expectMutationAnswered(page, 'updateInnovationPack');
+  // One save, two writes on Phoenix: `updateCatalogue` (name, description, listing, visibility), then
+  // `setLabels` for the tags (client useInnovationPackAdmin.ts). Both must have answered before the read-back.
+  const answered = expectMutationAnswered(page, 'updateCatalogue');
+  const tagsAnswered = expectMutationAnswered(page, 'setLabels');
   await form.getByRole('button', { name: 'Save changes', exact: true }).click();
   await answered();
+  await tagsAnswered();
 
   const stored = await serverPack(packId);
   expect(stored.profile.displayName).toBe(NEW_NAME);
@@ -218,25 +234,34 @@ test('L6-1 the platform admin finds the pack in Administration with its stored s
       (await serverPack(packId)).id === packId,
       'the pack reads back before the delete'
     ).toBe(true);
+    expect(
+      await packCapacity(scenario!.organization),
+      'the pack holds one of the three licence slots before the delete'
+    ).toEqual({ usage: 1, limit: 3 });
 
     await row.getByRole('button', { name: 'Delete', exact: true }).click();
     const confirm = page.getByRole('alertdialog', {
       name: `Delete ${NEW_NAME}?`,
     });
-    const deleted = expectMutationAnswered(page, 'deleteInnovationPack');
+    const deleted = expectMutationAnswered(page, 'deleteCatalogue');
     await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
     await deleted();
     await expect(confirm).toBeHidden();
     await expect(row).toHaveCount(0);
 
-    expect(await accountPackIds(scenario!.organization.accountId)).toEqual([]);
+    expect(await accountPackIds(scenario!.organization)).toEqual([]);
     expect(await packGone(packId), 'the pack no longer reads back').toBe(true);
   } finally {
     await admin.close();
   }
 
-  // Positive control on the owner's side: the Account tab is back to 0/3.
-  const page = orgAdmin!.page;
-  await page.goto(orgSettingsUrl(scenario!.organization.nameId, 'account'));
-  await expect(accountSection(page, 'Template Packs 0/3')).toBeVisible();
+  // Positive control on the owner's side: the licence slot is free again. PHOENIX DEFECT (see K2-1): the
+  // organisation's Account tab does not render, so its "Template Packs 0/3" heading cannot be read; the same
+  // usage and limit are read as the organisation admin instead. Restore the heading check with K2-1:
+  //   await page.goto(orgSettingsUrl(scenario!.organization.nameId, 'account'));
+  //   await expect(accountSection(page, 'Template Packs 0/3')).toBeVisible();
+  expect(await packCapacity(scenario!.organization)).toEqual({
+    usage: 0,
+    limit: 3,
+  });
 });

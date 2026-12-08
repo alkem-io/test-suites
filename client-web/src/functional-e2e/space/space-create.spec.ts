@@ -341,8 +341,8 @@ test.describe('CREATE Space Operations', () => {
     // Verify dialog is closed
     await createSpaceDialog.waitForHidden();
 
-    // Verify we're still where the dialog was opened (the dashboard: see MyAccountPage.openCreateSpaceDialog).
-    await expect(page).toHaveURL(/\/home/);
+    // Verify we're still where the dialog was opened (the Account tab: see MyAccountPage.openCreateSpaceDialog).
+    await expect(page).toHaveURL(/\/settings\/account/);
   });
 
   test('1.13 Create Space - Close Button Closes Dialog', async ({ page }) => {

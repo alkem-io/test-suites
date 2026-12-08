@@ -14,8 +14,6 @@ import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib
 import { openPersonaPage, teardownScenario, type PersonaPage } from '../helpers/space-access.helper';
 import {
   connectWhiteboardPeer,
-  WHITEBOARD_COLLAB_GAP,
-  type RawElement,
   type WhiteboardPeer,
   closePeers,
   collectPageErrors,
@@ -37,8 +35,6 @@ const personas: PersonaPage[] = [];
 
 test.describe('WC-02 damaged board loads', () => {
   test.describe.configure({ retries: 0 });
-  // PHOENIX GAP: whiteboard collaboration sessions (see WHITEBOARD_COLLAB_GAP).
-  test.skip(true, WHITEBOARD_COLLAB_GAP);
 
   test.beforeAll(async () => {
     space = await seedWhiteboardSpace('wc02', created => {
@@ -99,7 +95,7 @@ test.describe('WC-02 damaged board loads', () => {
     expect((await editorElement(editorB, arrowId))?.points, 'B shows the whole arrow before the damage').toEqual(arrow.points);
 
     // 5. The incident state arrives live while B and C are open.
-    await p.write((elements: Map<string, RawElement>) => {
+    await p.write(elements => {
       const damaged = elements.get(arrowId);
       damaged?.delete('points');
       damaged?.delete('height');
