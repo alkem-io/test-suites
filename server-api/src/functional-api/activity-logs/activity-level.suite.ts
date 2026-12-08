@@ -16,6 +16,7 @@ import {
   type ScenarioSpace,
 } from '@alkemio/tests-lib';
 import { ActivityType, getSpaceActivity, refsOf, waitForSpaceActivity, type ActivityEntry } from './activity-log-params';
+import { createDocumentPost } from '../callout/phoenix-posts.helpers';
 
 /**
  * One space level's activity log on Phoenix (`spaceActivity`), shared by the L0 / L1 / L2 suites so each keeps its
@@ -140,18 +141,47 @@ export const describeLevelActivity = (depth: 0 | 1 | 2, name: string, t: LevelSu
       expect(created.payload.post_id).toBe(response.id);
     });
 
-    // PHOENIX GAP: comments write no activity. `config.activityKinds` declares post-comment and discussion-comment, but
-    // core has no producer for them (no Go reference to either kind outside the registry): after a comment on a
-    // response and one in the callout's own room (Matrix, 2026-12-03), `spaceActivity` held only member-joined,
-    // callout-published and post-created. WHITEBOARD_CREATED is not exercised either: a whiteboard response needs a
-    // document blueprint the lib does not offer yet (wanted lib addition: createWhiteboardResponse).
+    // ACT-01/03: a whiteboard contributed to a callout writes whiteboard-created (the WHITEBOARD_CREATED part of the
+    // legacy case below; written since phoenix develop 78226a9).
+    test('WHITEBOARD_CREATED, when a whiteboard is contributed to a callout', async () => {
+      const callout = unwrap(
+        await createPost(
+          {
+            parent: target.id,
+            stage: target.stages[0]?.id,
+            displayName: `wb-callout-${name}`,
+            publish: true,
+            responseKind: PostKind.DOCUMENT,
+            responsePolicy: { allowed_document_types: ['excalidraw'] },
+          },
+          TestUser.GLOBAL_ADMIN
+        ),
+        'whiteboard callout'
+      ).createPost.node;
+      const whiteboard = await createDocumentPost(callout.id, `wb-${name}`, 'excalidraw', TestUser.GLOBAL_ADMIN);
+      const ours = about([whiteboard.id, whiteboard.documentId]);
+
+      const { entries } = await waitForSpaceActivity(target.id, TestUser.GLOBAL_ADMIN, es =>
+        es.some(e => e.type === ActivityType.WhiteboardCreated && ours(e))
+      );
+
+      const created = entries.filter(e => e.type === ActivityType.WhiteboardCreated && ours(e));
+      expect(created).toHaveLength(1);
+      expect(created[0].actor?.id).toBe(await TestUserManager.id(TestUser.GLOBAL_ADMIN));
+    });
+
+    // PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): comments write no activity.
+    // `config.activityKinds` declares post-comment and discussion-comment, but core has no producer for them (no Go
+    // reference to either kind outside the registry and the MCP reader): 12 s after a comment on a response and one in
+    // the callout's own room (Matrix), `spaceActivity` held callout-published, post-created, whiteboard-created and
+    // memo-created only. The whiteboard part of this legacy case runs above.
     test.skip(t.allKinds, async () => {
       const { callout, response } = await publishAndRespond();
       const room = async (id: string) => matrixRoomId((unwrap(await readPost(id, TestUser.GLOBAL_ADMIN), 'room').post as any).room.id);
       await matrixClient(TestUser.GLOBAL_ADMIN).sendMessage(await room(response.id), 'test message on post');
       await matrixClient(TestUser.GLOBAL_ADMIN).sendMessage(await room(callout.id), 'comment on discussion callout');
       const ours = about([callout.id, response.id]);
-      const wanted = [ActivityType.PostComment, ActivityType.DiscussionComment, ActivityType.WhiteboardCreated];
+      const wanted = [ActivityType.PostComment, ActivityType.DiscussionComment];
       const { entries } = await waitForSpaceActivity(target.id, TestUser.GLOBAL_ADMIN, es =>
         wanted.every(type => es.some(e => e.type === type && ours(e)))
       );

@@ -10,8 +10,9 @@
  *     visibility (public / account / hidden) and the viewer's relationship to the host (ACC-08, ACC-09, IPK-09).
  *
  * Phoenix on develop 78226a9: view 1 is served as `User.account { hosted }`. View 2 (`User.hosted`,
- * `Organization.hosted`) answers UNAVAILABLE for every viewer, the host included — the whole visibility-filtered
- * profile view is a PHOENIX GAP. Its cases keep their legacy titles and carry real bodies, skipped until it is served.
+ * `Organization.hosted`) answers UNAVAILABLE for every viewer, the host and the platform admin included (seen
+ * 2026-12-07 and again 2026-12-08) — the whole visibility-filtered profile view is a PHOENIX GAP. Its cases keep
+ * their legacy titles and carry real bodies, skipped until it is served.
  *
  * The host is a throwaway user with three packs and three virtual contributors, one per visibility.
  */
@@ -19,14 +20,14 @@ import {
   createAgent,
   createInnovationHub,
   createInnovationPack,
-  createOrganization,
   errorCode,
+  execute,
   PhoenixErrorCode,
   PlatformRole,
   readAgentCard,
   readCatalogueView,
   readHostedOnAccount,
-  readHostedOnProfile,
+  setRoles,
   TestUser,
   TestUserManager,
   UniqueIDGenerator,
@@ -36,6 +37,7 @@ import {
   type TestUserAccount,
 } from '@alkemio/tests-lib';
 import { plainUser, platformUser, type Person } from '../_support/platform-users';
+import { newOrganization, personIn, type Org } from '../roleset/_support/organizations';
 
 const uid = () => `host${UniqueIDGenerator.getID()}`.toLowerCase();
 const VISIBILITIES = ['PUBLIC', 'ACCOUNT', 'HIDDEN'] as const;
@@ -65,11 +67,19 @@ const accountView = async (actor: GraphqlActor) => {
   };
 };
 
-/** The profile view of the host as `actor` gets it. */
+const HOSTED_ON_PROFILE = `query HostedOnProfile($id: UUID!) {
+  node(id: $id) {
+    id
+    ... on User { hosted { packs { id } agents { id } homepages { id } } }
+    ... on Organization { hosted { packs { id } agents { id } homepages { id } } }
+  }
+}`;
+
+/** The profile view of a user or organisation (the host unless told) as `actor` gets it. */
 const profileView = async (actor: GraphqlActor, of: string = host.id) => {
-  const res = await readHostedOnProfile(of, actor);
+  const res = await execute<any, any>(HOSTED_ON_PROFILE as any, { id: of }, actor);
   expect(res.error, JSON.stringify(res.error)).toBeUndefined();
-  const hosted = (res.data!.node as any).hosted as null | Record<string, { id: string }[]>;
+  const hosted = res.data.node.hosted as null | Record<string, { id: string }[]>;
   return hosted && {
     packs: sorted(hosted.packs.map(p => p.id)),
     agents: sorted(hosted.agents.map(a => a.id)),
@@ -162,7 +172,7 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
     });
 
     // Legacy "a Platform Users Admin gets the full view of a user account, HIDDEN VC included, and still resolves the
-    // account". PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): for these roles the account's `hosted.agents`
+    // account". PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9): for these roles the account's `hosted.agents`
     // is empty while its packs are all there; the host and the platform admin see the three VCs.
     test.skip.each([
       ['Platform Users Admin', PlatformRole.USERS_ADMIN],
@@ -221,8 +231,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
   });
 
   // ── PHOENIX GAP: the visibility-filtered profile view (ACC-08, ACC-09, IPK-09; spec 089) ────────────────────────
-  // `User.hosted` and `Organization.hosted` answer UNAVAILABLE on develop 78226a9 for every viewer. The bodies below
-  // state the rule and run as soon as the field is served.
+  // `User.hosted` and `Organization.hosted` answer UNAVAILABLE on develop 78226a9 for every viewer (seen 2026-12-08).
+  // The bodies below state the rule and run as soon as the field is served.
   describe('the profile view (ACC-08) — PHOENIX GAP: User.hosted / Organization.hosted answer UNAVAILABLE', () => {
     // ACC-08: "hidden ones for the user"; a viewer who can see the account itself gets the full list.
     test.skip('the owner of a user account sees their own PUBLIC, ACCOUNT and HIDDEN packs and VCs on their profile', async () => {
@@ -260,40 +270,75 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
       expect(view!.homepages).toContain(hub);
     });
 
+    // Legacy fixture: an organisation whose account hosts a PUBLIC, an ACCOUNT and a HIDDEN pack, an ACCOUNT and a
+    // HIDDEN virtual contributor and a hub. Viewers: the organisation's admin, an associate without any Space role, an
+    // unrelated registered user.
     describe('an organisation account', () => {
-      let orgId: string;
+      let org: Org;
+      let associate: Person;
       const orgPacks = {} as Record<Visibility, string>;
+      const orgAgents = {} as Record<'ACCOUNT' | 'HIDDEN', string>;
+      let orgHub: string;
 
       beforeAll(async () => {
-        const org = await createOrganization({ displayName: uid() }, TestUser.GLOBAL_ADMIN);
-        orgId = org.data!.createOrganization.node.id;
-        const account = ((await readHostedOnAccount(orgId, TestUser.GLOBAL_ADMIN)).data!.node as any).account.id;
+        org = await newOrganization();
+        associate = await personIn(org, 'hosted-associate');
+        const account = ((await readHostedOnAccount(org.id, TestUser.GLOBAL_ADMIN)).data!.node as any).account.id as string;
         for (const visibility of VISIBILITIES) {
           const pack = await createInnovationPack(account, `${uid()} ${visibility}`, TestUser.GLOBAL_ADMIN);
+          expect(pack.error, JSON.stringify(pack.error)).toBeUndefined();
           orgPacks[visibility] = pack.data!.createCatalogue.id;
-          await updateCatalogue({ id: orgPacks[visibility], searchVisibility: visibility } as any, TestUser.GLOBAL_ADMIN);
+          const set = await updateCatalogue({ id: orgPacks[visibility], searchVisibility: visibility } as any, TestUser.GLOBAL_ADMIN);
+          expect(set.error, JSON.stringify(set.error)).toBeUndefined();
         }
+        for (const visibility of ['ACCOUNT', 'HIDDEN'] as const) {
+          const agent = await createAgent(account, { displayName: `${uid()} ${visibility}` }, TestUser.GLOBAL_ADMIN);
+          expect(agent.error, JSON.stringify(agent.error)).toBeUndefined();
+          orgAgents[visibility] = agent.data!.createAgent.node.id;
+          const set = await updateAgent({ id: orgAgents[visibility], searchVisibility: visibility as any }, TestUser.GLOBAL_ADMIN);
+          expect(set.error, JSON.stringify(set.error)).toBeUndefined();
+        }
+        const name = uid();
+        const created = await createInnovationHub(account, { displayName: name, subdomain: name }, TestUser.GLOBAL_ADMIN);
+        expect(created.error, JSON.stringify(created.error)).toBeUndefined();
+        orgHub = created.data!.createCatalogue.id;
       });
 
       // ACC-08: "hidden ones for … the organisation's admins and owners".
       test.skip('an organization admin gets the full view: the HIDDEN VC and pack are present and render', async () => {
-        const view = await profileView(TestUser.GLOBAL_ADMIN, orgId);
+        const view = await profileView(org.admin.actor, org.id);
         expect(view!.packs).toEqual(sorted(Object.values(orgPacks)));
+        expect(view!.agents).toEqual(sorted(Object.values(orgAgents)));
+        expect(view!.homepages).toEqual([orgHub]);
       });
 
-      // ACC-08: "account-level ones for … the organisation's own people".
-      test.skip('an associate who holds no Space role sees the ACCOUNT VC card and pack, not the HIDDEN ones, and the HIDDEN hub', () => {
-        // Needs an associate of the organisation; written when the field is served and the join path is chosen.
-        expect.fail('not written: needs Organization.hosted');
+      // ACC-08: "account-level ones for … the organisation's own people"; hubs are always listed.
+      test.skip('an associate who holds no Space role sees the ACCOUNT VC card and pack, not the HIDDEN ones, and the HIDDEN hub', async () => {
+        const view = await profileView(associate.actor, org.id);
+        expect(view!.agents).toEqual([orgAgents.ACCOUNT]);
+        expect(view!.packs).toEqual(sorted([orgPacks.PUBLIC, orgPacks.ACCOUNT]));
+        expect(view!.homepages).toEqual([orgHub]);
       });
 
+      // ACC-08: "public items for everyone".
       test.skip('an unrelated registered user sees the PUBLIC pack and the HIDDEN hub only; the store-listed ACCOUNT VC stays hidden', async () => {
-        const view = await profileView(stranger.actor, orgId);
+        const view = await profileView(stranger.actor, org.id);
         expect(view!.packs).toEqual([orgPacks.PUBLIC]);
+        expect(view!.agents).toEqual([]);
+        expect(view!.homepages).toEqual([orgHub]);
       });
 
-      test.skip('once the associate role is removed, the former associate sees the PUBLIC pack and the hub only', () => {
-        expect.fail('not written: needs Organization.hosted');
+      // Runs last in this block: it takes the associate out of the organisation.
+      test.skip('once the associate role is removed, the former associate sees the PUBLIC pack and the hub only', async () => {
+        // Control: as an associate the viewer still gets the account-level pack.
+        expect((await profileView(associate.actor, org.id))!.packs).toContain(orgPacks.ACCOUNT);
+
+        expect((await setRoles(org.id, associate.id, [], org.admin.actor)).error).toBeUndefined();
+
+        const view = await profileView(associate.actor, org.id);
+        expect(view!.packs).toEqual([orgPacks.PUBLIC]);
+        expect(view!.agents).toEqual([]);
+        expect(view!.homepages).toEqual([orgHub]);
       });
     });
   });

@@ -31,6 +31,7 @@ import {
 } from '@alkemio/tests-lib';
 import { clientFor } from '../../communications/conversations/conversation.request.params';
 import { plainUser, platformUser } from '../../_support/platform-users';
+import { subspacesOf } from '../subspace/subspace.request.params';
 import {
   buildWorld,
   eventIdsOf,
@@ -61,10 +62,12 @@ export const describeMoveBasics = (title: string, shape: Shape) =>
     let childBefore: Placement | undefined;
     let after: Placement;
     let postUrlBefore: string;
+    let oldParentListedBefore: string[];
 
     beforeAll(async () => {
       world = await buildWorld(shape, { content: true });
       before = (await placementOf(world.moved.id))!;
+      oldParentListedBefore = (await subspacesOf(before.parent!.id)).map(s => s.id);
       childBefore = world.child && (await placementOf(world.child.id))!;
       postUrlBefore = (await readPost(world.post!.id, ADMIN)).data!.post!.url!;
       const res = await move(world);
@@ -77,9 +80,18 @@ export const describeMoveBasics = (title: string, shape: Shape) =>
       expect(after.depth).toBe(shapeOf(shape).depthAfter);
     });
 
-    // JRN-47: "its old parent no longer lists it". PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9):
-    // `Space.subspaces` reads [] for every space, so neither list can be checked through it.
-    test.skip('the new parent lists the space among its subspaces and the old parent no longer does', async () => {
+    // JRN-47: "its old parent no longer lists it". Read through the list of spaces under a parent.
+    test('the new parent lists the space among its subspaces and the old parent no longer does', async () => {
+      // Control for the second line: before the move the old parent did list it.
+      expect(oldParentListedBefore).toContain(world.moved.id);
+      expect((await subspacesOf(world.destination)).map(s => s.id)).toContain(world.moved.id);
+      expect((await subspacesOf(before.parent!.id)).map(s => s.id)).not.toContain(world.moved.id);
+    });
+
+    // The same through the `subspaces` field of the two parents.
+    // PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): `Space.subspaces` reads [] for every
+    // space ("expected [] to include <moved id>"), so neither list can be checked through it.
+    test.skip('the subspaces field of the new parent holds the space and that of the old parent does not', async () => {
       const newParent = (await placementOf(world.destination))!;
       const oldParent = (await placementOf(before.parent!.id))!;
       expect(newParent.subspaces!.map(s => s.id)).toContain(world.moved.id);
@@ -399,8 +411,8 @@ export const describeMoveAutoInvite = (title: string, shape: Shape) =>
       });
     });
 
-    // JRN-52: "The invitation message may be at most 500 characters." PHOENIX DEFECT (seen 2026-12-07 on develop
-    // 78226a9): a message of 501 characters is accepted and the space moves.
+    // JRN-52: "The invitation message may be at most 500 characters." PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on
+    // develop 78226a9): a message of 501 characters is accepted and the space moves.
     test.skip('a message of 501 characters is refused and nothing moves', async () => {
       const world = await buildWorld(shape, { community: false });
       const res = await move(world, { autoInvite: true, message: 'x'.repeat(501) });
@@ -633,7 +645,7 @@ export const describeMoveRooms = (title: string, shape: Shape) =>
       expect(await roomMessages(world.post!.room)).toEqual(commentsBefore);
     });
 
-    // JRN-53 / 083 FR-004. PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): the updates room of a subspace is
+    // JRN-53 / 083 FR-004. PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): the updates room of a subspace is
     // readable by any registered user who cannot read the space itself — a former member after the move, and equally
     // a user who never was a member, before it. The comment rooms refuse both (403 M_FORBIDDEN).
     test.skip('former member cannot read the updates of the moved space', async () => {

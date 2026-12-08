@@ -3,6 +3,7 @@ import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } f
 import {
   codeOf,
   commentRoomOf,
+  commentTexts,
   createCallout,
   createResponse,
   must,
@@ -232,10 +233,57 @@ describe('Callout - Close State - User Privileges Posts', () => {
   });
 });
 
-// ToDo (legacy: never enabled) — a discussion callout with comments disabled refuses new comments with CALLOUT_CLOSED.
-describe.skip('Callout - Close State - User Privileges Discussions', () => {
+/**
+ * A callout whose comments are switched off refuses new comments (legacy title "closed discussion callout").
+ *
+ * Legacy never ran these rows (`describe.skip`, "ToDo") and never enforced the switch: callout knowledge CAL-24 logs
+ * "turning comments off later does not stop posting on the server", with finding F2 (Product, 2026-11-20): "Wanted,
+ * tracked: the server refuses messages when comments are off". The rows expected CALLOUT_CLOSED for members and
+ * FORBIDDEN_POLICY for a non-member.
+ *
+ * Phoenix enforces the switch (seen 2026-12-08 on develop 78226a9): after `updatePost(commentsEnabled: false)` a send
+ * to the post's comment room is refused 403 M_FORBIDDEN for everybody, admins included, and `can.comment` is false.
+ * That is the wanted behaviour of F2 and what these rows always asked for, so they run — but it is a change from
+ * what legacy does and it has no row in phoenix specs/000-domain-model/functional-changes.md (reported for a ruling).
+ * A Matrix refusal carries one code for both reasons: a closed thread and a missing right are both M_FORBIDDEN, so
+ * the member rows are told apart from the non-member rows by their control: the same member's comment was accepted
+ * on the same callout before the switch went off.
+ */
+describe('Callout - Close State - User Privileges Discussions', () => {
+  const ENTITIES = ['space', 'subspace', 'subsubspace'] as const;
+  type Entity = (typeof ENTITIES)[number];
+  const MEMBERS: Record<Entity, TestUser> = {
+    space: TestUser.SPACE_MEMBER,
+    subspace: TestUser.SUBSPACE_MEMBER,
+    subsubspace: TestUser.SUBSUBSPACE_MEMBER,
+  };
+  const callouts = {} as Record<Entity, { id: string; room: string }>;
+
+  beforeAll(async () => {
+    const parents: Record<Entity, string> = {
+      space: baseScenario.space.id,
+      subspace: baseScenario.subspace.id,
+      subsubspace: baseScenario.subsubspace.id,
+    };
+    for (const entity of ENTITIES) {
+      const post = await createCallout(parents[entity], { displayName: `discussion-${entity}-${uniqueId}`, kind: PostKind.TEXT }, TestUser.GLOBAL_ADMIN);
+      const room = await commentRoomOf(post.id, TestUser.GLOBAL_ADMIN);
+      if (!room) throw new Error(`the ${entity} callout has no comment room`);
+      callouts[entity] = { id: post.id, room };
+      // Positive control of every refusal below: while comments are on, the member's comment is accepted.
+      const before = await sendCommentRaw(room, `comment before closing ${uniqueId}`, MEMBERS[entity]);
+      if (before.status !== 200) throw new Error(`control: ${entity} member could not comment while comments were on: ${before.status}`);
+      must(await updatePost(post.id, { commentsEnabled: false }, TestUser.GLOBAL_ADMIN), `comments off on the ${entity} callout`);
+    }
+  });
+
+  afterAll(async () => {
+    for (const entity of ENTITIES) if (callouts[entity]) await deletePost(callouts[entity].id, TestUser.GLOBAL_ADMIN);
+  });
+
   describe('Discussion Callout - Close State ', () => {
     describe('DDT Users sending messages to closed discussion callout', () => {
+      // `code` is the legacy expectation, kept for the record; on Phoenix every row is a Matrix 403 M_FORBIDDEN.
       test.each`
         userRole                       | code                  | entity
         ${TestUser.SPACE_ADMIN}        | ${'CALLOUT_CLOSED'}   | ${'space'}
@@ -247,7 +295,29 @@ describe.skip('Callout - Close State - User Privileges Discussions', () => {
         ${TestUser.SUBSUBSPACE_ADMIN}  | ${'CALLOUT_CLOSED'}   | ${'subsubspace'}
         ${TestUser.SUBSUBSPACE_MEMBER} | ${'CALLOUT_CLOSED'}   | ${'subsubspace'}
         ${TestUser.NON_SPACE_MEMBER}   | ${'FORBIDDEN_POLICY'} | ${'subsubspace'}
-      `('User: "$userRole" get error when send code to closed "$entity" callout', () => {});
+      `('User: "$userRole" get error when send code to closed "$entity" callout', async ({ userRole, entity }) => {
+        const { id, room } = callouts[entity as Entity];
+        const text = `comment on closed ${entity} callout by ${userRole} ${uniqueId}`;
+
+        const res = await sendCommentRaw(room, text, userRole);
+
+        expect(res.status).toBe(403);
+        expect(res.errcode).toBe('M_FORBIDDEN');
+        // Nothing was added: the thread holds the one comment sent before the switch went off.
+        expect(await commentTexts(room, TestUser.GLOBAL_ADMIN)).toEqual([`comment before closing ${uniqueId}`]);
+        expect((await readPostAs(id, TestUser.GLOBAL_ADMIN))?.commentsEnabled).toBe(false);
+      });
     });
+  });
+
+  // The switch, not something else in the set-up, is what refuses: switched on again, the same member comments.
+  test('switching comments on again lets the member comment', async () => {
+    const { id, room } = callouts.space;
+    must(await updatePost(id, { commentsEnabled: true }, TestUser.GLOBAL_ADMIN), 'comments on again');
+
+    const res = await sendCommentRaw(room, `comment after reopening ${uniqueId}`, TestUser.SPACE_MEMBER);
+
+    expect(res.status).toBe(200);
+    expect(await commentTexts(room, TestUser.GLOBAL_ADMIN)).toEqual([`comment before closing ${uniqueId}`, `comment after reopening ${uniqueId}`]);
   });
 });

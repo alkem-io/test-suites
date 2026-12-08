@@ -11,11 +11,10 @@
  * answer has its own reference number" checks are not ported yet (`error-response-shape.it-spec.ts` covers its shape).
  */
 import { randomUUID } from 'node:crypto';
-import { createDocument, createPost, DocType, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createAgent, createDocument, createPost, DocType, PlatformRole, registerTestUser, resolveActorCookie, setPlatformRoles, testConfig, TestUser, UniqueIDGenerator, updateAgent } from '@alkemio/tests-lib';
 import { NEUTRAL_ERROR_CODE, NEUTRAL_ERROR_MESSAGE } from './error-response.constants';
 import {
   RawResponse,
-  getMemoPdf,
   graphqlErrors,
   holdsNone,
   idsOf,
@@ -173,9 +172,29 @@ describe('Same response for unavailable entities', () => {
     }
   );
 
-  // PHOENIX GAP: virtual contributors cannot be created on Phoenix (the scenario's `virtualContributors` is ignored),
-  // so there is no actor this caller may not read to pair with an unknown id.
-  test.skip('actor: an actor the caller may not read and an unknown id get the same response', () => {});
+  // Legacy: a virtual contributor of someone else's account, which the outsider may not read, answers `actor(id)` the
+  // same as an unknown id.
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9) — NEEDS A RULING: Phoenix has no actor a registered
+  // caller cannot read by id. A virtual contributor set to HIDDEN on another user's account answers
+  // `node(id) { id }` with its id to an unrelated user and to an anonymous visitor (CM-46 keeps the *profile* public
+  // whatever the visibility, but says the virtual contributor itself is read by "only the account admin and platform
+  // roles" when hidden). The only actor that reads `null` is a deleted one, and it reads `null` for everybody, the
+  // platform admin included — so that is "does not exist", not "may not read". The body states the legacy rule.
+  test.skip('actor: an actor the caller may not read and an unknown id get the same response', async () => {
+    const host = await registerTestUser({ prefix: 'unavailable-vc-host' });
+    const self = { session: host.session };
+    expect((await setPlatformRoles(host.id, [PlatformRole.FEATURE_BETA_TESTER], TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+    const vc = await createAgent(host.accountId, { displayName: `unavailable-vc-${uniqueId}` }, self);
+    const realId = vc.data!.createAgent.node.id;
+    expect((await updateAgent({ id: realId, searchVisibility: 'HIDDEN' as any }, self)).error).toBeUndefined();
+    const missingId = randomUUID();
+    const pair: Pair = { name: 'lookup actor', kind: 'post', query: 'query($id: UUID!) { node(id: $id) { id } }', read: true };
+
+    const real = await send(outsider, pair.query, realId);
+    const missing = await send(outsider, pair.query, missingId);
+
+    expectSameNeutralResponse(pair, real, missing, { real: realId, missing: missingId });
+  });
 
   test.each(PAIRS.filter(p => ['deletePost', 'lookup post', 'updateWhiteboard'].includes(p.name)))(
     '$name: a global admin naming an unknown id gets the generic answer',
@@ -194,9 +213,33 @@ describe('Same response for unavailable entities', () => {
     }
   );
 
-  // PHOENIX GAP: no memo PDF route (`GET /api/private/rest/memo/<id>/pdf` → 501 `unsupported_endpoint`).
+  // Legacy: `GET /api/private/rest/memo/<id>/pdf` answers 404 with the same generic body for a memo the caller may
+  // not read and for an unknown id.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): the memo PDF route is not served — the gateway answers
+  // 501 `unsupported_endpoint` for a real memo and for an unknown id alike.
   test.skip('memo PDF: a memo the caller may not read and an unknown id get the same response', async () => {
-    await getMemoPdf(ids.memo, outsider);
+    const cookie = (await resolveActorCookie(outsider))!;
+    const getMemoPdf = async (memoId: string): Promise<RawResponse> => {
+      const response = await fetch(`${testConfig.baseUrl}/api/private/rest/memo/${memoId}/pdf`, { headers: { accept: 'application/json', cookie } });
+      const text = await response.text();
+      let body: unknown = text;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // a non-JSON body is compared as text
+      }
+      return { status: response.status, body } as RawResponse;
+    };
+
+    const real = await getMemoPdf(ids.memo);
+    const missing = await getMemoPdf(randomUUID());
+
+    expect(real.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(sameResponse(real, missing), 'the two bodies are equal apart from the reference number and timestamp').toBe(true);
+    for (const response of [real, missing]) {
+      expect((response.body as { code?: unknown } | undefined)?.code).toBe(NEUTRAL_ERROR_CODE);
+    }
   });
 
   describe('Refused below a readable entity', () => {
@@ -215,7 +258,7 @@ describe('Same response for unavailable entities', () => {
       ).toBe(true);
     });
 
-    // PHOENIX DEFECT (or an unsigned change): a part the caller may not read is not refused with an error — a
+    // PHOENIX DEFECT (or an unsigned change; seen again 2026-12-08 on develop 78226a9): a part the caller may not read is not refused with an error — a
     // nullable gated field answers `null` silently (internal/adapter/graphql/resolver/field_gate.go `spaceField`:
     // `if !NonNull { return nil, nil }`); only a non-null one errors (UNAVAILABLE). Sent SUBSPACE_SETTINGS as a member
     // of the parent for the private subspace → `{"data":{"node":{"id":…,"settings":null}}}`, no `errors`. GQL-13 wants

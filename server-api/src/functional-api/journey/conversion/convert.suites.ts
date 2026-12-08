@@ -270,7 +270,7 @@ export const describePromotion = (title: string) =>
       });
 
       // JRN-35: "It keeps its URL name (with a number added when the name is taken)".
-      // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
+      // UNSIGNED DEVIATION (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
       // top-level space already has the URL name; no ledger row covers it.
       test.skip('a promotion whose URL name is taken at the top level succeeds with a numbered name', async () => {
         const adminAccount = (await TestUserManager.user(ADMIN)).accountId;

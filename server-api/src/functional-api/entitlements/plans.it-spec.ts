@@ -112,8 +112,8 @@ describe('Plans', () => {
       expect((await deletePlan(plan.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     });
 
-    // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): after assignPlan the space's entitlements change, but
-    // `Space.planAssignments` still reads [] for the platform admin. ENT-19: the plans held can be seen.
+    // PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9): after assignPlan the space's entitlements
+    // change, but `Space.planAssignments` still reads [] for the platform admin. ENT-19: the plans held can be seen.
     test.skip('the space lists the plan it holds, and no longer after it is taken away', async () => {
       const plan = await newPlan('SPACE');
       const assignment = await give(plan.id, spaceId);
@@ -154,16 +154,24 @@ describe('Plans', () => {
       expect((await revokePlan(assignment.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     });
 
-    // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9; ruled a fault by the QA lead the same day): a disabled plan
-    // is accepted by assignPlan.
+    // PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9; ruled a fault by the QA lead on
+    // 2026-12-07): a disabled plan is accepted by assignPlan — it answers a new assignment.
     test.skip('a disabled plan cannot be given', async () => {
       const plan = await newPlan('SPACE', false);
       expect((await assignPlan({ plan: plan.id, target: spaceId }, TestUser.GLOBAL_ADMIN)).error).toBeDefined();
       expect((await assignmentsOf(spaceId)).map(a => a.plan.id)).not.toContain(plan.id);
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-07): giving the same plan to the same space twice makes two assignments. No
-    // rule says whether the second must be refused or answer the first.
-    test.skip('the same plan given twice to one space', () => {});
+    // UNSIGNED DEVIATION (seen 2026-12-07, again 2026-12-08, on develop 78226a9): giving the same plan to the same
+    // space twice answers two assignments with different ids. No rule says whether the second must be refused or
+    // answer the first (ENT-14 only says a given plan can be taken away once) — NEEDS A RULING; the body holds the
+    // weaker statement both readings share: the space never holds the plan twice.
+    test.skip('the same plan given twice to one space', async () => {
+      const plan = await newPlan('SPACE');
+      const first = await give(plan.id, spaceId);
+      const second = await assignPlan({ plan: plan.id, target: spaceId }, TestUser.GLOBAL_ADMIN);
+      if (second.data) given.push(second.data.assignPlan.id);
+      expect(second.error !== undefined || second.data!.assignPlan.id === first.id).toBe(true);
+    });
   });
 });

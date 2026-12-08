@@ -1,4 +1,12 @@
-import { matrixClient, matrixUserId, type GraphqlActor, type MatrixClient, type MatrixEvent } from '@alkemio/tests-lib';
+import {
+  matrixClient,
+  matrixUserId,
+  resolveActorCookie,
+  testConfig,
+  type GraphqlActor,
+  type MatrixClient,
+  type MatrixEvent,
+} from '@alkemio/tests-lib';
 
 /**
  * One Matrix client (one device / client instance) per actor: core limits the active client instances of a user
@@ -17,7 +25,8 @@ export const clientFor = (actor: GraphqlActor): MatrixClient => {
  * GraphQL surface. A DIRECT conversation is `createRoom` with one invitee (`is_direct`), a GROUP one `private_chat`
  * with up to 100 people; participants are joined at creation. Legacy mutation → Matrix C-S call:
  * - createConversation → POST /v3/createRoom (the room id is the conversation id);
- * - updateConversation(displayName) → PUT /v3/rooms/{id}/state/m.room.name; avatarUrl → state m.room.avatar (mxc only);
+ * - updateConversation(displayName) → PUT /v3/rooms/{id}/state/m.room.name; avatarUrl → state m.room.avatar (the mxc:// address of
+ *   uploaded media only);
  * - addConversationMember → POST /v3/rooms/{id}/invite; removeConversationMember → POST /v3/rooms/{id}/kick;
  * - leaveConversation → POST /v3/rooms/{id}/leave; conversations → one /sync (joined rooms);
  * - sendMessageToRoom → PUT /v3/rooms/{id}/send/m.room.message.
@@ -33,6 +42,40 @@ export const renameConversation = (actor: GraphqlActor, roomId: string, name: st
 
 export const setConversationAvatar = (actor: GraphqlActor, roomId: string, url: string) =>
   clientFor(actor).request('PUT', `/v3/rooms/${room(roomId)}/state/m.room.avatar/`, { url });
+
+const UPLOAD_INSTANCE = '11111111-1111-4111-8111-111111111111';
+
+/** A 1×1 PNG. */
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+/**
+ * Uploads a picture as Matrix media (POST /_matrix/media/v3/upload) and answers its `mxc://` address — the only kind
+ * of address a room avatar takes on Phoenix (any other URL: 400 M_INVALID_PARAM "invalid room avatar URL").
+ */
+export const uploadConversationPicture = async (actor: GraphqlActor): Promise<string> => {
+  const cookie = await resolveActorCookie(actor);
+  const response = await fetch(`${testConfig.baseUrl}/_matrix/media/v3/upload?filename=avatar.png`, {
+    method: 'POST',
+    headers: {
+      origin: testConfig.baseUrl,
+      'x-alkemio-client': 'web',
+      // Media upload asks for a client instance; one fixed id for all uploads keeps every user at one extra instance.
+      'x-alkemio-client-instance': UPLOAD_INSTANCE,
+      'content-type': 'image/png',
+      ...(cookie ? { cookie } : {}),
+    },
+    body: PIXEL,
+  });
+  if (response.status !== 200) throw new Error(`media upload: ${response.status} ${(await response.text()).slice(0, 300)}`);
+  return ((await response.json()) as { content_uri: string }).content_uri;
+};
+
+/** The avatar address of a conversation as `actor` sees it in one sync (undefined when it has none). */
+export const conversationAvatar = async (actor: GraphqlActor, roomId: string): Promise<string | undefined> => {
+  const joined = (await clientFor(actor).sync()).rooms?.join?.[roomId];
+  const events = [...((joined?.state?.events ?? []) as MatrixEvent[]), ...((joined?.timeline?.events ?? []) as MatrixEvent[])];
+  return [...events].reverse().find(e => e.type === 'm.room.avatar')?.content?.url || undefined;
+};
 
 export const addConversationMember = async (actor: GraphqlActor, roomId: string, actorId: string) =>
   clientFor(actor).request('POST', `/v3/rooms/${room(roomId)}/invite`, { user_id: await matrixUserId(actorId) });

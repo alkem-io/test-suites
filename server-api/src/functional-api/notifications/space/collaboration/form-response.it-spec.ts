@@ -1,27 +1,192 @@
 /**
- * Form responses notify the space admin and send the member a receipt. Phoenix purpose
- * `space_admin_collaboration_callout_form_response_received` (and the receipt).
+ * A response to a Form tells the admins of that exact space, and the person who responded gets a receipt
+ * (notifications knowledge NTF-56, NTF-12, NTF-15; legacy spec 080 FR-022 … FR-024).
+ *
+ * The rule: the admins of the (sub)space the Form is in are told, each once, except the person who responded; an
+ * admin of the parent space is not. The notification names the responder and the Form, never the answers, and a Form
+ * response is never also announced as an ordinary contribution. The responder gets an e-mail receipt that says who
+ * can read the response; the receipt cannot be switched off.
+ *
+ * Phoenix purpose: `space_admin_collaboration_callout_form_response_received` — in-app row naming the space, the
+ * responder and the response; e-mail `<space> - New Form response to "<form>"`.
+ *
+ * PHOENIX GAP (seen 2026-12-08 on develop 78226a9): there is no receipt. No notification purpose, template or
+ * delivery exists for the responder (phoenix internal/kind/notification_content.go registers only the admin notice;
+ * the server's delivery table holds, for a response, rows for the admins only). The receipt cases are skipped with
+ * the rule as their body. Push is not observable from this harness (no push endpoint to read), see the last case.
  */
+import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { answersFor, CalloutFormResponseVisibility, createFormCallout, submitFormResponse, uniqueFormName, type FormCallout } from '../../../callout/form/form.request.params';
+import { newSpace, seat, type SpaceRef } from '../../../journey/conversion/move.support';
+import { mailText, setPrefs } from '../../notification.helpers';
+import { mailsLike, mark, named, rowsAbout, toldByMail, toldInApp, type Mark, type Named } from '../../_support/observed';
 
-// PHOENIX GAP: purpose `space_admin_collaboration_callout_form_response_received` is listed in config.notificationKinds but no handler is registered for it in core (only mention, comment_reply, space_communication_updates, user_conversation_message_direct|group, message_received, organization_message(_sender), platform_admin_user_profile_created, signup_welcome, password_changed, platform_admin_space_created and the e-mail-address invitation are; phoenix internal/kind/notification_*.go, 2026-12-03).
+const ADMIN = TestUser.GLOBAL_ADMIN;
+const FORM_RESPONSE = 'space_admin_collaboration_callout_form_response_received';
+/** The ordinary "new contribution" purposes: to the admins, and to the members. */
+const CONTRIBUTION = ['space_admin_collaboration_callout_contribution_created', 'response_received'];
+const { Admins: ADMINS, Members: MEMBERS } = CalloutFormResponseVisibility;
+
+const adminSubject = (space: SpaceRef, form: FormCallout) => `${space.displayName} - New Form response to "${form.displayName}"`;
+/** Legacy subject of the receipt. */
+const receiptFragments = (space: SpaceRef, form: FormCallout) => [`${space.displayName} - Your response to`, form.displayName, 'was received'];
+
+let parent: SpaceRef;
+let sub: SpaceRef;
+let parentAdmin: Named;
+let subAdmin: Named;
+let otherSubAdmin: Named;
+let member: Named;
+
+beforeAll(async () => {
+  parent = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
+  sub = await newSpace({ parent: parent.id });
+  [parentAdmin, subAdmin, otherSubAdmin, member] = await Promise.all(['Parentadmin', 'Subadmin', 'Othersubadmin', 'Responder'].map(named));
+  await seat(parentAdmin, [parent], ['admin']);
+  await seat(subAdmin, [parent, sub], ['admin']);
+  await seat(otherSubAdmin, [parent, sub], ['admin']);
+  await seat(member, [parent, sub]);
+  // FR-023a: the ordinary contribution rows are on for everyone, so "not announced as a contribution" cannot pass
+  // because a row was off.
+  const on = Object.fromEntries(CONTRIBUTION.map(purpose => [purpose, { email: true, inapp: true }]));
+  for (const user of [parentAdmin, subAdmin, otherSubAdmin, member]) expect((await setPrefs(user, on)).error, user.firstName).toBeUndefined();
+});
+
+const newForm = (tag: string, visibility: string = ADMINS) =>
+  createFormCallout(sub.id, { displayName: uniqueFormName(`notif-${tag}`), settings: { visibility: visibility as never } }, ADMIN);
+
+/** `who` answers the Form, the first answer carrying `marker`; returns the mark taken before and the response id. */
+const respond = async (form: FormCallout, who: Named, marker: string, visibility: string = ADMINS): Promise<{ since: Mark; responseId: string }> => {
+  const since = mark();
+  const sent = await submitFormResponse(form.formId, answersFor(form.questions, { 0: { text: marker } }), visibility, who.actor);
+  expect(sent.error, JSON.stringify(sent.error)).toBeUndefined();
+  return { since, responseId: sent.data!.submitCalloutFormResponse.id };
+};
+
 describe('Form response notifications — a member responds', () => {
-  test.skip('the subspace admin gets the admin email, the parent-space admin none, the member a receipt', () => {});
-  test.skip('no mail carries the answer, and none is announced as a post contribution', () => {});
-  test.skip('a Form whose responses are visible to members says so in the receipt', () => {});
+  const marker = `private-answer-${Date.now()}`;
+  let form: FormCallout;
+  let since: Mark;
+  let responseId: string;
+
+  beforeAll(async () => {
+    form = await newForm('member');
+    ({ since, responseId } = await respond(form, member, marker));
+  });
+
+  test('the subspace admin gets the admin notification, the parent-space admin none', async () => {
+    for (const admin of [subAdmin, otherSubAdmin]) {
+      expect(await toldInApp(admin, since, FORM_RESPONSE, [sub.id, member.id, responseId]), admin.firstName).toHaveLength(1);
+    }
+    expect(await rowsAbout(parentAdmin, since, FORM_RESPONSE, responseId)).toEqual([]);
+    expect(await rowsAbout(member, since, FORM_RESPONSE, responseId)).toEqual([]);
+  });
+
+  test('the response is not announced as a post contribution', async () => {
+    await toldInApp(subAdmin, since, FORM_RESPONSE, [responseId]);
+    for (const purpose of CONTRIBUTION) {
+      for (const user of [subAdmin, otherSubAdmin, parentAdmin, member]) {
+        expect(await rowsAbout(user, since, purpose, responseId), `${purpose} to ${user.firstName}`).toEqual([]);
+      }
+    }
+  });
+
+  test('the e-mails: one to each subspace admin naming the responder and the Form, none to the parent-space admin, none carries the answer', async () => {
+    for (const admin of [subAdmin, otherSubAdmin]) {
+      const [mail] = await toldByMail(admin, since, adminSubject(sub, form));
+      expect(mailText(mail)).toContain(member.displayName);
+      expect(mailText(mail)).not.toContain(marker);
+    }
+    expect(await mailsLike(parentAdmin, since, form.displayName)).toEqual([]);
+    // Every mail about this Form to the admins is the one above — none on the "new contribution" template.
+    for (const admin of [subAdmin, otherSubAdmin]) {
+      expect((await mailsLike(admin, since, form.displayName)).map(m => m.subject), admin.firstName).toEqual([adminSubject(sub, form)]);
+    }
+  });
+
+  // PHOENIX GAP (file header): no receipt exists. The admin's mail is the control that mail about this response flows.
+  test.skip('the member gets a receipt that says only admins can read the response, and it does not carry the answer', async () => {
+    await toldByMail(subAdmin, since, adminSubject(sub, form));
+    const mails = await mailsLike(member, since, ...receiptFragments(sub, form));
+    expect(mails).toHaveLength(1);
+    expect(mailText(mails[0])).not.toContain(marker);
+    expect(mailText(mails[0])).toMatch(/only (the )?admin/i);
+  });
+
+  // PHOENIX GAP (file header): no receipt exists.
+  test.skip('a Form whose responses are visible to members says so in the receipt', async () => {
+    const open = await newForm('visible', MEMBERS);
+    const answered = await respond(open, member, marker, MEMBERS);
+    await toldByMail(subAdmin, answered.since, adminSubject(sub, open));
+    const mails = await mailsLike(member, answered.since, ...receiptFragments(sub, open));
+    expect(mails).toHaveLength(1);
+    expect(mailText(mails[0])).toMatch(/members/i);
+  });
 });
 
-// PHOENIX GAP: purpose `space_admin_collaboration_callout_form_response_received` is listed in config.notificationKinds but no handler is registered for it in core (only mention, comment_reply, space_communication_updates, user_conversation_message_direct|group, message_received, organization_message(_sender), platform_admin_user_profile_created, signup_welcome, password_changed, platform_admin_space_created and the e-mail-address invitation are; phoenix internal/kind/notification_*.go, 2026-12-03).
 describe('Form response notifications — an admin responds', () => {
-  test.skip('the admin gets only the receipt, no admin email about their own response', () => {});
+  let form: FormCallout;
+  let since: Mark;
+  let responseId: string;
+
+  beforeAll(async () => {
+    form = await newForm('admin');
+    ({ since, responseId } = await respond(form, subAdmin, 'an admin answers'));
+  });
+
+  test('the admin gets no admin notification about their own response; the other admin of the subspace does', async () => {
+    expect(await toldInApp(otherSubAdmin, since, FORM_RESPONSE, [sub.id, subAdmin.id, responseId])).toHaveLength(1);
+    expect(await rowsAbout(subAdmin, since, FORM_RESPONSE, responseId)).toEqual([]);
+  });
+
+  test('the e-mails: none to the admin who responded, one to the other admin', async () => {
+    await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
+    expect(await mailsLike(subAdmin, since, 'New Form response', form.displayName)).toEqual([]);
+  });
+
+  // PHOENIX GAP (file header): no receipt exists.
+  test.skip('the admin gets the receipt', async () => {
+    await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
+    expect(await mailsLike(subAdmin, since, ...receiptFragments(sub, form))).toHaveLength(1);
+  });
 });
 
-// PHOENIX GAP: purpose `space_admin_collaboration_callout_form_response_received` is listed in config.notificationKinds but no handler is registered for it in core (only mention, comment_reply, space_communication_updates, user_conversation_message_direct|group, message_received, organization_message(_sender), platform_admin_user_profile_created, signup_welcome, password_changed, platform_admin_space_created and the e-mail-address invitation are; phoenix internal/kind/notification_*.go, 2026-12-03).
 describe('Form response notifications — the admin row is off', () => {
-  test.skip('the admin gets no admin email but the receipt still reaches the member', () => {});
+  let form: FormCallout;
+  let since: Mark;
+  let responseId: string;
+
+  beforeAll(async () => {
+    expect((await setPrefs(subAdmin, { [FORM_RESPONSE]: { email: false, inapp: false, push: false } })).error).toBeUndefined();
+    form = await newForm('muted');
+    ({ since, responseId } = await respond(form, member, 'the row is off'));
+  });
+
+  afterAll(async () => {
+    await setPrefs(subAdmin, { [FORM_RESPONSE]: { email: true, inapp: true, push: true } });
+  });
+
+  test('the admin with the row off gets no admin notification; the admin with the row on does', async () => {
+    expect(await toldInApp(otherSubAdmin, since, FORM_RESPONSE, [sub.id, member.id, responseId])).toHaveLength(1);
+    expect(await rowsAbout(subAdmin, since, FORM_RESPONSE, responseId)).toEqual([]);
+  });
+
+  test('the e-mails: none to the admin with the row off, one to the admin with the row on', async () => {
+    await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
+    expect(await mailsLike(subAdmin, since, form.displayName)).toEqual([]);
+  });
+
+  // PHOENIX GAP (file header): no receipt exists. The rule: the receipt cannot be switched off and does not depend on
+  // any admin's row.
+  test.skip('the receipt still reaches the member', async () => {
+    await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
+    expect(await mailsLike(member, since, ...receiptFragments(sub, form))).toHaveLength(1);
+  });
 });
 
-// PHOENIX GAP: purpose `space_admin_collaboration_callout_form_response_received` is listed in config.notificationKinds but no handler is registered for it in core (only mention, comment_reply, space_communication_updates, user_conversation_message_direct|group, message_received, organization_message(_sender), platform_admin_user_profile_created, signup_welcome, password_changed, platform_admin_space_created and the e-mail-address invitation are; phoenix internal/kind/notification_*.go, 2026-12-03).
+// PHOENIX GAP (seen 2026-12-08 on develop 78226a9): not observable. Phoenix sends a push to the endpoint a user
+// registered; the harness has no endpoint it can read and the server exposes no count of pushes sent (the legacy case
+// counted publishes on a RabbitMQ queue, which Phoenix does not have). notification.helpers.ts, header.
 describe('Form response notifications — push', () => {
   test.skip('the subspace admin gets one push publish per active subscription', () => {});
 });
-

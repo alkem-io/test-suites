@@ -1,18 +1,20 @@
-import { TestUser, UniqueIDGenerator, PhoenixErrorCode, readSpace } from '@alkemio/tests-lib';
+import { TestUser, UniqueIDGenerator, PhoenixErrorCode, readHostedOnAccount, readSpace } from '@alkemio/tests-lib';
 import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '@alkemio/tests-lib/legacy/scenario';
 import {
-  accountOf,
   createSpaceAndGetData,
   createSpaceBasicDataOrFail,
   spaceNodeOf,
   updateSpaceNameId,
 } from './space.request.params';
+import { newOrganization } from '../../roleset/_support/organizations';
+import { assignPlanByHarness, getLicensePlanByName } from '../../license/license.params.request';
 
 const uniqueId = UniqueIDGenerator.getID();
 
-// PHOENIX GAP: organizations cannot be created, so the spaces are hosted on the admin persona's own account
-// (legacy: a freshly created organization's account).
+// As legacy: the spaces are hosted on the account of a freshly created organisation. The account gets the plus plan
+// (3 free spaces, ENT-16) from the harness; the platform admin creates the spaces on it.
 let accountId = '';
+let organizationId = '';
 let spaceId = '';
 const spaceName = 'space-nam' + uniqueId;
 const spaceNameId = 'space-namei' + uniqueId;
@@ -22,7 +24,10 @@ const scenarioConfig: TestScenarioNoPreCreationConfig = {
 };
 beforeAll(async () => {
   await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-  accountId = await accountOf(TestUser.GLOBAL_ADMIN);
+  organizationId = (await newOrganization()).id;
+  accountId = ((await readHostedOnAccount(organizationId, TestUser.GLOBAL_ADMIN)).data!.node as { account: { id: string } }).account.id;
+  const [plus] = await getLicensePlanByName('ACCOUNT_LICENSE_PLUS');
+  await assignPlanByHarness(accountId, plus.id);
 });
 
 describe('Space entity', () => {
@@ -40,6 +45,7 @@ describe('Space entity', () => {
     expect(space?.about.displayName).toEqual(spaceName + 'a');
     expect(space?.handle).toEqual(spaceNameId + 'a');
     expect(space?.depth).toBe(0);
+    expect(space?.host?.id).toEqual(organizationId);
   });
 
   test('should update space nameId', async () => {
@@ -69,9 +75,11 @@ describe('Space entity', () => {
     expect(read?.handle).not.toEqual(spaceNameId + 'c');
   });
 
-  // PHOENIX GAP: spaces cannot be deleted — the schema has no deleteSpace mutation (only the `deletePreflight`
-  // read, FC-R1; phoenix/internal/adapter/graphql/schema/admin.graphql).
-  test.skip('should remove space', async () => {
-    // Legacy: delete a fresh space, then `spaces` no longer lists it.
+  // Legacy: delete a fresh space, then `spaces` no longer lists it.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
+  // mutation (phoenix/internal/adapter/graphql/schema/space_writes.graphql); only the `deletePreflight` read is
+  // served (FC-R1). Nothing to call, so there is no body.
+  test.skip('should remove space', () => {
+    expect.fail('not written: needs a space deletion');
   });
 });

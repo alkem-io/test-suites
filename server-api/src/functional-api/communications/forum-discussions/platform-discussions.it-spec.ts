@@ -339,6 +339,8 @@ describe('Forum category reorganisation - recategorise an existing post', () => 
 
 // PHOENIX GAP: there is no remove-category mutation — the forum and its categories are fixed, read-only nodes
 // (schema forums.graphql: Forum / ForumCategory with no write field; no adminForumRemoveDiscussionCategory).
+// Verified 2026-12-08 on develop 78226a9: `adminForumRemoveDiscussionCategory` sent as the platform admin answers
+// HTTP 422 VALIDATION (unknown field); the schema has no mutation that removes or archives a category.
 describe('Forum category reorganisation - remove-mutation safe negatives only', () => {
   test.skip('Non-admin cannot call the remove-category mutation, and the active list is unchanged', () => {});
   test.skip('Admin cannot remove a category that still holds a post; the count is in the error and the category stays active', () => {});
@@ -388,18 +390,21 @@ describe('Inactive category is refused on create and move (N-4)', () => {
 
 // PHOENIX GAP: categories are fixed nodes with ids, not a stored enum list on a forum row; there is no free-text
 // category column to plant an unknown value into (legacy `forum."discussionCategories"` / discussion `category`).
+// Still so on 2026-12-08 (develop 78226a9): a post's category is its parent node (`movePost` into a ForumCategory id).
+// The legacy cases also wrote to the database, which these specs may not do.
 describe('Forum category drift — unknown stored values (N-5, N-6, local Postgres)', () => {
   test.skip('N-5: an unknown value appended to the active-list column is filtered from every read', () => {});
   test.skip('N-6: a discussion row with an unrecognised stored category reads as OTHER, and can still be recategorised', () => {});
 });
 
-// PHOENIX GAP: no remove-category mutation, hence no audit row for it.
+// PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no remove-category mutation, hence no audit row for it.
 describe('Audit rows for the remove-category mutation (N-9, local Postgres)', () => {
   test.skip('GA removing a non-empty category writes one operation_failed row naming the category', () => {});
   test.skip('QA denied remove-category writes zero audit rows', () => {});
 });
 
-// PHOENIX GAP: no reconcile mutation and no remove-category mutation (the two halves this case exercises).
+// PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no reconcile mutation and no remove-category mutation (the two
+// halves this case exercises).
 describe('PLATFORM_OPERATIONS_ADMIN persona (N-13, local)', () => {
   test.skip('POA can reconcile but is not a forum manager (FR-012)', () => {});
 });

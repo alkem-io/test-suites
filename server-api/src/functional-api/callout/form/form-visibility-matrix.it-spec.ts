@@ -141,7 +141,7 @@ type Reader = {
   gap?: string;
 };
 
-// PHOENIX GAP: spaces-reader can only be held by a service-profile user (app/membership_roles.go:301 "spaces-reader
+// PHOENIX GAP (seen 2026-12-08 on develop 78226a9: the grant still answers VALIDATION): spaces-reader can only be held by a service-profile user (app/membership_roles.go:301 "spaces-reader
 // requires a service profile"), and the service_profile attribute is set only when an admin creates the user
 // (app/create_graph.go:225) — a self-registered disposable user cannot be marked through the API, so
 // setPlatformRoles(user, ['spaces-reader']) answers VALIDATION.
@@ -748,7 +748,7 @@ describe('Form responses — a space that allows platform support as admin', () 
 
   // Ruled 2026-10-06 (alkem-io/server#6622): support-as-admin moderation is a
   // platform-role content deletion, so it IS audited (FR-019).
-  // PHOENIX GAP: Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, bodies re-run and still red): Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
   // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
   // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
   // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.
@@ -846,7 +846,7 @@ describe(
       }
     );
 
-    // PHOENIX GAP: Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
+    // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, bodies re-run and still red): Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
     // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
     // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
     // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.

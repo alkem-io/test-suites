@@ -47,7 +47,9 @@ describe('029 — language is a per-user account setting', () => {
 
   // PHOENIX GAP: writing a language does not latch the offer (FC ledger GAP-009: "language suggestions … are
   // unavailable"; the explicit Language card works). Evidence: setSettings(core, user_settings, {language: 'nl'})
-  // answers settings {language: 'nl'} with no language_offer_answered. The stored-language half is proven by
+  // answers settings {language: 'nl'} with no language_offer_answered (seen again 2026-12-08 on develop 78226a9:
+  // languageOfferAnswered false; an invitation's suggestion does latch it, invitation-language-seeding US4). The
+  // stored-language half is proven by
   // 'language: null is a no-op' below.
   test.skip('US1-AS2 — accepting: writing a language latches languageOfferAnswered', async () => {
     const user = await createThrowawayUser('accept');

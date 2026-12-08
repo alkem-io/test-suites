@@ -76,11 +76,23 @@ describe('Notifications - Space creation', () => {
   });
 });
 
-// PHOENIX DEFECT: a new space that is not PUBLIC notifies nobody but GLOBAL_ADMIN — a fresh holder of support,
-// license-manager or both, and the GLOBAL_SUPPORT_ADMIN persona, got no "New space created" mail (and no in-app row
-// with inapp on) for a default-audience space, while the same holders got it for a PUBLIC one (probes 2026-12-03).
-// Delivery filters recipients by READ on the subject (the new space), which these roles lack; legacy told
-// support/license-manager about every new space.
+// PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a new top-level space that is not PUBLIC is announced only to
+// the few people who can already read it. The server's delivery table held 4 "New space created" e-mails for each
+// default-audience space made that day (the platform admin and holders of a role that reads all content) against 95
+// for a PUBLIC one made in the same minute (every holder of support or license-manager). Delivery filters recipients
+// by READ on the new space, which support and license-manager lack. The rule (NTF-20, NTF-26; legacy 065): Platform
+// Support and the Platform License Manager are told about every new top-level space. The control is a PUBLIC space
+// made right after.
 describe('Notifications - Space creation (non-public space)', () => {
-  test.skip('Space created (not public) - Platform Support(1), Platform License Manager(1) still get notifications', () => {});
+  test.skip('Space created (not public) - Platform Support(1), Platform License Manager(1) still get notifications', async () => {
+    const since = Date.now() - 1_000;
+    const name = `space-created-closed-${uniqueId}`;
+    await TestScenarioFactory.createBaseScenario({ name, space: {} });
+    const control = await createSpace('control');
+
+    await expect.poll(async () => (await mailsTo(support, since, control)).length, { timeout: 90_000, interval: 2_000 }).toBe(1);
+    await expect.poll(async () => (await mailsTo(licenseManager, since, control)).length, { timeout: 90_000, interval: 2_000 }).toBe(1);
+    expect(await mailsTo(support, since, `New space created - ${name} L0`)).toHaveLength(1);
+    expect(await mailsTo(licenseManager, since, `New space created - ${name} L0`)).toHaveLength(1);
+  });
 });

@@ -720,7 +720,7 @@ describe('Form definition — limits', () => {
     }
   );
 
-  // PHOENIX GAP: an update replaces the whole definition and the client mints question/option ids, so an id the Form
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): an update replaces the whole definition and the client mints question/option ids, so an id the Form
   // never had is accepted as a new question/option (internal/kind/form_submission.go normalizeFormQuestions checks
   // only uniqueness). Evidence: updateCalloutForm(questions: [{ id: randomUUID(), prompt: 'x', type: 'short_text' }])
   // → no error, the Form now holds that question.
@@ -746,7 +746,7 @@ describe('Form definition — limits', () => {
     expect(errorCode(result)).toBe('FORM_UNKNOWN_OPTION_ID');
   });
 
-  // PHOENIX GAP: an update replaces the whole definition and the client mints question/option ids, so an id the Form
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): an update replaces the whole definition and the client mints question/option ids, so an id the Form
   // never had is accepted as a new question/option (internal/kind/form_submission.go normalizeFormQuestions checks
   // only uniqueness). Evidence: updateCalloutForm(questions: [{ id: randomUUID(), prompt: 'x', type: 'short_text' }])
   // → no error, the Form now holds that question.

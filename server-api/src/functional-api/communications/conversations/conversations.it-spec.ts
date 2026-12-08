@@ -8,6 +8,9 @@ import {
   removeConversationMember,
   renameConversation,
   sendMessageToConversation,
+  setConversationAvatar,
+  uploadConversationPicture,
+  conversationAvatar,
   clientFor,
 } from './conversation.request.params';
 
@@ -81,9 +84,8 @@ describe('Create Conversation', () => {
       expect((await joinedMembers(as(A), roomId)).sort()).toEqual([await mx(A), await mx(B), await mx(C)].sort());
     });
 
-    // COULD NOT MAKE WORK (avatar half): a room avatar must be an mxc:// of uploaded media; `m.room.avatar` with any
-    // other URL answers 400 M_INVALID_PARAM "invalid room avatar URL", and POST /_matrix/media/v3/upload answered 500
-    // M_UNKNOWN on the local stack (2026-12-03). The displayName half is proved here.
+    // The displayName half. A room is created without a picture (the lib's createRoom takes none); setting one is
+    // proved under "Update Conversation".
     test('should create a GROUP conversation with displayName and avatarUrl', async () => {
       const roomId = await group(A, [B, C], 'Group with name');
       expect((await myConversations(as(B))).find(c => c.roomId === roomId)?.name).toBe('Group with name');
@@ -133,12 +135,65 @@ describe('Update Conversation', () => {
     expect((await myConversations(as(C))).find(c => c.roomId === roomId)?.name).toBe('After update');
   });
 
-  // COULD NOT MAKE WORK: `m.room.avatar` needs an mxc:// URI of uploaded media; a plain URL is refused 400
-  // M_INVALID_PARAM "invalid room avatar URL" and media upload answered 500 M_UNKNOWN on the local stack.
-  test.skip('should update avatarUrl of a GROUP conversation', async () => {});
+  // COM-55: a group's picture can be changed; an empty address removes it. On Phoenix the picture is Matrix media:
+  // upload first, then write its mxc:// address as the room's `m.room.avatar`.
+  test('should update avatarUrl of a GROUP conversation', async () => {
+    const room = await group(A, [B, C], 'Avatar only');
+    expect(await conversationAvatar(as(B), room)).toBeUndefined();
+    const picture = await uploadConversationPicture(as(A));
 
-  // COULD NOT MAKE WORK: as above (avatar half); the name half is covered by the displayName case.
-  test.skip('should update both displayName and avatarUrl', async () => {});
+    expect((await setConversationAvatar(as(A), room, picture)).status).toBe(200);
+
+    expect(await conversationAvatar(as(B), room)).toBe(picture);
+    expect(await conversationAvatar(as(C), room)).toBe(picture);
+    // The name is untouched.
+    expect((await myConversations(as(B))).find(c => c.roomId === room)?.name).toBe('Avatar only');
+    // An empty address removes the picture.
+    expect((await setConversationAvatar(as(A), room, '')).status).toBe(200);
+    expect(await conversationAvatar(as(B), room)).toBeUndefined();
+  });
+
+  // Matrix has no single call for both: the two state writes follow each other and one read shows both.
+  test('should update both displayName and avatarUrl', async () => {
+    const room = await group(A, [B, C], 'Before both');
+    const picture = await uploadConversationPicture(as(A));
+
+    expect((await renameConversation(as(A), room, 'After both')).status).toBe(200);
+    expect((await setConversationAvatar(as(A), room, picture)).status).toBe(200);
+
+    expect((await myConversations(as(C))).find(c => c.roomId === room)?.name).toBe('After both');
+    expect(await conversationAvatar(as(C), room)).toBe(picture);
+  });
+
+  // FC-PL (signed): only a conversation admin — the creator of the group — changes its name and picture. (Legacy
+  // COM-55 let any member; the ledger row replaces that.)
+  test('a member who is not an admin of the group cannot change its name or picture; a non-member neither', async () => {
+    const room = await group(A, [B, C], 'Kept name');
+    const mine = await uploadConversationPicture(as(A));
+    expect((await setConversationAvatar(as(A), room, mine)).status).toBe(200);
+
+    for (const who of [C, D]) {
+      const res = await setConversationAvatar(as(who), room, await uploadConversationPicture(as(who)));
+      expect(res.status).toBe(403);
+      expect(res.errcode).toBe('M_FORBIDDEN');
+      expect((await renameConversation(as(who), room, 'Hijacked')).status).toBe(403);
+    }
+    expect(await conversationAvatar(as(B), room)).toBe(mine);
+    expect((await myConversations(as(B))).find(c => c.roomId === room)?.name).toBe('Kept name');
+  });
+
+  // The picture must be uploaded media: any other address is refused.
+  test('should fail to set an avatar that is not uploaded media', async () => {
+    const room = await group(A, [B], 'No web avatar');
+    const res = await setConversationAvatar(as(A), room, 'https://example.org/avatar.png');
+    expect(res.status).toBe(400);
+    expect(res.errcode).toBe('M_INVALID_PARAM');
+    expect(await conversationAvatar(as(B), room)).toBeUndefined();
+    // Control: the same request with uploaded media is carried out.
+    const picture = await uploadConversationPicture(as(A));
+    expect((await setConversationAvatar(as(A), room, picture)).status).toBe(200);
+    expect(await conversationAvatar(as(B), room)).toBe(picture);
+  });
 
   test('should fail to update conversation by non-member', async () => {
     const res = await renameConversation(as(D), roomId, 'Hijacked');

@@ -294,6 +294,7 @@ describe('Calendar Events - Add to Calendar URLs', () => {
   // resolver never maps it back: EventContent.location is null and the Google link carries `location=` empty
   // (resolver/posts.go eventContent sets no Location). Sent setEvent(location:"Amsterdam, Netherlands") → read
   // content.location null, google url "...&location=".
+  // Seen again 2026-12-08 on develop 78226a9: "expected '' to contain 'Amsterdam'".
   test.skip('should contain correct location in Google Calendar URL', async () => {
     const res = await getCalendarEventById(timedEventId);
     const event = res.data?.lookup?.calendarEvent;
@@ -390,6 +391,7 @@ describe('Calendar Events - ICS Download', () => {
   // PHOENIX DEFECT: the ICS file has no LOCATION line (phoenix internal/adapter/http/ics.go calendarFile writes UID,
   // DTSTAMP, DTSTART, DTEND, SUMMARY, DESCRIPTION only), and the event location is not served back either (see the
   // Google URL case). EVT-21 requires the location.
+  // Seen again 2026-12-08 on develop 78226a9: the file has no LOCATION line.
   test.skip('should contain location in ICS', async () => {
     const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
     expect(ics.body).toMatch(/LOCATION:.*Berlin/);
@@ -471,7 +473,9 @@ describe('Calendar Events - Authorization', () => {
   });
 
   // Superseded by product ruling calendar.md F1 (Product, 2026-11-20): ICS download keeps requiring sign-in
-  // (client-web spec 004 US3 scenario 4 not adopted). Phoenix sends a visitor to /login (asserted below).
+  // (client-web spec 004 US3 scenario 4 not adopted). Phoenix sends a visitor to /login (302, seen 2026-12-08 on
+  // develop 78226a9; asserted below). Kept only as the record of the superseded scenario: not a defect, not to be
+  // switched on.
   test.skip('should allow unauthenticated ICS download (spec: User Story 3)', async () => {
     const ics = await downloadIcsFile(eventId, 'anonymous');
     expect(ics.status).toBe(200);

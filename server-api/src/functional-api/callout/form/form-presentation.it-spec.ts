@@ -103,7 +103,7 @@ afterAll(async () => {
 });
 
 describe('Form presentation — title and description on create', () => {
-  // PHOENIX GAP: Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
   // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
@@ -129,7 +129,7 @@ describe('Form presentation — title and description on create', () => {
     expect(read.description).toBeNull();
   });
 
-  // PHOENIX GAP: Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
   // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
@@ -153,7 +153,7 @@ describe('Form presentation — title and description on create', () => {
     expect(read.description).toBe(description);
   });
 
-  // PHOENIX GAP: Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
   // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
@@ -196,7 +196,7 @@ describe('Form presentation — editing title and description', () => {
     );
   });
 
-  // PHOENIX GAP: Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
   // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
@@ -229,7 +229,7 @@ describe('Form presentation — editing title and description', () => {
     expect(result.data?.updateCalloutForm.title).toBeNull();
   });
 
-  // PHOENIX GAP: Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
   // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored

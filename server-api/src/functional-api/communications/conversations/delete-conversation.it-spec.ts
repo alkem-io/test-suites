@@ -44,7 +44,10 @@ describe('Delete Conversation', () => {
     });
   });
 
-  // PHOENIX GAP: no deleteConversation (see file header).
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): there is nothing to call. The GraphQL schema has no
+  // deleteConversation (no conversation surface at all) and the Matrix routes core serves have no room deletion:
+  // `DELETE /_matrix/client/v3/rooms/{id}` as the creator answers 404 M_UNRECOGNIZED "unrecognized request". The four
+  // legacy cases are about who may call that mutation, so no body can be written until a deletion exists.
   describe('deleteConversation mutation — authorization', () => {
     test.skip('should fail to delete conversation as GLOBAL_ADMIN (no delete privilege)', () => {});
     test.skip('should fail to delete conversation by non-member', () => {});

@@ -59,19 +59,17 @@ describe('029 — language suggested on an invitation is seeded onto the new acc
     expect(languages).toContain(defaultLanguage);
   });
 
-  // PHOENIX GAP: the suggestion is recorded but not seeded (FC ledger GAP-009: "invitation-language suggestion"
-  // unavailable). Evidence (local stack, 2026-12-03): invite({emails:[x], language:'nl'}) → SENT, request.language
-  // 'nl'; registering x converts the email invitation to an actor invitation (language 'nl') but the new user's
-  // settings have no `language` (nor after nothing else is done). The recording half is asserted in
-  // 'US5-AS7 — the suggestion fans out…'.
-  test.skip('US4 — a new user invited with a suggested language registers already set to it', async () => {
+  // The seeding happens when the e-mail invitation is converted into an invitation of the new user — a background
+  // step that runs about a second after the registration (phoenix internal/app/membership_invite.go,
+  // SeedInvitationLanguage), so the settings are polled. (An earlier skip read them at once and saw no language.)
+  test('US4 — a new user invited with a suggested language registers already set to it', async () => {
     const email = inviteeEmail('seeded');
     const outcome = await inviteNewEmail(email, suggestedLanguage);
     expect(outcome.request?.language).toEqual(suggestedLanguage);
     const user = await createUserWithEmail(email, 'LangSeeded', `User${uniqueId}`);
-    const settings = (await getUserLanguageSettings(user.id)).data!.settings!;
-    expect(settings.language).toEqual(suggestedLanguage);
-    expect(settings.languageOfferAnswered).toBe(true);
+    const settings = async () => (await getUserLanguageSettings(user.id)).data!.settings!;
+    await expect.poll(async () => (await settings()).language, { timeout: 60_000, interval: 500 }).toEqual(suggestedLanguage);
+    expect((await settings()).languageOfferAnswered).toBe(true);
   });
 
   test('US5-AS6 — an invitation with no suggested language seeds nothing', async () => {
@@ -81,13 +79,19 @@ describe('029 — language suggested on an invitation is seeded onto the new acc
     expect(outcome.request?.language).toBeNull();
 
     const user = await createUserWithEmail(email, 'LangNoLang', `User${uniqueId}`);
+    // Wait for the conversion (the moment a suggestion would be seeded, see US4): the invitation is now the user's.
+    await expect
+      .poll(async () => (await getRoleSetInvitationLanguages(roleSetId)).data!.invitations.some(i => i.actor?.id === user.id), {
+        timeout: 60_000,
+        interval: 500,
+      })
+      .toBe(true);
     const settings = (await getUserLanguageSettings(user.id)).data!.settings!;
     expect(settings.language).toBeNull();
     expect(settings.languageOfferAnswered, 'an un-seeded account must still be eligible for the one-time offer').toBe(false);
   });
 
-  // The re-invite keeps the one pending invitation and its suggestion. The registration half (seeding) is the
-  // PHOENIX GAP above.
+  // The re-invite keeps the one pending invitation and its suggestion (the seeding at registration is US4 above).
   test('US4 — re-inviting the same address preserves the original suggestion', async () => {
     const email = inviteeEmail('reinvite');
     const first = await inviteNewEmail(email, suggestedLanguage);

@@ -62,6 +62,9 @@ export const membership = (roomId: string, stateKey: string, value: string): Eve
 export const roomName = (roomId: string, name: string): EventMatch => (r, e) =>
   r === roomId && e.type === 'm.room.name' && e.content?.name === name;
 
+export const roomAvatar = (roomId: string, url: string): EventMatch => (r, e) =>
+  r === roomId && e.type === 'm.room.avatar' && e.content?.url === url;
+
 export const textMessage = (roomId: string, body: string): EventMatch => (r, e) =>
   r === roomId && e.type === 'm.room.message' && e.content?.body === body;
 

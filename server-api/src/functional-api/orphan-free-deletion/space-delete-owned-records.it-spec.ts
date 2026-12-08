@@ -23,11 +23,11 @@
  * `group-a-delete-owned-records.it-spec.ts`.
  */
 
-// PHOENIX GAP (whole file): spaces cannot be deleted through Phoenix's API — there is no deleteSpace (or archive /
-// retire) mutation in phoenix/internal/adapter/graphql/schema; only `deletePreflight(id)` exists, a read that lists
-// what would block a delete. Space deletion is the tombstone transition when it lands (S19-DELETE-TOMBSTONE); the
-// Phoenix-native oracle for it is _support/owned-records.ts `expectNoLiveDescendants` (proven on posts, stages and
-// forum discussions in callout-delete-owned-records and group-a-delete-owned-records).
+// PHOENIX GAP (whole file; seen 2026-12-08 on develop 78226a9): a space cannot be deleted through Phoenix's API. Sent
+// `mutation { deleteSpace(id: …) { deletedId } }` as the platform admin: HTTP 422, code VALIDATION — the field is not
+// in the schema, and no archive / retire mutation exists either; only `deletePreflight(id)`, a read that lists what
+// would block a delete. No body is written: there is no operation to call. When the delete lands, the API half of the
+// oracle is `expectGone` on the space, its stages, posts and files (as GA-5 and GA-7 do for templates and packs).
 describe('Orphan-free deletion - spaces (server#6614)', () => {
   test.skip('SD-1 - deleting a space deletes its actor profile and storage bucket', () => {});
 

@@ -3,10 +3,9 @@
  *
  * Phoenix: there is no admin `createUser` — a user is created when a Kratos self-service registration is verified
  * and core captures the identity (`createUser` in user.request.params.ts drives that). Input validation (address,
- * names) is therefore Kratos's registration form; the display name is derived by core as "<first> <last>". Users
- * cannot be deleted (PHOENIX GAP), so every created user stays.
+ * names) is therefore Kratos's registration form; the display name is derived by core as "<first> <last>".
  */
-import { UniqueIDGenerator } from '@alkemio/tests-lib';
+import { listActors, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createUser, createUserDataOrFail, getUserData } from './user.request.params';
 
 describe('Create User', () => {
@@ -36,9 +35,29 @@ describe('Create User', () => {
     expect(data?.user).toEqual(userData);
   });
 
-  // PHOENIX GAP: the profile name is not an input — core derives the display name from the Kratos first/last name
-  // traits, and no length limit on them is enforced at registration (no createUser profileData to validate).
-  test.skip('should throw error - create user with LONG NAME', () => {});
+  // CM-05: "First name, last name … display name … are at most 128 characters. A longer value is refused."
+  // Legacy sent a 150-character display name; in Phoenix the name is the two registration names, so the long value
+  // goes in as the first name. Control: the same call with a short name creates the user ('should create a user').
+  test('should throw error - create user with LONG NAME', async () => {
+    const email = `long-name-${UniqueIDGenerator.getID()}@alkem.io`;
+    const longName = `very l${'o'.repeat(140)}ng`;
+
+    await expect(createUser({ email, firstName: longName })).rejects.toThrow(/registration of .* failed \(400\)/);
+
+    const listed = await listActors({ email }, TestUser.GLOBAL_ADMIN);
+    expect(listed.error).toBeUndefined();
+    expect(listed.data!.actors.edges).toHaveLength(0);
+  });
+
+  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): CM-05 puts the limit at 128 characters; Phoenix's
+  // registration form (deploy/dev/kratos/identity.schema.json) stops a first name at 64, so a 100- or 128-character
+  // name is refused (400). CM-05 is itself open (Q-CM-05), and no row of functional-changes.md sets the new limit.
+  test.skip('a first name of exactly 128 characters is accepted', async () => {
+    const firstName = 'a'.repeat(128);
+    const res = await createUser({ firstName });
+    expect(res.error).toBeUndefined();
+    expect(res.data?.createUser.profile.displayName.startsWith(firstName)).toBe(true);
+  });
 
   // Phoenix: Kratos's registration form refuses the malformed address; no user is created.
   test('should throw error - create user with invalid email', async () => {

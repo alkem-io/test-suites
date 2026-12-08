@@ -50,9 +50,10 @@ describe('Create subspace', () => {
     expect('handle' in created! && created.handle).toEqual(read?.handle);
   });
 
-  // PHOENIX GAP: spaces cannot be deleted — no deleteSpace mutation (only the deletePreflight read, FC-R1).
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
+  // mutation (only the `deletePreflight` read, FC-R1). Legacy: delete the subspace; the parent no longer lists it.
   test.skip('should remove a subspace', async () => {
-    // Legacy: delete the subspace; the parent no longer lists it.
+    expect.fail('no mutation deletes a space on Phoenix; write the case when one exists');
   });
 
   test('should create 2 subspaces with different names and nameIDs', async () => {
@@ -72,7 +73,7 @@ describe('Create subspace', () => {
   describe('DDT invalid NameID', () => {
     //Arrange;
     // PHOENIX DEFECT: JRN-01 (3 to 28 characters) — a 2-character handle is accepted: createSpace(parent, handle "dd")
-    // answered the space with `handle: "dd"` (local stack, 2026-12-03). Phoenix's only check is the DB grammar
+    // answered the space with `handle: "dd"` (local stack, 2026-12-03; seen again 2026-12-08 on develop 78226a9). Phoenix's only check is the DB grammar
     // `length(handle) BETWEEN 1 AND 64 AND handle ~ '^[a-z0-9](-?[a-z0-9])*$'` (migrations/0001_initial.up.sql:861),
     // and no signed FC row changes the limit.
     test.skip('should reject invalid nameId value: "\'d\'"', async () => {

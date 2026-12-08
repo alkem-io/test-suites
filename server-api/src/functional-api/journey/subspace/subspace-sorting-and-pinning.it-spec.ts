@@ -163,9 +163,21 @@ describe('Subspace sorting and pinning', () => {
       expect(subspaceB?.pinned).toBe(true);
     });
 
-    // PHOENIX GAP: pinSubspace(id, pinned) takes no parent — the parent is the subspace's own, so a wrong parent
-    // cannot be sent (schema space_writes.graphql).
-    test.skip('should return error when pinning with invalid parent spaceID', async () => {});
+    // Legacy sent the parent with the request and refused an unknown one. On Phoenix `pinSubspace(id, pinned)` takes
+    // no parent (schema space_writes.graphql) — the parent is the subspace's own, so a wrong parent cannot be sent. What
+    // is left of the case: a space that has no parent (the top-level space) cannot be pinned.
+    test('should return error when pinning a space that has no parent', async () => {
+      // Act
+      const response = await updateSubspacePinned(baseScenario.space.id, baseScenario.space.id, true);
+
+      // Assert: refused (seen 2026-12-08: NOT_FOUND, the code an unknown subspace gets), and nothing is pinned.
+      expect(response.data?.pinSubspace).toBeUndefined();
+      expect([PhoenixErrorCode.NOT_FOUND, PhoenixErrorCode.VALIDATION]).toContain(response.error?.errors?.[0]?.code);
+      // Control: the same request for a subspace of that space is carried out.
+      const pinned = await updateSubspacePinned(baseScenario.space.id, subspaceAId, true);
+      expect(pinned.error).toBeUndefined();
+      expect(pinned.data?.pinSubspace.pinned).toBe(true);
+    });
 
     test('should return error when pinning with invalid subspaceID', async () => {
       // Act

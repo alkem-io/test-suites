@@ -192,7 +192,8 @@ describe('Space classifications — read surface (FR-010d, FR-017, FR-018b)', ()
   // PHOENIX DEFECT: JRN-59 — every reader of the About gets the entries, visitors included, and a PRIVATE space's
   // About is readable by everyone (JRN-30). Phoenix withholds `Space.classifications` from non-members of a private
   // space: as anonymous, `node(id){ ... on Space { classifications {id} } }` answers `classifications: []` while the
-  // admin reads the entry (probe 2026-12-03 on the local stack; the field is content-tier in authz read_field).
+  // admin reads the entry (probe 2026-12-03 on the local stack; seen again 2026-12-08 on develop 78226a9: "returned
+  // to anonymous: expected false to be true"; the field is content-tier in authz read_field).
   test.skip('a hidden entry is returned to anonymous and non-member readers of a PRIVATE space', async () => {
     const entry = await mustCreate('hidden private', ['Alpha']);
     for (const reader of ['anonymous' as const, TestUser.NON_SPACE_MEMBER]) {

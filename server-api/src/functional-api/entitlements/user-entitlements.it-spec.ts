@@ -4,8 +4,49 @@
  * Phoenix: the licence is `viewer.account { entitlements planAssignments canCreate }`. Every case runs on a throwaway
  * user (personas are never mutated).
  */
-import { registerTestUser, setPlatformRoles, TestUser } from '@alkemio/tests-lib';
+import { createAgent, createInnovationPack, createSpace, registerTestUser, setPlatformRoles, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { availableEntitlements, canCreate, getMyEntitlementsQuery } from './entitlements-request.params';
+
+const uid = () => `ent${UniqueIDGenerator.getID()}`.toLowerCase();
+const ALL_ALLOWANCES = [
+  'account-ai-assistant-tokens-month',
+  'account-innovation-hub',
+  'account-innovation-pack',
+  'account-space-free',
+  'account-virtual-contributor',
+];
+
+/**
+ * Legacy "… licenses assigned and created Space, VC and Innovation Pack": a user with the feature role creates one
+ * space, one virtual contributor (its knowledge is that space) and one innovation pack on their own account; the
+ * licence then counts one of each against the plus plan's limits (ENT-16: 3 spaces, 3 virtual contributors, 3 packs,
+ * 1 hub, 10,000,000 AI tokens a month), and every allowance is still available (ENT-10: use below the limit).
+ */
+const createsOneOfEach = async (role: string, prefix: string) => {
+  const user = await registerTestUser({ prefix });
+  const self = { session: user.session };
+  expect((await setPlatformRoles(user.id, [role], TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+
+  const name = uid();
+  const space = await createSpace({ account: user.accountId, handle: name, displayName: name }, self);
+  expect(space.error, JSON.stringify(space.error)).toBeUndefined();
+  const vc = await createAgent(user.accountId, { displayName: uid(), knowledgeSource: 'space', knowledge: space.data!.createSpace.node.id }, self);
+  expect(vc.error, JSON.stringify(vc.error)).toBeUndefined();
+  const pack = await createInnovationPack(user.accountId, uid(), self);
+  expect(pack.error, JSON.stringify(pack.error)).toBeUndefined();
+
+  const res = await getMyEntitlementsQuery(self);
+  expect(res.error).toBeUndefined();
+  const entitlement = (name: string) => res.data?.viewer.account?.entitlements?.find(e => e.name === name);
+  expect(entitlement('account-space-free')).toMatchObject({ limit: 3, usage: 1 });
+  expect(entitlement('account-virtual-contributor')).toMatchObject({ limit: 3, usage: 1 });
+  expect(entitlement('account-innovation-pack')).toMatchObject({ limit: 3, usage: 1 });
+  expect(entitlement('account-innovation-hub')).toMatchObject({ limit: 1, usage: 0 });
+  expect(entitlement('account-ai-assistant-tokens-month')?.limit).toBe(10_000_000);
+  expect(availableEntitlements(res)).toEqual(ALL_ALLOWANCES);
+  expect(res.data?.viewer.account?.planAssignments.map(p => p.plan.name)).toContain('ACCOUNT_LICENSE_PLUS');
+  for (const kind of ['space', 'pack', 'vc']) expect(canCreate(res, kind), kind).toMatchObject({ allowed: true });
+};
 
 describe('Get User Account Authorization and License privileges ', () => {
   // ENT-15: a new account starts with every allowance at 0 and only its baseline plan, so it can create nothing.
@@ -34,9 +75,9 @@ describe('Get User Account Authorization and License privileges ', () => {
   });
 
   describe('VC campaign Licenses cleanup', () => {
-    // PHOENIX GAP: the feature role grants no plan (above), and virtual contributors and innovation packs cannot be
-    // created (no creation mutation in phoenix/internal/adapter/graphql/schema).
-    test.skip('User with VC campaign licenses assigned and created Space, VC and Innovation Pack', () => {});
+    test('User with VC campaign licenses assigned and created Space, VC and Innovation Pack', async () => {
+      await createsOneOfEach('feature-vc-campaign', 'ent-vcc-use');
+    });
   });
 
   // ENT-01: the Beta Tester feature role gives the account the plus plan (served since phoenix develop 78226a9).
@@ -48,7 +89,8 @@ describe('Get User Account Authorization and License privileges ', () => {
   });
 
   describe('BetaTested Licenses cleanup', () => {
-    // PHOENIX GAP: the feature role grants no plan, and VCs / innovation packs cannot be created.
-    test.skip('User with Beta tester licenses assigned and created Space, VC and Innovation Pack', () => {});
+    test('User with Beta tester licenses assigned and created Space, VC and Innovation Pack', async () => {
+      await createsOneOfEach('feature-beta-tester', 'ent-beta-use');
+    });
   });
 });

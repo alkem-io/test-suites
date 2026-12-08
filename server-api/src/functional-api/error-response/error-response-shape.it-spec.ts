@@ -7,10 +7,17 @@
  * There is no `numericCode`, `userMessage` or `errorId` in the body.
  */
 import { randomUUID } from 'node:crypto';
-import { createPost, RequestEvent, respondToRequest, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import {
+  createPost,
+  RequestEvent,
+  resolveActorCookie,
+  respondToRequest,
+  testConfig,
+  TestUser,
+  UniqueIDGenerator,
+} from '@alkemio/tests-lib';
 import { GENERIC_MESSAGES } from './error-response.constants';
 import {
-  getMemoPdf,
   graphqlErrors,
   holdsNone,
   holdsNoUuid,
@@ -113,7 +120,8 @@ describe('Error response shape', () => {
   // PHOENIX DEFECT: a malformed UUID variable is not refused as a variable error. Sent
   // `query($id: UUID!){ node(id:$id){ id } }` with `{"id":"not-a-uuid-SECRET42"}` → HTTP 200,
   // `{"errors":[{"message":"internal error","path":["node","id"],"extensions":{"code":"INTERNAL"}}],"data":{"node":null}}`
-  // (GQL-42 wants the variable error in fixed words; the value itself is not echoed). Reproduced 2026-12-03.
+  // (GQL-42 wants the variable error in fixed words; the value itself is not echoed). Reproduced 2026-12-03 and
+  // again 2026-12-08 on develop 78226a9 (code INTERNAL).
   test.skip('a malformed id variable is refused as a variable error, not an internal error', async () => {
     const response = await postGraphqlRawAs(caller, 'query Node($id: UUID!) { node(id: $id) { id } }', {
       id: 'not-a-uuid-SECRET42',
@@ -142,7 +150,8 @@ describe('Error response shape', () => {
 
   // PHOENIX DEFECT (or an unsigned change): every Phoenix response, refusals included, carries the caller's own
   // actor id in the top-level `extensions.requestContext` ({"requester":"<id>","effective":"<id>","anonymous":false}).
-  // The error item itself names no id (next case). No functional-changes row covers it.
+  // The error item itself names no id (next case). No functional-changes row covers it. Seen again 2026-12-08 on
+  // develop 78226a9. NEEDS A RULING: defect, or an accepted change to be signed.
   test.skip("a refused mutation does not carry the caller's ids", async () => {
     const response = await refusedDelete();
     expect(holdsNone(response.body, await idsOf(caller))).toBe(true);
@@ -192,10 +201,26 @@ describe('Error response shape', () => {
     expect(holdsNone(message, [actor, target]), 'the message names neither the caller nor the space').toBe(true);
   });
 
-  // PHOENIX GAP: no memo PDF route (`GET /api/private/rest/memo/<id>/pdf` → 501 `unsupported_endpoint`).
-  test.skip('a REST error body carries no diagnostic fields', async () => {
-    const response = await getMemoPdf(randomUUID(), caller);
-    expect(response.status).toBe(404);
+  // Legacy proved this on the memo PDF route, which Phoenix does not serve (`/api/private/rest/memo/<id>/pdf` → 501
+  // `unsupported_endpoint`, seen 2026-12-08 on develop 78226a9). The REST route Phoenix does serve is the file
+  // download, `GET /api/files/<id>`; the same rule is proved there.
+  test('a REST error body carries no diagnostic fields', async () => {
+    const cookie = (await resolveActorCookie(caller))!;
+    const get = async (path: string) => {
+      const response = await fetch(`${testConfig.baseUrl}${path}`, { headers: { accept: 'application/json', cookie } });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+
+    for (const response of [await get(`/api/files/${randomUUID()}`), await get('/api/files/not-a-file-id')]) {
+      // A file that does not exist reads as one the caller may not see, or as not found.
+      expect([403, 404]).toContain(response.status);
+      expect(typeof response.body).toBe('object');
+      expect(
+        ['context', 'details', 'stack', 'stacktrace', 'exception'].filter(key => key in response.body),
+        'a REST error body has no context, details or stack'
+      ).toEqual([]);
+      expect(holdsNone(response.body, ['stacktrace', '.go:', 'goroutine', 'internal/'])).toBe(true);
+    }
   });
 
   // Phoenix has no bearer credential: an Authorization header that is not a usable credential is refused with 401

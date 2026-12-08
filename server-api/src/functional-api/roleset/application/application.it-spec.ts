@@ -8,6 +8,8 @@
  * membership they keep).
  */
 import {
+  parkActor,
+  ParkMode,
   PhoenixErrorCode,
   readPendingMemberships,
   RequestState,
@@ -93,8 +95,11 @@ describe('Application', () => {
     expect(await pendingApplications(user)).toHaveLength(0);
   });
 
-  // Kept skipped from legacy (client-web#1148); in Phoenix the non-member case is the combined flow (RS-69), covered by
-  // hierarchy-parity/application-hierarchy-parity.it-spec.ts.
+  // Not a Phoenix matter — kept skipped as in legacy (client-web#1148). The legacy expectation ("approving errors")
+  // was replaced by spec 017: a non-member's subspace application is either refused when it is made (RS-03, RS-68)
+  // or approved into both communities (RS-69, combined flow). Both are running cases in
+  // hierarchy-parity/application-hierarchy-parity.it-spec.ts ('setting-disabled guard', 'combined flow'); checked
+  // 2026-12-08. The title stays so the legacy case is not lost; there is nothing left to write here.
   test.skip('should throw error for APPROVING subspace application, when user is not space member', () => {});
 
   test('User should not be able to approve own application', async () => {
@@ -108,8 +113,21 @@ describe('Application', () => {
     expect((await pendingApplications(user)).find(a => a.id === request.id)?.state).toEqual(RequestState.New);
   });
 
-  // PHOENIX GAP: users cannot be deleted (no deleteUser mutation).
-  test.skip('should return applications after user is removed', () => {});
+  // CM-26: "A deletion removes, all together, the user's invitations, applications, profile, …" (legacy: the count
+  // of the space's applications is back to what it was before the user applied).
+  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): `parkActor(user, SCRUB)` succeeds, but the application stays
+  // in `requests(resource)` in state NEW with `actor: null` — an open application from nobody. Read three times over
+  // 5 s: unchanged.
+  test.skip('should return applications after user is removed', async () => {
+    const user = await newApplicant();
+    const open = async () => (await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New).map(a => a.id);
+    const request = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
+    expect(await open()).toContain(request.id);
+
+    expect((await parkActor(user.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+
+    await expect.poll(open, { timeout: 15_000 }).not.toContain(request.id);
+  });
 });
 
 describe('Application-flows', () => {
