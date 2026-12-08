@@ -78,12 +78,22 @@ export type InAppRow = {
   createdAt: string;
 };
 
-/** The in-app rows of `r` created after `sinceIso`, optionally of one purpose. */
+/**
+ * The in-app rows of `r` created at or after `sinceIso`, optionally of one purpose.
+ *
+ * The two moments are compared as times, to the millisecond, never as text: the server stamps a row to the
+ * microsecond and the mark has milliseconds, so as text a row written in the very millisecond of the mark sorts
+ * BEFORE it ("…10.459772Z" < "…10.459Z") and is lost for good. Seen 2026-12-08 on a local stack: the decline was
+ * stamped 14:33:10.459772, the mark was 14:33:10.459, both rows were stored and the 30 s wait still read none.
+ * "At or after" is safe because a row of an earlier event is waited for before the mark is taken, and a row only
+ * becomes readable some hundreds of milliseconds after its stamp, so it cannot carry the mark's millisecond.
+ */
 export const inAppRows = async (r: Recipient, sinceIso: string, type?: string): Promise<InAppRow[]> => {
   const res = await readNotifications(actorOf(r));
   if (res.error) throw new Error(`read notifications: ${JSON.stringify(res.error)}`);
+  const since = Date.parse(sinceIso);
   return (res.data.notifications.edges.map(e => e.node) as InAppRow[]).filter(
-    n => n.createdAt > sinceIso && (!type || n.type === type)
+    n => Date.parse(n.createdAt) >= since && (!type || n.type === type)
   );
 };
 
