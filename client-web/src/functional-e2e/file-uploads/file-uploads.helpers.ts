@@ -9,29 +9,25 @@ import { must } from '../helpers/lib-actor.helper';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
- * Why the reference-file walks (RF-1, RF-2) do not run, as reproduced on 2026-12-07 against phoenix `78226a9` and
- * client-web `60a2f211f`. The client no longer uploads through the legacy multipart mutations: it sends Phoenix
- * `requestUpload` + one PUT (`useNativeReferenceFileUpload`), and the walks are ported to that. Two product defects
- * remain:
+ * Why the reference-file walks (RF-1, RF-2) do not run. The client uploads through Phoenix `requestUpload` + one PUT
+ * (`useNativeReferenceFileUpload`), and the walks are ported to that.
  *
- * 1. PHOENIX DEFECT, blocks both cases. Edit Post shows no "Attach file" on a reference row. The dialog reads the
- *    post's upload verdict with `query NativeStorageOwner { config { storage { … } } node(id: <post>) { ... on Post
- *    { can { privileges } } } }`; Phoenix answers `errors: [{ message: "unavailable", path: ["node", "can",
- *    "privileges"], extensions: { code: "UNAVAILABLE" } }], data: { node: null }` (resolver `field_gate.go` ›
- *    `canField`: a post read through `node` refuses `privileges`), while `post(id: <post>) { can { privileges } }`
- *    answers `[…, "FILE_UPLOAD", …]` for the same viewer. With no verdict the client offers no upload
- *    (`useStorageConfig` → `storageConfig: undefined`), and says nothing.
- * 2. CLIENT DEFECT, behind it (RF-1). A reference whose URL is an uploaded file is saved with a broken address: the
- *    row holds `/api/files/<id>`, the save sends `upsertLink(uri: "https:///api/files/<id>")`
- *    (`CalloutFormConnector` and `calloutFormMapper` run `ensureHttps` over the row), Phoenix stores it as sent, and
- *    the post renders a link that resolves to `https://api/files/<id>`. Seen with the storage read of defect 1
- *    answered by hand in a probe, and with no intervention at all on Create Post, where "Attach file" is offered.
+ * Until 2026-12-09 both stopped earlier, on a missing "Attach file": Edit Post read the post's upload verdict through
+ * `node(id) { ... on Post { can { privileges } } }`, which Phoenix answers UNAVAILABLE. client-web #10755 (`3ab0414cd`)
+ * reads it through `post(id)`, which Phoenix serves, and Edit Post now offers "Attach file". Run with the skip lifted
+ * that day (phoenix `091420be`, client-web `3ab0414cd`), each walk reaches the fault below:
  *
- * Also seen behind defect 1 (RF-2): the server refuses the executable at the grant (`MIME_NOT_ALLOWED`, code
- * VALIDATION) and stores nothing, as it should, but the toast the user gets reads "MIME_NOT_ALLOWED".
+ * 1. CLIENT DEFECT (RF-1). A reference whose URL is an uploaded file is saved with a broken address: the row holds
+ *    `/api/files/<id>`, the save sends `upsertLink(uri: "https:///api/files/<id>")` (`CalloutFormConnector` and
+ *    `calloutFormMapper` run `ensureHttps` over the row), Phoenix stores it as sent, and the post renders a link that
+ *    resolves to `https://api/files/<id>`. RF-1 fails at "the stored reference": expected `/api/files/<id>`, received
+ *    `https:///api/files/<id>`. The same happens on Create Post.
+ * 2. CLIENT GAP (RF-2), wording, needs a ruling. The server refuses the executable at the grant (`MIME_NOT_ALLOWED`,
+ *    code VALIDATION) and stores nothing, as it should, but the toast reads the raw code "MIME_NOT_ALLOWED". RF-2
+ *    waits for "Error occurred while uploading the file", which never shows.
  */
 export const REFERENCE_UPLOAD_DEFECT =
-  'PHOENIX DEFECT: Edit Post offers no "Attach file" — the client reads the post\'s upload verdict through node(id) { ... on Post { can { privileges } } }, which Phoenix answers UNAVAILABLE (post(id).can.privileges is served). CLIENT DEFECT behind it: a saved file reference is stored as https:///api/files/<id>';
+  'CLIENT DEFECT: a file attached to a post as a reference is saved as https:///api/files/<id>, a dead link (RF-1); a refused file type shows the raw code MIME_NOT_ALLOWED instead of an upload error (RF-2, wording needs a ruling). "Attach file" itself is offered again since client-web #10755';
 
 /**
  * NOT REVISITED (us3, @local-stack, outside the nightly): the reason below is stale. Today's client sends a chat
