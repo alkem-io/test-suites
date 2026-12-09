@@ -271,6 +271,8 @@ Nothing to answer.
 | CONST | Product rules on the rows pre-filled "Product Lead": settings rows and defaults, sound defaults, fixed-channel, shared-row and never-in-app kinds, platform-admin routing, chat digest windows, worst case and copy, the reaction switch, in-app retention, the support address, subjects, push titles and receipt wording; ticked "yes" in Appendix E. | Product, 2026-11-20 | Appendix E |
 | F4 | Stays as today: the older message and mention kinds go to associates who are admin or owner, the newer kinds to admins only. One audience for every organisation notification, the organisation's admins (061 R17b), is a wish on the product issues list. | Product, 2026-11-20 | NTF-13, NTF-61; PRODUCT-ISSUES F4 |
 | F8 | Stays as today: owners who are not admins get no notification and no settings row. No wish: an owner who wants them is made an admin. | Product, 2026-11-20 | NTF-13, NTF-38, NTF-64 |
+| P17 | Nobody is notified about their own action, so the admin who approves an application gets no "joined". The new member always gets the welcome. "Joined" goes to admins only, not leads. Today's server also tells the approving admin of a Space; changing that is on the product issues list. | Product, 2026-12-09 (provisional, first ruling) | NTF-31, NTF-33, NTF-66; PRODUCT-ISSUES P17 |
+| P22 | The rule stands: when an offered organisation role could not be given, the invitee and the admins are told which role (roleset.md RS-56). | Product, 2026-12-09 (provisional, first ruling) | roleset.md RS-56 |
 
 ## Appendix
 

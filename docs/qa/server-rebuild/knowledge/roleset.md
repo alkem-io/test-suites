@@ -326,6 +326,12 @@ _One section per role, so each owner reads only their own part. **To answer** li
 | F9 | An approved application keeps the generic 'new member joined' notification, on spaces and organisations alike; no dedicated 'application approved' event (server#6476 can be parked). | Product, 2026-11-20 | RS-31 |
 | F8 | Spaces and organisations keep their own behaviour: on a space a rejected or declined request blocks until archived, on an organisation a new one can follow at once. The new core keeps both. | Product, 2026-11-20 | RS-26 |
 | OQ7 | The limit for lead organisations on a top-level space is 2, as the code and spec 061 say; live spaces above it are repaired under F7. | Product, 2026-11-20 | RS-02 |
+| P2 | The rule stands: Platform Support does everything an organisation admin can do in the organisation's community, but never adds someone directly and never acts on itself. | Product, 2026-12-09 (provisional, first ruling) | RS-53, RS-60, RS-16 |
+| P3 | The rule stands: an invitation to an organisation may offer Admin or Owner, and the role is given on accept if the limits allow. Not chosen: invite as member first and give the role afterwards. | Product, 2026-12-09 (provisional, first ruling) | RS-34, RS-56 |
+| P4 | The rule stands: the inviting side can only take an invitation back; only the invited side declines. | Product, 2026-12-09 (provisional, first ruling) | RS-44, RS-60 |
+| P5 | From outside an organisation only Platform Support manages its Admin and Owner roles, and only for existing members or invitees. Not chosen: nobody from outside. | Product, 2026-12-09 (provisional, first ruling) | RS-60; RS-16 reads stricter and is to be checked against this ruling |
+| P21 | The rule stands: an invitation by Platform Support and the role given on accept are written to the audit trail. | Product, 2026-12-09 (provisional, first ruling) | RS-60 |
+| P22 | The rule stands: when an offered role could not be given, the invitee and the admins are told which role. | Product, 2026-12-09 (provisional, first ruling) | RS-56 |
 
 ## Appendix
 

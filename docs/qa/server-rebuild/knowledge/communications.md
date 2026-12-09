@@ -302,6 +302,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | OQ2 | Product confirms: comments, updates and chat are shown in time order and cannot be reordered; the server sorts by time. The Architecture Lead carries it into the new core. | Product, 2026-11-20 | Architecture Lead OQ2 |
 | Q-COM-15 | Stays as today: mentions do not notify in chats. No wish until rules for chat mentions are defined. | Product, 2026-11-20 | COM-15 |
 | Q-COM-17 | Stays as today: messages from virtual contributors and organisations create no activity entry and no notification. No wish. | Product, 2026-11-20 | COM-17 |
+| P20 | A conversation picture is set only by uploading a picture, never by a web address. Today's server accepts an https address on a group; changing that is on the product issues list. | Product, 2026-12-09 (provisional, first ruling) | COM-55; PRODUCT-ISSUES P20 |
 
 ## Appendix
 

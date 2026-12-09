@@ -8,7 +8,7 @@
  * organization-email-invitation-registration.it-spec.ts; the mail itself is checked in
  * notifications/organization/associate-email-invitation.it-spec.ts.
  *
- * Not repeated here: an invitation cannot offer Admin or Owner at all (UNSIGNED DEVIATION pinned in
+ * Not repeated here: an invitation cannot offer Admin or Owner at all (Phoenix defect against ruling P3, pinned in
  * organization-associate-invitation.it-spec.ts), so the legacy "extra-role caps at invite time" case has no subject.
  */
 import {
@@ -179,8 +179,9 @@ describe('Invite an unregistered address to an organisation', () => {
       expect((await requestsAs(org.id, support.actor)).rows.filter(r => r.email === email).map(r => r.state)).toEqual(['INVITED']);
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): Platform Support can invite to an organisation but is
-    // answered FORBIDDEN when it withdraws or resends an invitation. Legacy 090 US1-AS8 gives Support all four:
+    // PRODUCT RULING P2 (provisional, 2026-12-09): Support does "everything an organisation admin can do".
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite to an
+    // organisation but is answered FORBIDDEN when it withdraws or resends an invitation. Legacy 090 US1-AS8 gives Support all four:
     // invite, list, resend, revoke.
     test.skip('Platform Support resends and withdraws an e-mail invitation', async () => {
       const email = newEmail();

@@ -224,6 +224,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the plan names, prices, defaults, trial length, limits, grants, tier priority, baseline, organisation VC access and feature roles (the rows pre-filled for the Product Lead), ticked "yes" in Appendix E. Error texts and wire values go to the Technical Lead. | Product, 2026-11-20 | Appendix E |
 | F1 | Stays as today: an account without a plan creates nothing and gets no AI budget. That every account actually gets the approved free tier (1 free space, 1,000,000 AI tokens; spec 004 FR-027) is a wish on the product issues list; web-assistant F4b is the same decision. | Product, 2026-11-20 | ENT-13, ENT-15; PRODUCT-ISSUES F1 (entitlements) |
 | F5 | Stays as today: every visitor, signed in or not, can read any account's licence, limits, usage and plans. Restricting this to the account's own admins and the licence managers is a priority (security/privacy) wish; the Security Lead and the DPO Lead assess it. | Product, 2026-11-20 | ENT-44; PRODUCT-ISSUES F5 (entitlements) |
+| P15 | A Platform License Manager assigns a plan to any Space, also one it cannot read. It sees the name and the licence, not the content. Not chosen: only Spaces it can read. No rule in this file states it yet. | Product, 2026-12-09 (provisional, first ruling) | ENT-14 (giving a plan); a rule of its own is to be added |
 
 ## Appendix
 

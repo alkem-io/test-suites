@@ -5,9 +5,12 @@
  * demotes and removes members, decides applications and revokes invitations — but never adds anybody directly and
  * never touches the organisation's profile, settings or application form.
  *
- * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN.
- * The "never" half of the legacy rule holds. The missing half is an UNSIGNED DEVIATION and is pinned below, skipped,
- * with its body. The per-capability view of the same facts is in platform-roles (group A23).
+ * PRODUCT RULING P2 (provisional, 2026-12-09): "Everything an organisation admin can do, but never adding someone
+ * directly and never acting on itself." Not chosen: "Support adds people directly."
+ *
+ * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN,
+ * and Support can invite itself. The "never adds directly" half of the ruling holds. The rest is a Phoenix defect
+ * against the ruling and is pinned below, skipped, with its body. The per-capability view of the same facts is in platform-roles (group A23).
  */
 import {
   apply,
@@ -82,8 +85,9 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, support.id, org.admin.actor)).toEqual([]);
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the organisation
-    // and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
+    // PRODUCT RULING P2 (provisional, 2026-12-09): "never acting on itself".
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the
+    // organisation and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
     // (invite, self-approve, self-promote). Runs on its own Support user so the shared one stays outside.
     test.skip('it cannot invite itself into the organisation', async () => {
       const self = await platformUser('supscope-self', PlatformRole.SUPPORT);
@@ -110,10 +114,11 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for Platform
-  // Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications, A-07
-  // revoke an invitation). No ledger row covers the narrowing.
-  describe('what the legacy rule also gave it', () => {
+  // PRODUCT RULING P2 (provisional, 2026-12-09): "everything an organisation admin can do".
+  // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for
+  // Platform Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications,
+  // A-07 revoke an invitation). No ledger row covers the narrowing.
+  describe('what an organisation admin can do, it can do too (ruling P2)', () => {
     test.skip('it promotes an associate to Admin, demotes again and removes the associate', async () => {
       expect((await setRoles(org.id, associate.id, ['associate', 'admin'], support.actor)).error).toBeUndefined();
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['admin', 'associate']);
@@ -123,12 +128,19 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual([]);
     });
 
-    test.skip('it approves an application', async () => {
+    test.skip('it approves an application, and rejects another', async () => {
       const applicant = await plainUser('supscope-approve');
       expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
       const request = (await requestsAs(org.id, support.actor)).rows.find(r => r.actor?.id === applicant.id)!;
       expect((await respondToRequest(request.id, RequestEvent.APPROVE, support.actor)).error).toBeUndefined();
       expect(await rolesOn(org.id, applicant.id, org.admin.actor)).toEqual(['associate']);
+
+      const declined = await plainUser('supscope-reject');
+      expect((await apply(org.id, declined.id, [], declined.actor)).error).toBeUndefined();
+      const second = (await requestsAs(org.id, support.actor)).rows.find(r => r.actor?.id === declined.id)!;
+      expect((await respondToRequest(second.id, RequestEvent.REJECT, support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, declined.id, org.admin.actor)).toEqual([]);
+      expect((await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === second.id)?.state).not.toBe('NEW');
     });
 
     test.skip('it revokes a pending invitation an organisation admin made', async () => {
@@ -139,7 +151,8 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // The other side of the deviation, as a live guard: if any of these starts to succeed, the skips above are due.
+  // The other side of the defect, as a live guard: if any of these starts to succeed, Phoenix follows ruling P2 and
+  // the skips above are due.
   test('today: promoting, removing, approving and revoking are refused for Support, and nothing changes', async () => {
     const applicant = await plainUser('supscope-guard-applicant');
     const invitee = await plainUser('supscope-guard-invitee');

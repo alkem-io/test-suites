@@ -241,6 +241,32 @@ describe('Subspace sidebar - template flows follow their level', () => {
   });
 });
 
+// PRODUCT RULING P12 (provisional, 2026-12-09): "Every phase keeps its own sidebar; a subspace shows the first phase's."
+// Not chosen: "one sidebar per subspace" — "the phase sidebars are lost when the subspace is promoted or used as a
+// template".
+// PHOENIX DEFECT against the ruling (file header; seen 2026-12-08 on develop 78226a9): a subspace has ONE list.
+// Writing the sidebar of any phase writes `settings.subspace_sidebar` and drops the phase's own `settings.sidebar`, so
+// a later phase has no list of its own and editing it replaces what the subspace shows.
+describe('Subspace sidebar - a list per phase (ruling P12)', () => {
+  test.skip('writing the list of a later phase of an L1 flow keeps it on that phase and leaves the subspace sidebar alone', async () => {
+    // Arrange: the first phase's list is what the subspace shows.
+    const subspaceId = baseScenario.subspace.id;
+    const { states } = await ensureAtLeastStates(subspaceId, 2);
+    const [first, second] = states;
+    await setStageSettings(subspaceId, first, { sidebar: la });
+    expect(await subspaceSidebar(subspaceId)).toEqual(la);
+
+    // Act
+    await setStageSettings(subspaceId, second, { sidebar: lb });
+
+    // Assert: each phase holds its own list, and the subspace still shows the first phase's.
+    const lists = sidebarsById((await readFlow(subspaceId)).states);
+    expect(lists[second.id]).toEqual(lb);
+    expect(lists[first.id]).toEqual(la);
+    expect(await subspaceSidebar(subspaceId)).toEqual(la);
+  });
+});
+
 describe('Subspace sidebar - community and activity widgets', () => {
   test('COMMUNITY and ACTIVITY round-trip on the first phase of an L1 flow', async () => {
     // Arrange

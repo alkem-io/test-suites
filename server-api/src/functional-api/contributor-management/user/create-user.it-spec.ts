@@ -49,7 +49,8 @@ describe('Create User', () => {
     expect(listed.data!.actors.edges).toHaveLength(0);
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): CM-05 puts the limit at 128 characters; Phoenix's
+  // PRODUCT RULING P26 (provisional, 2026-12-09): "At most 128 characters, as today" — for the first name and the phone.
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): CM-05 puts the limit at 128 characters; Phoenix's
   // registration form (deploy/dev/kratos/identity.schema.json) stops a first name at 64, so a 100- or 128-character
   // name is refused (400). CM-05 is itself open (Q-CM-05), and no row of functional-changes.md sets the new limit.
   test.skip('a first name of exactly 128 characters is accepted', async () => {

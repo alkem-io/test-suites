@@ -5,7 +5,8 @@
  * already an associate. At most three owners, and never fewer than one once there is one (the limits are also in
  * roleset/associates/organization-associate-invitation.it-spec.ts). The organisation lists its owners in `owners`.
  */
-import { errorCode, execute, invite, RequestEvent, respondToRequest, setRoles } from '@alkemio/tests-lib';
+import { errorCode, execute, invite, PlatformRole, RequestEvent, respondToRequest, setRoles } from '@alkemio/tests-lib';
+import { platformUser } from '../../_support/platform-users';
 import { newOrganization, personIn, rolesOn, type Org } from '../../roleset/_support/organizations';
 
 const OWNERS = 'query OrgOwners($id: UUID!) { node(id: $id) { ... on Organization { owners { id } } } }';
@@ -78,5 +79,39 @@ describe('Organisation owner', () => {
     expect((await setRoles(org.id, user.id, ['associate', 'owner'], org.admin.actor)).error).toBeUndefined();
     expect(await ownersOf(org)).toEqual([user.id]);
     expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate', 'owner']);
+  });
+  // PRODUCT RULING P5 (provisional, 2026-12-09): from outside the organisation its Admin and Owner roles are managed by
+  // "only Platform Support, for existing members or invitees". Not chosen: "nobody from outside" — "an organisation
+  // without an admin can then never be repaired".
+  describe('from outside the organisation (ruling P5)', () => {
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): only somebody inside the organisation can;
+    // Platform Support is answered FORBIDDEN (the Admin half is in roleset/associates/support-org-community-scope).
+    test.skip('Platform Support gives the Owner role to an associate and takes it away again', async () => {
+      const org = await newOrganization();
+      const user = await personIn(org, 'orgowner-by-support');
+      const second = await personIn(org, 'orgowner-kept');
+      expect((await setRoles(org.id, second.id, ['associate', 'owner'], org.admin.actor)).error).toBeUndefined();
+      const support = await platformUser('orgowner-support', PlatformRole.SUPPORT);
+
+      expect((await setRoles(org.id, user.id, ['associate', 'owner'], support.actor)).error).toBeUndefined();
+      expect(await ownersOf(org)).toEqual([second.id, user.id].sort());
+      expect((await setRoles(org.id, user.id, ['associate'], support.actor)).error).toBeUndefined();
+      expect(await ownersOf(org)).toEqual([second.id]);
+    });
+
+    // "Only Platform Support": another platform role, outside the organisation, is refused and nothing changes.
+    test('a Platform Users Admin cannot give the Owner or the Admin role', async () => {
+      const org = await newOrganization();
+      const user = await personIn(org, 'orgowner-by-ua');
+      const usersAdmin = await platformUser('orgowner-ua', PlatformRole.USERS_ADMIN);
+
+      for (const role of ['owner', 'admin']) {
+        expect(errorCode(await setRoles(org.id, user.id, ['associate', role], usersAdmin.actor)), role).toBe('FORBIDDEN');
+      }
+      expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate']);
+      // Control: the organisation's own admin gives the role.
+      expect((await setRoles(org.id, user.id, ['associate', 'owner'], org.admin.actor)).error).toBeUndefined();
+      expect(await ownersOf(org)).toEqual([user.id]);
+    });
   });
 });

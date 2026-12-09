@@ -322,9 +322,10 @@ const SUPPORT_ORG_PEOPLE = {
   PLATFORM_SUPPORT: {
     half: 'positive' as const,
     note:
-      'UNSIGNED DEVIATION: Platform Support invites to an organisation, resends and reads its requests, but is answered ' +
-      'FORBIDDEN for promoting, removing, approving / rejecting an application and taking back an invitation ' +
-      '(legacy 090 FR-005/FR-009: Support manages the organisation Community tab).',
+      'PHOENIX DEFECT against product ruling P2 (provisional, 2026-12-09: "everything an organisation admin can do, but ' +
+      'never adding someone directly and never acting on itself"): Platform Support invites to an organisation, resends ' +
+      'and reads its requests, but is answered FORBIDDEN for promoting, removing, approving / rejecting an application ' +
+      'and taking back an invitation (legacy 090 FR-005/FR-009: Support manages the organisation Community tab).',
   },
 };
 const CFA_DEFINES_PLANS = {
@@ -338,15 +339,16 @@ const CFA_DEFINES_PLANS = {
 const ORG_DELETE = {
   PLATFORM_SUPPORT: {
     half: 'positive' as const,
-    note: 'UNSIGNED DEVIATION: Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
+    note:
+      'PHOENIX DEFECT against product ruling P1 (provisional, 2026-12-09: "its admin, its owner and Platform Support"): ' +
+      'Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
   },
-  PLATFORM_CONTENT_FULL_ACCESS: {
-    half: 'positive' as const,
-    note: 'UNSIGNED DEVIATION: Content Full Access is answered FORBIDDEN deleting an organisation; 027 A6 lists it as the one accepted exception.',
-  },
+  // Content Full Access: ruling P1 did not choose it, so it has no defect cell — Phoenix refuses it, as ruled.
   PLATFORM_USERS_ADMIN: {
     half: 'negative' as const,
-    note: 'UNSIGNED DEVIATION: Platform Users Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
+    note:
+      'PHOENIX DEFECT against product ruling P1 (provisional, 2026-12-09; the Users Admin is not named): Platform Users ' +
+      'Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
   },
 };
 const CFA_READS_ORG_REQUESTS = {

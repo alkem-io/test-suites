@@ -292,6 +292,10 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the text limits, the default references, tagsets, user and notification settings, the interface languages, the blocker list cap, the deleted-user name, the organisation role caps and default settings, and the virtual contributor visibilities, defaults and model card, ticked "yes" in Appendix E. Error and refusal texts, credentials, states and the GraphQL surface go to the Technical Lead or the Security Lead. | Product, 2026-11-20 | Appendix E |
 | F2a | Stays as today: an admin or owner need not be an associate. One decision with roleset.md F1, and its wish is listed there once. | Product, 2026-11-20 | CM-34; PRODUCT-ISSUES F1 (roleset.md) |
 | F6 | Stays as today: an organisation's whole record, settings, verification status and contact email included, can be read without signing in. That visitors see only the profile is a wish on the product issues list (privacy). | Product, 2026-11-20 | CM-37; PRODUCT-ISSUES F6 |
+| P1 | An organisation is deleted by its admin, its owner and Platform Support. Not chosen: also Platform Content Full Access. Today's server still lets Content Full Access delete (W16, footnote 4); taking that away is on the product issues list. | Product, 2026-12-09 (provisional, first ruling) | CM-36; W16; PRODUCT-ISSUES P1 |
+| P9 | The rule stands: a public virtual contributor is read by everybody, an account one by the members of the Spaces its account hosts, a hidden one by the account admin and Platform Content Full Access only. | Product, 2026-12-09 (provisional, first ruling) | CM-46 |
+| P23 | A hidden virtual contributor asked for by its id is answered "not found", as an unknown id is. | Product, 2026-12-09 (provisional, first ruling) | CM-46 |
+| P26, Q-CM-05 in part | The limit stays at 128 characters for the first name and the phone. 32 for the phone was not chosen. The why (Q-CM-05) and the other lengths of CM-05 stay open. | Product, 2026-12-09 (provisional, first ruling) | CM-05 |
 
 ## Appendix
 
