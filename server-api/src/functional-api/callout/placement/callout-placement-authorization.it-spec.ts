@@ -213,7 +213,7 @@ describe('Moving a response: moveContributionToCallout', () => {
     const res = await movePost(adminResponse, { parent: target }, TestUser.SPACE_ADMIN);
 
     expect(res.error).toBeUndefined();
-    expect(res.data?.movePost.post.id).toBe(adminResponse);
+    expect(res.data?.movePost.post?.id).toBe(adminResponse);
     const sourceNow = await responsesOf(source);
     expect(sourceNow).not.toContain(adminResponse);
     expect(sourceNow).toContain(sibling);

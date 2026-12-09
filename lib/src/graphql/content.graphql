@@ -55,7 +55,7 @@ mutation CreateTemplate($scope: UUID!, $kind: TemplateKind!, $init: TemplateInit
 }
 
 mutation UpdateTemplate($id: UUID!, $about: UpdateAboutInput, $tags: [String!], $settings: JSON, $init: TemplateInitInput) {
-  updateTemplate(id: $id, about: $about, tags: $tags, settings: $settings, init: $init) {
+  updateTemplate(input: { id: $id, about: $about, tags: $tags, settings: $settings, init: $init }) {
     ...BlueprintResultFields
   }
 }
