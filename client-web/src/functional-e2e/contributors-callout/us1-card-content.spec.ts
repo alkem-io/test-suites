@@ -138,9 +138,10 @@ test.describe.serial('US1 — Recognise a contributor from the card', () => {
       tags: {
         skills: [LONG_TAG, 'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'],
       },
-      // Coordinates too: nothing geocodes "Barcelona, ES" on the local stack,
-      // and the map-pin walk below needs a located contributor.
-      location: { city: 'Barcelona', country: 'ES', lat: 41.3874, lng: 2.1686 },
+      // No coordinates: Phoenix refuses them from a caller and geocodes the
+      // city and country itself (see ProfileSeed.location). The map-pin walk
+      // below therefore needs a stack with the geocoder on.
+      location: { city: 'Barcelona', country: 'ES' },
     });
     await fixture.user(P.merged, spaceId, {
       tagline: 'Urban planner.',
@@ -552,12 +553,17 @@ test.describe.serial('US1 — Recognise a contributor from the card', () => {
   // Since client-web#10608 a pin opens the contributor's full card, the one the
   // list renders, in a dialog named after the contributor. Before it the popup
   // held the name alone, so each row below is absent on the older client.
-  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): a located contributor gets no pin. Ada's
-  // location is stored with coordinates (`updateActor(about: { location: { city: "Barcelona", country: "ES",
-  // lat: 41.3874, lng: 2.1686 } })`, which Phoenix answers back as `lat` / `lng`), yet the map view lists her
-  // under "No location data" and draws no pin (run c12: `no map pin for the located contributor`). The card
-  // mapper reads `about.location.latitude` / `.longitude` (contributorCollectionDataMapper.ts), keys Phoenix
-  // does not serve — it drops them on write. Record: contributors-port-notes.md, D5.
+  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f, phoenix 78226a9): a located contributor gets no
+  // pin. Ada's location was stored with coordinates (`updateActor(about: { location: { city: "Barcelona",
+  // country: "ES", lat: 41.3874, lng: 2.1686 } })`, which Phoenix answered back as `lat` / `lng`), yet the map
+  // view listed her under "No location data" and drew no pin (run c12: `no map pin for the located
+  // contributor`). The card mapper reads `about.location.latitude` / `.longitude`
+  // (contributorCollectionDataMapper.ts), keys Phoenix does not serve; it still does on client ee1690aed
+  // (2026-12-09, read from source). Record: contributors-port-notes.md, D5.
+  // Since Phoenix Wave 2 (31a2cee6, 2026-12-09) that repro can no longer be seeded: `updateActor` refuses
+  // `lat` / `lng` from a caller (VALIDATION, probed that day) and Phoenix sets them through its geocoder
+  // (`GEOAPIFY_ENABLED`), which the local stack does not run. Once the client reads `lat` / `lng`, this walk
+  // needs a stack with the geocoder on; its own precondition below names a missing pin.
   test.skip("FR-015 — a located contributor's map pin opens the same card rows as the list (CLIENT DEFECT: the map reads location.latitude/longitude, Phoenix serves lat/lng — no pin)", async ({
     page,
   }) => {

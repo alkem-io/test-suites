@@ -78,8 +78,12 @@ type TagsetName = 'skills' | 'keywords' | 'capabilities';
 export type ProfileSeed = {
   tagline?: string;
   tags?: Partial<Record<TagsetName, string[]>>;
-  /** `lat` / `lng` place the contributor on the map: the local stack geocodes nothing. */
-  location?: { city?: string; country?: string; lat?: number; lng?: number };
+  /**
+   * City and country only. A caller cannot place a contributor on the map: since Phoenix Wave 2 (`31a2cee6`,
+   * 2026-12-09) `updateActor` refuses `lat` / `lng` in `about.location` (VALIDATION) and sets them itself through
+   * its geocoder (`GEOAPIFY_ENABLED`), which the local stack does not run.
+   */
+  location?: { city?: string; country?: string };
 };
 type ProfileOwner = 'user' | 'organization' | 'virtualContributor';
 
