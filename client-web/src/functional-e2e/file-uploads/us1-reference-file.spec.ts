@@ -37,9 +37,10 @@ import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
  * actor `space.admin` (Space admin) · member `space.member` (downloads only)
  * · outsider `non.space` (read-only use)
  */
-// PHOENIX DEFECT + CLIENT DEFECT (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT): Edit Post offers no "Attach file",
-// and a saved file reference gets a broken address. The bodies below are ported to today's requests (requestUpload
-// + PUT, upsertLink) and were walked up to each defect; switch the file back on when both are fixed.
+// CLIENT DEFECT (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT): a saved file reference gets a broken address
+// (RF-1), and a refused file type shows a raw code (RF-2). The bodies below are ported to today's requests
+// (requestUpload + PUT, upsertLink) and were walked up to each fault on 2026-12-09; switch the file back on when
+// both are settled.
 test.skip(true, REFERENCE_UPLOAD_DEFECT);
 
 const uid = UniqueIDGenerator.getID();
