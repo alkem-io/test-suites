@@ -63,8 +63,14 @@ export type AccessInspection = {
   actor: Scalars["UUID"]["output"];
   privileges: Array<Scalars["String"]["output"]>;
   proofs: Maybe<Array<AuthorizationProof>>;
+  subjectReason: Maybe<AccessInspectionReason>;
   target: Scalars["UUID"]["output"];
 };
+
+export enum AccessInspectionReason {
+  Inactive = "INACTIVE",
+  Parked = "PARKED",
+}
 
 export type AccountSummary = {
   canAcceptTransfer: Scalars["Boolean"]["output"];
@@ -1026,7 +1032,7 @@ export type MintedKey = {
 export type MovePostResult = {
   from: Maybe<Stage>;
   fromParent: Maybe<Post>;
-  post: Post;
+  post: Maybe<Post>;
   to: Maybe<Stage>;
 };
 
@@ -1070,6 +1076,7 @@ export type Mutation = {
   movePost: MovePostResult;
   moveSpace: Space;
   openDocument: DocumentSession;
+  ops: OpsResult;
   parkActor: ParkResult;
   pinSubspace: Space;
   react: Post;
@@ -1090,6 +1097,7 @@ export type Mutation = {
   revokeOffer: MembershipResult;
   revokePlan: Scalars["Boolean"]["output"];
   sendContactMessage: Scalars["Boolean"]["output"];
+  setAttribute: Node;
   setCurrentStage: Space;
   setEvent: Post;
   setLabels: Node;
@@ -1097,6 +1105,7 @@ export type Mutation = {
   /** Change one platform holding using that role's declared grant or revoke privilege. */
   setPlatformRole: Scalars["UUID"]["output"];
   setPlatformRoles: Actor;
+  setPlatformWellKnownVirtualContributor: PlatformWellKnownVirtualContributors;
   setPollStatus: Post;
   setPostStatus: Post;
   setPromotion: PromoteResult;
@@ -1327,6 +1336,11 @@ export type MutationOpenDocumentArgs = {
   id: Scalars["UUID"]["input"];
 };
 
+export type MutationOpsArgs = {
+  args?: InputMaybe<Scalars["JSON"]["input"]>;
+  command: Scalars["String"]["input"];
+};
+
 export type MutationParkActorArgs = {
   id: Scalars["UUID"]["input"];
   mode: ParkMode;
@@ -1415,6 +1429,10 @@ export type MutationSendContactMessageArgs = {
   onBehalfOf?: InputMaybe<Scalars["UUID"]["input"]>;
 };
 
+export type MutationSetAttributeArgs = {
+  input: SetAttributeInput;
+};
+
 export type MutationSetCurrentStageArgs = {
   space: Scalars["UUID"]["input"];
   stage: Scalars["UUID"]["input"];
@@ -1443,6 +1461,10 @@ export type MutationSetPlatformRoleArgs = {
 export type MutationSetPlatformRolesArgs = {
   actor: Scalars["UUID"]["input"];
   roles: Array<Scalars["String"]["input"]>;
+};
+
+export type MutationSetPlatformWellKnownVirtualContributorArgs = {
+  mappingData: SetPlatformWellKnownVirtualContributorInput;
 };
 
 export type MutationSetPollStatusArgs = {
@@ -1581,11 +1603,7 @@ export type MutationUpdateSpaceArgs = {
 };
 
 export type MutationUpdateTemplateArgs = {
-  about?: InputMaybe<UpdateAboutInput>;
-  id: Scalars["UUID"]["input"];
-  init?: InputMaybe<TemplateInitInput>;
-  settings?: InputMaybe<Scalars["JSON"]["input"]>;
-  tags?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  input: UpdateTemplateInput;
 };
 
 export type MutationUpsertLinkArgs = {
@@ -1688,6 +1706,13 @@ export enum NotificationState {
   Unread = "UNREAD",
 }
 
+export type OpsResult = {
+  auditEntryId: Scalars["UUID"]["output"];
+  command: Scalars["String"]["output"];
+  ok: Scalars["Boolean"]["output"];
+  output: Maybe<Scalars["JSON"]["output"]>;
+};
+
 export type Organization = Actor &
   Node & {
     about: About;
@@ -1787,6 +1812,15 @@ export enum PlanScope {
   Account = "ACCOUNT",
   Space = "SPACE",
 }
+
+export type PlatformWellKnownVirtualContributorMapping = {
+  virtualContributorID: Scalars["UUID"]["output"];
+  wellKnown: VirtualContributorWellKnown;
+};
+
+export type PlatformWellKnownVirtualContributors = {
+  mappings: Array<PlatformWellKnownVirtualContributorMapping>;
+};
 
 export type PollContent = {
   deadline: Maybe<Scalars["DateTime"]["output"]>;
@@ -2336,11 +2370,24 @@ export type SessionInfo = {
   issuedAt: Maybe<Scalars["DateTime"]["output"]>;
 };
 
+export type SetAttributeInput = {
+  entity: Scalars["UUID"]["input"];
+  key?: InputMaybe<Scalars["String"]["input"]>;
+  name: Scalars["String"]["input"];
+  namespace: Scalars["String"]["input"];
+  value?: InputMaybe<Scalars["JSON"]["input"]>;
+};
+
 export type SetLabelsInput = {
   choiceSet?: InputMaybe<Scalars["UUID"]["input"]>;
   entity: Scalars["UUID"]["input"];
   name?: InputMaybe<Scalars["String"]["input"]>;
   values: Array<Scalars["String"]["input"]>;
+};
+
+export type SetPlatformWellKnownVirtualContributorInput = {
+  virtualContributorID: Scalars["UUID"]["input"];
+  wellKnown: VirtualContributorWellKnown;
 };
 
 export type SignatureSession = {
@@ -2660,6 +2707,16 @@ export enum UpdatePolicy {
   Owner = "OWNER",
 }
 
+export type UpdateTemplateInput = {
+  about?: InputMaybe<UpdateAboutInput>;
+  id: Scalars["UUID"]["input"];
+  init?: InputMaybe<TemplateInitInput>;
+  recursive?: InputMaybe<Scalars["Boolean"]["input"]>;
+  settings?: InputMaybe<Scalars["JSON"]["input"]>;
+  source?: InputMaybe<Scalars["UUID"]["input"]>;
+  tags?: InputMaybe<Array<Scalars["String"]["input"]>>;
+};
+
 export type UploadToken = {
   allowedMime: Array<Scalars["String"]["output"]>;
   expiresAt: Scalars["DateTime"]["output"];
@@ -2734,6 +2791,11 @@ export type ViewerPageStatus = {
   secondFactorRequirement: Maybe<SecondFactorRequirement>;
   unread: Maybe<UnreadCounts>;
 };
+
+export enum VirtualContributorWellKnown {
+  ChatGuidance = "CHAT_GUIDANCE",
+  StewardOwnershipExpert = "STEWARD_OWNERSHIP_EXPERT",
+}
 
 export type VisualConstraint = {
   allowedTypes: Array<Scalars["String"]["output"]>;
@@ -6740,7 +6802,7 @@ export type MovePostMutation = {
       stage: { id: string } | null;
       parentPost: { id: string } | null;
       space: { id: string } | null;
-    };
+    } | null;
     from: { id: string } | null;
     to: { id: string } | null;
     fromParent: { id: string } | null;
@@ -12392,42 +12454,51 @@ export const UpdateTemplateDocument = {
             arguments: [
               {
                 kind: "Argument",
-                name: { kind: "Name", value: "id" },
+                name: { kind: "Name", value: "input" },
                 value: {
-                  kind: "Variable",
-                  name: { kind: "Name", value: "id" },
-                },
-              },
-              {
-                kind: "Argument",
-                name: { kind: "Name", value: "about" },
-                value: {
-                  kind: "Variable",
-                  name: { kind: "Name", value: "about" },
-                },
-              },
-              {
-                kind: "Argument",
-                name: { kind: "Name", value: "tags" },
-                value: {
-                  kind: "Variable",
-                  name: { kind: "Name", value: "tags" },
-                },
-              },
-              {
-                kind: "Argument",
-                name: { kind: "Name", value: "settings" },
-                value: {
-                  kind: "Variable",
-                  name: { kind: "Name", value: "settings" },
-                },
-              },
-              {
-                kind: "Argument",
-                name: { kind: "Name", value: "init" },
-                value: {
-                  kind: "Variable",
-                  name: { kind: "Name", value: "init" },
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: {
+                        kind: "Variable",
+                        name: { kind: "Name", value: "id" },
+                      },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "about" },
+                      value: {
+                        kind: "Variable",
+                        name: { kind: "Name", value: "about" },
+                      },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "tags" },
+                      value: {
+                        kind: "Variable",
+                        name: { kind: "Name", value: "tags" },
+                      },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "settings" },
+                      value: {
+                        kind: "Variable",
+                        name: { kind: "Name", value: "settings" },
+                      },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "init" },
+                      value: {
+                        kind: "Variable",
+                        name: { kind: "Name", value: "init" },
+                      },
+                    },
+                  ],
                 },
               },
             ],

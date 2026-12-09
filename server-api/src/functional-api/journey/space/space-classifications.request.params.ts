@@ -128,7 +128,7 @@ export const updateClassificationTemplateValues = (
 ) =>
   execute<{ updateTemplate: { node: { id: string } } }, Record<string, unknown>>(
     `mutation ClassificationTemplateUpdate($id: UUID!, $init: TemplateInitInput) {
-      updateTemplate(id: $id, init: $init) { node { id } }
+      updateTemplate(input: { id: $id, init: $init }) { node { id } }
     }`,
     { id: templateId, init: { choiceSet: { settings: { selection: selection(cardinality) }, values: keysOf(values) } } },
     TestUser.SPACE_ADMIN
