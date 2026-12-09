@@ -48,16 +48,15 @@ const expectRoleSelected = async (page: Page) => {
 
 // List items read "<name> (<email>)". A current member's item carries "Remove",
 // a candidate's item carries "Add" — that is what tells the two lists apart.
+// The row is picked by the e-mail, not the name: other suites register users
+// whose display name contains "qa user" too, so the name alone matched 10 rows
+// (nightly of 2026-12-09) while the e-mail belongs to one user.
+const subjectRow = (page: Page) =>
+  page.getByRole('listitem').filter({ hasText: `(${TestUserManager.users.qaUser.email})` });
 const memberRow = (page: Page) =>
-  page
-    .getByRole('listitem')
-    .filter({ hasText: subject() })
-    .filter({ has: page.getByRole('button', { name: 'Remove', exact: true }) });
+  subjectRow(page).filter({ has: page.getByRole('button', { name: 'Remove', exact: true }) });
 const candidateRow = (page: Page) =>
-  page
-    .getByRole('listitem')
-    .filter({ hasText: subject() })
-    .filter({ has: page.getByRole('button', { name: 'Add', exact: true }) });
+  subjectRow(page).filter({ has: page.getByRole('button', { name: 'Add', exact: true }) });
 
 const removeSubject = async (page: Page) => {
   await memberRow(page).getByRole('button', { name: 'Remove', exact: true }).click();
