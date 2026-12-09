@@ -2,7 +2,7 @@
 
 > **Status:** Built — QA-lead directive in-session 2026-09-18 (single delivery); awaiting review at PR · **Depth:** Deep (authorization change, cross-repo, release-train gated) · **Story:** alkem-io/server#4764 · Epic alkem-io/server#6320 · **Generated** from `capabilities.data.ts` + `scenarios.data.ts` — do not edit by hand
 
-The single Global Admin "god mode" is decomposed into 10 `Platform …` administration roles and 4 `Feature …` roles. This suite answers one question per role, in both directions: **can it do everything the acceptance criteria give it, and is it refused everything else.** It tracks **127 administrative capabilities** in 23 groups × **14 roles** = **155 positive** and **1609 negative** role-level checks, plus **30 rule scenarios** that a grid cannot express.
+The single Global Admin "god mode" is decomposed into 10 `Platform …` administration roles and 4 `Feature …` roles. This suite answers one question per role, in both directions: **can it do everything the acceptance criteria give it, and is it refused everything else.** It tracks **127 administrative capabilities** in 23 groups × **14 roles** = **154 positive** and **1610 negative** role-level checks, plus **30 rule scenarios** that a grid cannot express.
 
 **Slice B vocabulary.** The table names the surfaces as they exist after workspace#027 Slice B (server alkem-io/server#6582): `adminUpdateSpaceVisibility` for A14, the two A17 rename surfaces, and none of the deleted FR-021/FR-022 mutations. Each test user holds exactly one target role (scenario X1 proves it first, and L2 proves the legacy vocabulary is gone from the schema).
 
@@ -40,7 +40,7 @@ Phase 1 (`platform-roles`) runs the 14 role files and the read-only specs in par
 | Role | Spec file | Can (positive) | Cannot (negative) |
 |---|---|---|---|
 | PLATFORM_ROLES_ADMIN | `roles/platform-roles-admin.it-spec.ts` | 20 | 106 |
-| PLATFORM_CONTENT_FULL_ACCESS | `roles/platform-content-full-access.it-spec.ts` | 20 | 106 |
+| PLATFORM_CONTENT_FULL_ACCESS | `roles/platform-content-full-access.it-spec.ts` | 19 | 107 |
 | PLATFORM_RESOURCE_ADMIN | `roles/platform-resource-admin.it-spec.ts` | 14 | 112 |
 | PLATFORM_SETTINGS_ADMIN | `roles/platform-settings-admin.it-spec.ts` | 12 | 114 |
 | PLATFORM_OPERATIONS_ADMIN | `roles/platform-operations-admin.it-spec.ts` | 25 | 101 |
@@ -159,7 +159,7 @@ Spec: A6 · FR-007(e) · SC-004
 | Capability | Allowed | Positive — must observe | Positive | Negative |
 |---|---|---|---|---|
 | `createOrganization` | support, f·organization creator | **effect** — the organization is readable by the returned id (then cleaned up) | ✅ automated | ✅ automated |
-| `deleteOrganization` | support, *content full access* | **effect** — re-reading the organization returns not-found | ✅ automated | ✅ automated |
+| `deleteOrganization` | support | **effect** — re-reading the organization returns not-found | ✅ automated | ✅ automated |
 
 ### A7 — Edit an organization-owned pack, hub or its templates
 
@@ -444,11 +444,10 @@ One section per role, in the order of `roles/*.it-spec.ts`. **Can** lists every 
 - **Owns:** Full create / read / update / delete on all platform content. By the single accepted exception it also deletes an organization and edits an organization's packs, hubs and templates.
 - **Must not:** Role assignment - absolutely, itself included; settings; operations; user records; resource moves; the forum; space visibility; entity renames.
 
-**Can (20)**
+**Can (19)**
 
 | Capability | Reaches it as | A passing positive must observe |
 |---|---|---|
-| `A6.deleteOrganization` | *accepted exception* | **effect** — re-reading the organization returns not-found |
 | `A7.updateInnovationPack` | *accepted exception* | **effect** — the changed field is visible on re-read |
 | `A7.updateInnovationHub` | *accepted exception* | **effect** — the changed field is visible on re-read |
 | `A7.createTemplate` | *accepted exception* | **effect** — the new template is listed in the pack templates set |
@@ -469,14 +468,14 @@ One section per role, in the order of `roles/*.it-spec.ts`. **Can** lists every 
 | `A23.deleteInvitation` (a pending user invitation of an organisation) | *accepted exception* | **effect** — the invitation no longer resolves (the role read it before the delete; after it, no invitation and the generic code) |
 | `A23.deletePlatformInvitation` (an email invitation of an organisation) | *accepted exception* | **effect** — the email invitation no longer resolves (the role read it before the delete; after it, no invitation and the generic code) |
 
-**Cannot (107)** — by group:
+**Cannot (108)** — by group:
 
 - **A1** Assign / revoke a Platform role: `assignPlatformRoleToUser`, `removePlatformRoleFromUser`, `grantCredentialToActor`, `revokeCredentialFromActor`
 - **A2** Assign / revoke a Feature role (user or organization): `assignPlatformRoleToUser`, `removePlatformRoleFromUser`, `assignPlatformRoleToOrganization`, `removePlatformRoleFromOrganization`
 - **A3** Authorization reset & license-entitlement reset: `authorizationPolicyResetOnPlatform`, `aiServerAuthorizationPolicyReset`, `authorizationPolicyResetOnUser`, `authorizationPolicyResetOnOrganization`, `authorizationPolicyResetOnAccount`, `licenseResetOnAccount`, `authorizationPolicyResetAll`, `authorizationPlatformRolesAccessReset`, `authorizationPolicyResetToGlobalAdminsAccess`, `resetLicenseOnAccounts`
 - **A4** Change a user's login email: `adminUserEmailChange`, `deleteUser` ⛔, `adminUserEmailChangeDriftResolve`
 - **A5** Delete a user; reset an identity/account; administer users' MCP keys: `deleteUser`, `adminIdentityDeleteKratosIdentity`, `adminUserAccountDelete`, `mcpApiKeys`, `adminRevokeMcpApiKey`
-- **A6** Create / delete an organization: `createOrganization`
+- **A6** Create / delete an organization: `createOrganization`, `deleteOrganization`
 - **A9** Move resources between accounts / space levels: `moveSpaceL1ToSpaceL0`, `moveSpaceL1ToSpaceL2`, `moveSpaceL2ToSpaceL1`, `convertSpaceL1ToSpaceL0`, `convertSpaceL2ToSpaceL1`, `convertSpaceL1ToSpaceL2`, `convertVirtualContributorToUseKnowledgeBase`, `moveContributionToCallout`, `transferCallout`, `transferInnovationHubToAccount`, `transferSpaceToAccount`, `transferInnovationPackToAccount`, `transferVirtualContributorToAccount`
 - **A10** Platform settings & configuration: `updatePlatformSettings`, `addIframeAllowedURL`, `removeIframeAllowedURL`, `addNotificationEmailToBlacklist`, `removeNotificationEmailFromBlacklist`, `setPlatformWellKnownVirtualContributor`
 - **A11** Operational machinery: `cleanupCollections`, `updateAssistantActorCapabilities`, `adminInAppNotificationsPrune`, `adminUpdateContributorAvatars`, `adminUpdateGeoLocationData`, `adminSearchIngestFromScratch`, `migrateLegacyMemoContent`, `migrateLegacyWhiteboardContent`, `adminRepairTemplateFiles`, `refreshAllBodiesOfKnowledge`, `adminCommunicationEnsureAccessToCommunications`, `adminCommunicationRemoveOrphanedRoom`, `adminCommunicationUpdateRoomState`, `adminCommunicationMigrateOrphanedConversations`, `adminCommunicationSyncSpaceHierarchy`
@@ -1107,6 +1106,6 @@ None open.
 
 ## What is genuinely proven
 
-Verified live against the 027 server, twice in a row with identical results — 2026-09-18 for the original rows, 2026-10-08 on server develop for the A8 and A22 rows the later rulings changed: **102 of 127 capabilities have an automated positive and 126 an automated negative**, run for all 14 roles — 155 positive and 1609 negative role-level checks in the table, of which the exclusive and not-automated rows are excluded from the default run. Every negative is a refusal AT THE AUTHORIZATION GATE (an authorization code on the gate path), never a validation error, a not-found, or a forbidden sub-field. Every positive observes what its row declares — an effect read back, known data returned, a success payload, or (5 rows) a non-authorization error proving the gate was passed.
+Verified live against the 027 server, twice in a row with identical results — 2026-09-18 for the original rows, 2026-10-08 on server develop for the A8 and A22 rows the later rulings changed: **102 of 127 capabilities have an automated positive and 126 an automated negative**, run for all 14 roles — 154 positive and 1610 negative role-level checks in the table, of which the exclusive and not-automated rows are excluded from the default run. Every negative is a refusal AT THE AUTHORIZATION GATE (an authorization code on the gate path), never a validation error, a not-found, or a forbidden sub-field. Every positive observes what its row declares — an effect read back, known data returned, a success payload, or (5 rows) a non-authorization error proving the gate was passed.
 
 Rule scenarios: 22 positive and 25 negative halves automated. **What is NOT proven:** anything that reads a role-assignment audit record (the MCP endpoint is disabled on the stack this was built against — those halves are visible `test.todo`s that switch on with `PLATFORM_ROLES_MCP=1` once the endpoint answers); the 14 platform-wide positives in the `exclusive` project, which are written and type-checked but have NEVER been executed; restart and fault-injection scenarios; and the UI.

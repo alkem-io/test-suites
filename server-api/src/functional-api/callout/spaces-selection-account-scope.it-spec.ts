@@ -19,7 +19,10 @@
  * - the picker (legacy `accountSpaces`) is `spaces(filter: { accountOf: <host space> })`;
  * - a top-level space changes account with `transfer(id, account)`; a subspace leaves with `moveSpace`.
  *
- * UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9, no row in phoenix specs/000-domain-model/
+ * PRODUCT RULING P24 (provisional, 2026-12-09): a spaces-collection callout holds "only the direct subspaces of its
+ * own space"; "any space" was not chosen.
+ *
+ * PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, no row in phoenix specs/000-domain-model/
  * functional-changes.md): the boundary is enforced when the collection is READ, not when the selection is WRITTEN.
  * `setReferences` accepts a space of another account (and stores it: answer without error); the read then leaves it
  * out for every reader. Cases 1 and 2 hold the rule (refused, nothing saved) and are skipped; the case right after
@@ -93,7 +96,7 @@ beforeAll(async () => {
 }, 300_000);
 
 describe('Spaces-collection CUSTOM selection — the account boundary', () => {
-  // UNSIGNED DEVIATION (file header): setReferences(post, "item", [foreign]) answers without error.
+  // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [foreign]) answers without error.
   test.skip('case 1 (AC4 / FR-003, create) — a foreign-account id is rejected and nothing is persisted', async () => {
     const id = await newCustomCollection([]);
 
@@ -103,7 +106,7 @@ describe('Spaces-collection CUSTOM selection — the account boundary', () => {
     expect((await readSpacesCollection(id))?.spaces).toEqual([]);
   });
 
-  // UNSIGNED DEVIATION (file header): setReferences(post, "item", [hostL1, foreign]) answers without error.
+  // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [hostL1, foreign]) answers without error.
   test.skip('case 2 (AC4 / FR-003b, update) — a NEWLY ADDED foreign id is rejected and the stored list is unchanged', async () => {
     const id = await newCustomCollection([hostL1.id]);
 

@@ -7,11 +7,14 @@
  * Phoenix purposes: `member_joined` (to the admins; e-mail `User "<name>" joined <space>`) and
  * `user_membership_space_community_joined` (the welcome; e-mail "<space> - Welcome to the Community!").
  *
- * Not pinned here, as in the legacy case: whether the admin who approved is told as well (Phoenix tells them too).
+ * PRODUCT RULING P17 (provisional, 2026-12-09): "Nobody is notified about their own action, so the approving admin
+ * gets no 'X joined'. The new member always gets 'Welcome to...'. Admins only, not leads." Not chosen: "tell the
+ * approver too, as today". Phoenix tells the approver too: that case is skipped as a Phoenix defect against the
+ * ruling. The lead half runs.
  */
 import { apply, readRequests, RequestEvent, respondToRequest, TestUser, TestUserManager, updateSpaceSettings } from '@alkemio/tests-lib';
 import { newSpace, seat, type SpaceRef } from '../../../journey/conversion/move.support';
-import { mark, named, rowsAbout, toldByMail, toldByMailLike, toldInApp, type Mark, type Named } from '../../_support/observed';
+import { mailsLike, mark, named, rowsAbout, toldByMail, toldByMailLike, toldInApp, type Mark, type Named } from '../../_support/observed';
 
 const ADMIN = TestUser.GLOBAL_ADMIN;
 
@@ -20,13 +23,15 @@ describe('Notifications - approving an application (R40)', () => {
   let approver: Named;
   let coAdmin: Named;
   let applicant: Named;
+  let lead: Named;
   let since: Mark;
 
   beforeAll(async () => {
     space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
-    [approver, coAdmin, applicant] = await Promise.all(['Approver', 'Coadmin', 'Applicant'].map(named));
+    [approver, coAdmin, applicant, lead] = await Promise.all(['Approver', 'Coadmin', 'Applicant', 'Lead'].map(named));
     await seat(approver, [space], ['admin']);
     await seat(coAdmin, [space], ['admin']);
+    await seat(lead, [space], ['lead']);
     expect((await updateSpaceSettings(space.id, { membership_policy: 'applications' }, ADMIN)).error).toBeUndefined();
 
     expect((await apply(space.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
@@ -41,6 +46,24 @@ describe('Notifications - approving an application (R40)', () => {
     // The approval is not an invitation outcome, and the applicant is not told their own joining as an admin would be.
     expect(await rowsAbout(coAdmin, since, 'space_admin_community_invitation_response', space.id, applicant.id)).toEqual([]);
     expect(await rowsAbout(applicant, since, 'member_joined', space.id, applicant.id)).toEqual([]);
+  });
+
+  // Ruling P17: "Admins only, not leads." Runs after the co-admin's row is there (case above), so the lead's would be too.
+  test('a lead who is not an admin is not told "joined", in the app or by mail', async () => {
+    expect(await toldInApp(coAdmin, since, 'member_joined', [space.id, applicant.id])).toHaveLength(1);
+    expect(await rowsAbout(lead, since, 'member_joined', space.id, applicant.id)).toEqual([]);
+    expect(await toldByMailLike(coAdmin, since, [applicant.displayName, `joined ${space.displayName}`])).toHaveLength(1);
+    expect(await mailsLike(lead, since, applicant.displayName, `joined ${space.displayName}`)).toEqual([]);
+  });
+
+  // Ruling P17: "Nobody is notified about their own action, so the approving admin gets no 'X joined'."
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, and the same on acceptance v0.175.0): the
+  // admin who approved gets the "joined" notification about the member they just approved.
+  test.skip('the admin who approved is not told "joined" about their own approval', async () => {
+    // The co-admin's row proves the notification went out before the approver's absence is read.
+    expect(await toldInApp(coAdmin, since, 'member_joined', [space.id, applicant.id])).toHaveLength(1);
+    expect(await rowsAbout(approver, since, 'member_joined', space.id, applicant.id)).toEqual([]);
+    expect(await mailsLike(approver, since, applicant.displayName, `joined ${space.displayName}`)).toEqual([]);
   });
 
   test('the e-mails: "joined" to the admin who did not approve, the welcome to the new member', async () => {

@@ -174,7 +174,9 @@ describe('Same response for unavailable entities', () => {
 
   // Legacy: a virtual contributor of someone else's account, which the outsider may not read, answers `actor(id)` the
   // same as an unknown id.
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9) — NEEDS A RULING: Phoenix has no actor a registered
+  // PRODUCT RULING P23 (provisional, 2026-12-09): a hidden virtual contributor asked for by id answers "not found, as
+  // for an unknown id".
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): Phoenix has no actor a registered
   // caller cannot read by id. A virtual contributor set to HIDDEN on another user's account answers
   // `node(id) { id }` with its id to an unrelated user and to an anonymous visitor (CM-46 keeps the *profile* public
   // whatever the visibility, but says the virtual contributor itself is read by "only the account admin and platform

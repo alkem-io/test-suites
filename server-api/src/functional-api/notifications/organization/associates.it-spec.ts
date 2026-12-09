@@ -17,7 +17,7 @@
  * `user_membership_organization_associate_application_decided`, `organization_admin_associate_joined`.
  *
  * Two legacy fixtures have no Phoenix form: an admin who is not an associate (`setRoles` with `admin` alone answers
- * VALIDATION), and an invitation that offers an extra role (NOT_ALLOWED — the UNSIGNED DEVIATION pinned in
+ * VALIDATION), and an invitation that offers an extra role (NOT_ALLOWED — the Phoenix defect against ruling P3 pinned in
  * roleset/associates/organization-associate-invitation.it-spec.ts). The application carries form answers, not a
  * free-text note, so the legacy "note in the body" has nothing to assert. Push cannot be read from the harness.
  */
@@ -132,7 +132,9 @@ describe('Organization associates — an organisation with two admins and an own
       });
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): an invitation cannot offer Owner — `invite` with roles
+    // PRODUCT RULING P22 (provisional, 2026-12-09): "The invitee and the admins are told which role was not given."
+    // (P3: the offered role is given on accept if the limits allow.)
+    // PHOENIX DEFECT against the rulings (seen 2026-12-08 on develop 78226a9): an invitation cannot offer Owner — `invite` with roles
     // ['associate', 'owner'] answers NOT_ALLOWED and makes no invitation (pinned in
     // roleset/associates/organization-associate-invitation.it-spec.ts), so an acceptance can never have a role
     // withheld. Legacy 062 US2-AS5: Owner is offered, the two Owner places are taken before the invitee accepts, and

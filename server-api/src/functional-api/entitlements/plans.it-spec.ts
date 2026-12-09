@@ -11,6 +11,7 @@ import {
   deletePlan,
   errorCode,
   PhoenixErrorCode,
+  PlatformRole,
   readAdminNode,
   readPlans,
   registerTestUser,
@@ -21,6 +22,9 @@ import {
   upsertPlan,
   type TestUserAccount,
 } from '@alkemio/tests-lib';
+import { platformUser } from '../_support/platform-users';
+import { newSpace } from '../journey/conversion/move.support';
+import { getSpaceData, spaceNodeOf } from '../journey/space/space.request.params';
 
 const uid = () => `plan${UniqueIDGenerator.getID()}`.toLowerCase();
 const created: string[] = [];
@@ -110,6 +114,27 @@ describe('Plans', () => {
       expect(errorCode(await revokePlan(assignment.id, TestUser.GLOBAL_ADMIN))).toBe(PhoenixErrorCode.NOT_FOUND);
       // Nothing holds the plan any more, so it can be deleted.
       expect((await deletePlan(plan.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+    });
+
+    // PRODUCT RULING P15 (provisional, 2026-12-09): a License Manager assigns a plan "on any space. It sees the name and
+    // licence, not the content." Not chosen: "only spaces it can read".
+    // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop d455e66): on a space the License Manager cannot
+    // read, the assignment is answered NOT_FOUND; on a public space it works (platform-roles A12 runs there).
+    test.skip('a License Manager gives a plan to a private space it is no member of, and takes it away again', async () => {
+      const manager = await platformUser('plans-lm', PlatformRole.LICENSE_MANAGER);
+      const closed = await newSpace({ account: admin.accountId });
+      // The space is private and the License Manager is no member: it holds no READ on it.
+      const seen = spaceNodeOf(await getSpaceData(closed.id, manager.actor));
+      expect(seen?.can.privileges ?? []).not.toContain('READ');
+      const plan = await newPlan('SPACE');
+
+      const res = await assignPlan({ plan: plan.id, target: closed.id }, manager.actor);
+
+      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      expect(res.data!.assignPlan.plan.id).toBe(plan.id);
+      const taken = await revokePlan(res.data!.assignPlan.id, manager.actor);
+      if (taken.error) given.push(res.data!.assignPlan.id);
+      expect(taken.error, JSON.stringify(taken.error)).toBeUndefined();
     });
 
     // PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9): after assignPlan the space's entitlements

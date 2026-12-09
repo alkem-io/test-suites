@@ -13,6 +13,12 @@
  * its content space is `Template.body`, a new space from it is `createSpace({ template })`, and
  * `updateCollaborationFromSpaceTemplate` with addCallouts is `applyTemplate(target, template, 'add')`.
  * Where Phoenix differs from a rule the rule stays as the assertion in a skipped case with its label.
+ *
+ * PRODUCT RULING P13 (provisional, 2026-12-09): "polls and forms start open, without votes or answers, and forms get
+ * fresh question ids." Not chosen: "keep their open or closed state". For the Form this replaces R25's "the state is
+ * copied as it is": a Form that was CLOSED in the source is OPEN in the template and in every space made from it. Its
+ * other settings still travel as they are. Phoenix copies the poll status, the Form state and the question ids; those
+ * cases are skipped as Phoenix defects against the ruling.
  */
 import { applyTemplate, createSpace, errorCode, execute, listSpaces, PhoenixErrorCode, readSpace, setPollStatus, TestUser, TestUserManager, vote } from '@alkemio/tests-lib';
 import { createFormPost, createFormPostRaw, formDefinition, responsesOf, submitFormResponse, submitFormResponseRaw, type FormSettingsInit } from '../../callout/phoenix-posts.helpers';
@@ -33,7 +39,7 @@ const POLL: PollDefinition = {
 const OPEN_POLL: PollDefinition = { question: 'Which day?', options: ['Monday', 'Tuesday'], settings: { ...POLL.settings, max: 1 } };
 
 // Non-default settings except the state (OPEN is the default); CLOSED_FORM holds the other class of every setting,
-// CLOSED included: a copy that reopened the Form (as a Poll's is) would lose it. Settings are copied as they are.
+// CLOSED included. Ruling P13: a copy starts OPEN (REOPENED_FORM); every other setting is copied as it is.
 const FORM: FormSettingsInit = { ...R25_FORM_SETTINGS, title: 'Event registration', description: 'Register for the meetup' };
 const CLOSED_FORM: FormSettingsInit = {
   title: 'Closed registration',
@@ -43,6 +49,10 @@ const CLOSED_FORM: FormSettingsInit = {
   state: 'CLOSED',
   defaultCollapsed: false,
 };
+
+const REOPENED_FORM: FormSettingsInit = { ...CLOSED_FORM, state: 'OPEN' };
+/** A Form's shape without its open / closed state, for the settings that travel as they are. */
+const besidesState = (shape: ReturnType<typeof formShape>) => ({ ...shape, policy: { ...shape.policy, accept_new: undefined } });
 
 let account: string;
 let space: SpaceRef;
@@ -74,8 +84,8 @@ const expectDefinitionsOnly = async (spaceId: string) => {
   expect(copy.form.id).not.toBe(sourcePosts[names.form].id);
   expect(await responsesOf(copy.form.id, ADMIN)).toHaveLength(0);
 
-  // The CLOSED Form keeps the other class of every setting: it is not reopened.
-  expect(formShape(copy.closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM));
+  // The CLOSED Form keeps the other class of every setting. Its state is ruled apart (P13, skipped cases below).
+  expect(besidesState(formShape(copy.closedForm))).toEqual(besidesState(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM)));
   expect(copy.closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
   return copy;
 };
@@ -142,7 +152,8 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(sourcePosts[names.poll].room?.id).toBeTruthy();
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
+  // PRODUCT RULING P13 (provisional, 2026-12-09): polls start open, without votes.
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
   // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
   // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
   // travels. No row in phoenix specs/000-domain-model/functional-changes.md signs the difference.
@@ -163,7 +174,8 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
+  // PRODUCT RULING P13 (provisional, 2026-12-09): "forms get fresh question ids".
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
   // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
   // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
   // no id of the template Form is an id of the source Form): new ids. Poll options do get new ids. No ledger row.
@@ -174,11 +186,21 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     for (const id of formIds(form)) expect(formIds(sourcePosts[names.form])).not.toContain(id);
   });
 
-  test('the template content space keeps the CLOSED Form with the other class of every setting, as-is', async () => {
+  test('the template content space keeps the other class of every setting of the CLOSED Form, as-is', async () => {
     const { closedForm } = await fixturePosts(template.body.id);
 
-    expect(formShape(closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM));
+    expect(besidesState(formShape(closedForm))).toEqual(besidesState(expectedFormShape(R25_FORM_QUESTIONS, CLOSED_FORM)));
     expect(closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
+  });
+
+  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open; "keep their open or closed state" was not chosen.
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
+  // passed): the template's copy of a CLOSED Form is CLOSED — its policy reads `accept_new: false`.
+  test.skip('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
+    const { closedForm } = await fixturePosts(template.body.id);
+
+    expect(formShape(sourcePosts[names.closedForm]).policy.accept_new).toBe(false);
+    expect(formShape(closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, REOPENED_FORM));
   });
 
   test('positive control: the source keeps its vote, its CLOSED status and its response', async () => {
@@ -273,10 +295,11 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     expect(copy.form.room?.id).toBeTruthy();
   });
 
+  // PRODUCT RULING P13 (provisional, 2026-12-09) confirms TPL-27: polls and forms start open.
   // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
   // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
   // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
-  // space made from the template (the copy of the template's poll, see the UNSIGNED DEVIATION above).
+  // space made from the template (the copy of the template's poll, see the defect above).
   test.skip('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
     const { poll } = await fixturePosts(created.id);
 
@@ -284,6 +307,16 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     const voted = await vote(poll.id, [pollOptionIds(poll)[0]], ADMIN);
     expect(voted.error, JSON.stringify(voted.error)).toBeUndefined();
     expect((await postAs(poll.id))!.content.totalVotes).toBe(1);
+  });
+
+  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open, also the one that was CLOSED in the source.
+  // PHOENIX DEFECT against the ruling: the state travels with the template (see the template case above).
+  test.skip('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
+    const { closedForm } = await fixturePosts(created.id);
+
+    expect(formShape(closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, REOPENED_FORM));
+    const responseId = await submitFormResponse(closedForm.id, answersTo(closedForm), ADMIN, 'members');
+    expect((await responsesOf(closedForm.id, ADMIN)).map(r => r.id)).toEqual([responseId]);
   });
 
   test('positive control: the new poll takes a vote and the new Form takes a response (they are live, not templates)', async () => {

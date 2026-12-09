@@ -270,7 +270,8 @@ export const describePromotion = (title: string) =>
       });
 
       // JRN-35: "It keeps its URL name (with a number added when the name is taken)".
-      // UNSIGNED DEVIATION (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
+      // PRODUCT RULING P11 (provisional, 2026-12-09): "The promotion goes through and the name gets a number (-1, -2)."
+      // PHOENIX DEFECT against the ruling (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
       // top-level space already has the URL name; no ledger row covers it.
       test.skip('a promotion whose URL name is taken at the top level succeeds with a numbered name', async () => {
         const adminAccount = (await TestUserManager.user(ADMIN)).accountId;
@@ -284,8 +285,8 @@ export const describePromotion = (title: string) =>
         expect(res.error, JSON.stringify(res.error)).toBeUndefined();
         const promoted = (await placementOf(twinId))!;
         expect(promoted.depth).toBe(0);
-        expect(promoted.handle).not.toBe(`${w.moved.handle}x`);
-        expect(promoted.handle.startsWith(`${w.moved.handle}x`)).toBe(true);
+        // The taken name with a number: <name>-1, <name>-2, …
+        expect(promoted.handle).toMatch(new RegExp(`^${w.moved.handle}x-\\d+$`));
       });
 
       test('a promotion whose URL name is taken at the top level does not leave the space half moved', async () => {

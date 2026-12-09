@@ -3,16 +3,20 @@
  *
  * The rule: "An organisation is deleted by its own admin or owner, or by Platform Support, and only while its account
  * hosts no Space, virtual contributor, innovation pack or innovation hub. The deletion removes everything that belongs
- * to it and tells the Spaces that had invited it." W16: Platform Support (a privilege of its own) and Platform Content
- * Full Access (through the owner path) may; the Platform Users Admin, a registered user and a visitor may not.
+ * to it and tells the Spaces that had invited it." W16: Platform Support (a privilege of its own) may; the Platform
+ * Users Admin, a registered user and a visitor may not. (W16 also let Platform Content Full Access through the owner
+ * path; the ruling below withdraws that.)
  *
  * Phoenix: `parkActor(id, SCRUB)` deletes for good; `parkActor(id, KEPT)` parks with the data kept. Signed change
  * FC-I3: "Self and organization owner may scrub only; platform admin may choose either mode."
  *
- * Seen 2026-12-08 on develop 78226a9: of the people CM-36 names only the OWNER deletes. The organisation's admin (its
- * creator is an admin and never an owner, FC-D02a), Platform Support and Platform Content Full Access are refused,
- * and the Platform Users Admin — refused by W16 — is allowed. Those cases keep the rule as their assertion and are
- * skipped with the evidence; they need a ruling (see each).
+ * PRODUCT RULING P1 (provisional, 2026-12-09): "Its admin, its owner and Platform Support." Not chosen: "also Content
+ * Full Access" — so W16's owner path for Content Full Access is withdrawn and that role is refused like any other.
+ *
+ * Seen 2026-12-08 on develop 78226a9: of the people the ruling names only the OWNER deletes. The organisation's admin
+ * (its creator is an admin and never an owner, FC-D02a) and Platform Support are refused, and the Platform Users
+ * Admin — not named by the ruling — is allowed. Those three cases hold the ruling as their assertion and are skipped
+ * as known Phoenix defects, with the evidence (see each). Content Full Access is refused, as ruled, and runs.
  *
  * Every case creates its own organisation and people. No case sends an e-mail invitation from an organisation it
  * deletes (deleting an organisation with an open e-mail invitation stalls the platform's invitation queue).
@@ -113,7 +117,8 @@ describe('Deleting an organisation (CM-36)', () => {
     });
 
     // CM-36: "deleted by its own admin or owner".
-    // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9; first seen by probe the same day) — NEEDS A RULING: the
+    // PRODUCT RULING P1 (provisional, 2026-12-09): its admin may.
+    // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9; first seen by probe the same day): the
     // organisation's admin is refused (FORBIDDEN, SCRUB and KEPT). FC-I3 names the "organization owner" where it
     // limits the mode, but no row takes the right from the admin; and since a new organisation's creator is an admin
     // and never an owner (FC-D02a), a person who creates an organisation cannot delete it until an owner is appointed.
@@ -128,7 +133,8 @@ describe('Deleting an organisation (CM-36)', () => {
 
     // CM-36 / W16 footnote 4: "Platform Support, through a privilege of its own" (spec 027 A6, FR-007(e): delete is
     // Support's).
-    // UNSIGNED DEVIATION (seen 2026-12-07 and 2026-12-08 on develop 78226a9) — NEEDS A RULING: Platform Support is
+    // PRODUCT RULING P1 (provisional, 2026-12-09): Platform Support may.
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): Platform Support is
     // refused (FORBIDDEN); the Platform Users Admin deletes instead (next case). FC-I3 says "platform admin" without
     // naming the role.
     test.skip('Platform Support deletes an organisation', async () => {
@@ -142,7 +148,8 @@ describe('Deleting an organisation (CM-36)', () => {
     });
 
     // W16: Platform Users Admin — N.
-    // UNSIGNED DEVIATION (seen 2026-12-07 and 2026-12-08 on develop 78226a9) — NEEDS A RULING: a Platform Users Admin
+    // PRODUCT RULING P1 (provisional, 2026-12-09): the ruling names the admin, the owner and Platform Support only.
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): a Platform Users Admin
     // deletes an organisation it has no part in (`parkActor(org, SCRUB)` answers the organisation, and it reads null
     // afterwards). Spec 027 gives user deletion to the Users Admin (A5) and organisation deletion to Support (A6).
     test.skip('a Platform Users Admin is refused', async () => {
@@ -155,16 +162,17 @@ describe('Deleting an organisation (CM-36)', () => {
       expect((await parkActor(org.id, ParkMode.Scrub, owner.actor)).error).toBeUndefined();
     });
 
-    // W16 footnote 4: "Platform Content Full Access through the owner path".
-    // UNSIGNED DEVIATION (seen 2026-12-07 and 2026-12-08 on develop 78226a9): Platform Content Full Access is refused
-    // (FORBIDDEN). Part of the same ruling as the two cases above.
-    test.skip('Platform Content Full Access deletes an organisation', async () => {
-      const org = await newOrganization();
+    // PRODUCT RULING P1 (provisional, 2026-12-09): "Not chosen: also Content Full Access" — it "lets a content role
+    // delete whole organisations". This replaces W16 footnote 4 (Content Full Access through the owner path).
+    test('Platform Content Full Access is refused', async () => {
+      const { org, owner } = await organizationWithOwner();
       const contentFullAccess = await platformUser('orgdel-cfa', PlatformRole.CONTENT_FULL_ACCESS);
 
-      const res = await parkActor(org.id, ParkMode.Scrub, contentFullAccess.actor);
-
-      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, contentFullAccess.actor))).toBe('FORBIDDEN');
+      expect(errorCode(await parkActor(org.id, ParkMode.Kept, contentFullAccess.actor))).toBe('FORBIDDEN');
+      expect(await exists(org.id)).toBe(true);
+      // Control: the owner's request is carried out.
+      expect((await parkActor(org.id, ParkMode.Scrub, owner.actor)).error).toBeUndefined();
       expect(await exists(org.id)).toBe(false);
     });
   });

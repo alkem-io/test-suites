@@ -279,7 +279,8 @@ describe('Update space platform settings', () => {
         expect(await privilegesOf(root.id, licenseManager.actor)).toEqual(sorted('ACCOUNT_LICENSE_MANAGE', 'READ_LICENSE', 'READ_META'));
       });
 
-      // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
+      // PRODUCT RULING P27 (provisional, 2026-12-09): the host reads "only its About and its licence".
+      // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
       // archived space — `node` is null, as for any member. JRN-34 keeps the licence and the About for the account
       // admin (legacy `space.service.authorization.ts:884-992`); no row in functional-changes.md changes that.
       test.skip('User role: "account admin" (the host), reads the licence and the About only', async () => {

@@ -6,7 +6,7 @@
  * Phoenix: a virtual contributor's knowledge is either a space of its account (`knowledgeKind` "space", with
  * `knowledge` the space) or a knowledge base of its own ("knowledge_base"). Both fields are part of the details that
  * only the host, the members of the spaces its account hosts and the platform admin are given; a visitor and a
- * signed-in outsider get neither — whatever the visibility setting says (the UNSIGNED DEVIATION pinned in
+ * signed-in outsider get neither — whatever the visibility setting says (the Phoenix defect against ruling P9 pinned in
  * vc-access.it-spec.ts; the two cells it changes here are skipped below with their bodies).
  *
  * What a reader may do in the knowledge follows the space itself: the host may change it and add to it, a member

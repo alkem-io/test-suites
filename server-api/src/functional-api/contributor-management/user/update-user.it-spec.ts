@@ -71,7 +71,8 @@ describe('Update user', () => {
     expect(await phoneOf(user.id, self)).toEqual('111');
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop 78226a9): a phone of 129 characters is stored. CM-05 limits the
+  // PRODUCT RULING P26 (provisional, 2026-12-09): "At most 128 characters, as today"; 32 for the phone was not chosen.
+  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a phone of 129 characters is stored. CM-05 limits the
   // phone to 128 characters ("A longer value is refused"); the rule is itself open (Q-CM-05) and no row of
   // functional-changes.md lifts the limit. A display name of 129 characters is refused (VALIDATION) on the same call.
   test.skip('a phone longer than 128 characters is refused', async () => {

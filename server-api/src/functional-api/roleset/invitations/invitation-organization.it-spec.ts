@@ -132,7 +132,8 @@ describe('Organisations in a space community', () => {
       expect(await rolesIn(space.id, org.id)).toEqual([]);
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): the inviting side may REJECT the invitation it sent — the
+    // PRODUCT RULING P4 (provisional, 2026-12-09): "No, it can only take it back. Only the invited side declines."
+    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): the inviting side may REJECT the invitation it sent — the
     // request offers the platform admin the events cancel and reject, and reject succeeds. Legacy FR-010: only the
     // organisation rejects; the inviting side can only take the invitation back.
     test.skip('the platform admin cannot reject for the organisation', async () => {

@@ -13,7 +13,10 @@
  * model card and the account it belongs to. A viewer without that read gets no error: those fields come back empty.
  * The profile is `about.displayName`.
  *
- * UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): the visibility does not change who reads. Whatever it is
+ * PRODUCT RULING P9 (provisional, 2026-12-09): "Public: everybody. Account: the host's space members. Hidden: the
+ * account admin and Content Full Access." — CM-46 as written.
+ *
+ * PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): the visibility does not change who reads. Whatever it is
  * set to, the host and the members of the spaces its account hosts get the details, and a visitor or a signed-in
  * outsider gets none. So against CM-46 a PUBLIC virtual contributor is closed to visitors and outsiders, and a HIDDEN
  * one is open to the members of the account's spaces. No ledger row covers it. Those three cells, and the case that
@@ -111,7 +114,7 @@ describe('Virtual contributor access', () => {
   `('visibility $visibility', ({ visibility, visitor, outsiderReads, memberReads }) => {
     const agent = () => agents[visibility as Visibility];
 
-    // UNSIGNED DEVIATION (file header): the three cells where Phoenix differs from CM-46.
+    // PHOENIX DEFECT against ruling P9 (file header): the three cells where Phoenix differs from CM-46 and the ruling.
     const deviates = (who: 'visitor' | 'outsider' | 'member') =>
       (visibility === 'PUBLIC' && who !== 'member') || (visibility === 'HIDDEN' && who === 'member');
     const cell = (who: 'visitor' | 'outsider' | 'member') => (deviates(who) ? test.skip : test);
@@ -162,7 +165,7 @@ describe('Virtual contributor access', () => {
     });
 
     // CM-48: "takes effect at once" — the same reader, before and after.
-    // UNSIGNED DEVIATION (file header): a PUBLIC one is closed to an outsider from the start, so this cannot pass.
+    // PHOENIX DEFECT against ruling P9 (file header): a PUBLIC one is closed to an outsider from the start, so this cannot pass.
     test.skip('hiding a public virtual contributor closes it to an outsider at once, and opening it again restores the read', async () => {
       const agent = await newAgent('PUBLIC', host2);
       expect(await readsRecord(agent.id, outsider.actor)).toBe(true);
