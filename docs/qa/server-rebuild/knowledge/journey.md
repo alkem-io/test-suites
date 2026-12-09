@@ -275,6 +275,9 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the 13 constants pre-filled with the Product Lead (visibilities, modes, name rules, defaults, roles, licence shell, auto-invite, classification bounds, Explore bounds), ticked "yes" in Appendix E. Error texts go to the Technical Lead. | Product, 2026-11-20 | Appendix E |
 | F9 | Stays as today: on archiving, members and admins lose every right on the Space, reading included. No wish; the Quality Lead rebaselines the six skipped cases. | Product, 2026-11-20 | JRN-34 |
 | Q-JRN-13 | The draft why stands: a subspace community is a subset of its parent's, so a creator who is not a member of the parent gets no role. No wish. | Product, 2026-11-20 | JRN-13 |
+| P11 | The rule stands: when the URL name is taken at the top level, the promotion goes through and the name gets a number (-1, -2). | Product, 2026-12-09 (provisional, first ruling) | JRN-35 |
+| P12 | Every phase keeps its own sidebar list; a Subspace shows the first phase's. Not chosen: one sidebar per Subspace. | Product, 2026-12-09 (provisional, first ruling) | JRN-20 |
+| P27 | The rule stands: the account admin reads only the About and the licence of their archived Space. | Product, 2026-12-09 (provisional, first ruling) | JRN-34 |
 
 ## Appendix
 

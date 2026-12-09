@@ -201,6 +201,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | Q-MEM-11 | The contributor report measures engagement and never gets in the way of editing, as for whiteboards (WBD-17). | Product, 2026-11-20 | MEM-11 |
 | Q-MEM-17 | Stays as today: a memo stays when its creator's account is deleted and the creator shows as empty, as for whiteboards (WBD-31). | Product, 2026-11-20 | MEM-17 |
 | CONST | Product rules on the edit settings and the default names, ticked "yes" in Appendix E. Signing, PDF, storage, rights, error texts and the GraphQL surface go to the Technical Lead or the Security Lead; the entitlements are ruled in `entitlements.md`. | Product, 2026-11-20 | Appendix E |
+| P19 | Platform Support edits a memo only where the Space allows "platform support as admin". Elsewhere the Support role gives no rights; a Support person who is also a member keeps their member rights. Not chosen: Support always has access. | Product, 2026-12-09 (provisional, first ruling) | Rights table, footnote 3 |
 
 ## Appendix
 

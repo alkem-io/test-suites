@@ -228,6 +228,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the 14 constants pre-filled for the Product Lead (count, list order, default flow and allowance, seeded templates, classification values, content-space licence, capture depth and strips, apply defaults), ticked "yes" in Appendix E. Error texts and engineering values go to the Technical Lead. | Product, 2026-11-20 | Appendix E |
 | F6 | Stays as today, harmless by design: the content inside a template has office documents on, and the plan is checked again when the template is used (TPL-15). No wish. | Product, 2026-11-20 | TPL-22 |
 | F9 | Stays as today: the platform library is an admin backstage that only Platform Content Full Access reads; people get its templates through the defaults and packs. No wish. | Product, 2026-11-20 | TPL-33 |
+| P13 | Polls and forms in a template, and in a Space made from it, start open, without votes or answers, and forms get fresh question ids. Not chosen: keep their open or closed state. Today's server copies a form's open or closed state (080 R25); changing that is on the product issues list. | Product, 2026-12-09 (provisional, first ruling) | TPL-13, TPL-19, TPL-27; PRODUCT-ISSUES P13 |
 
 ## Appendix
 

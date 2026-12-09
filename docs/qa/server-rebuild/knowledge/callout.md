@@ -336,6 +336,8 @@ _One section per role, so each owner reads only their own part. **To answer** li
 | F3 | Behaviour stays: drafts are readable by admins, the creator and platform content roles only; leads do not see them. The client plan's 'admins/leads' is to be corrected. | Product, 2026-11-20 | CAL-19 |
 | F2 | Behaviour stays: turning comments off only hides the input; the server still accepts messages, and 866 collection callouts on acceptance have comments on without a thread. Wanted, tracked: the server refuses messages when comments are off; decide for the 866 collection callouts whether they get a thread or the switch goes off. | Product, 2026-11-20 | CAL-24 |
 | OQ1 | A template made from a collection callout does drop the selection, the fixed map view and the member-information setting: the code that does it was found. | QA, templates extraction, 2026-11-06 | CAL-69 (still untested: no case) |
+| P24 | The rule stands: a Subspaces callout holds only Spaces of its own Space's account; the ruling words it as "only the direct subspaces of its own space". A foreign Space is refused and nothing is saved. | Product, 2026-12-09 (provisional, first ruling) | CAL-64; the wording difference (same account or direct Subspaces) is to be settled in the second review |
+| P25 | A signed-out visitor of a public Space sees the contributor cards and counts that the Space's privacy setting allows. | Product, 2026-12-09 (provisional, first ruling) | CAL-61 and the Contributors rules; spec 077 |
 
 ## Appendix
 
