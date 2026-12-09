@@ -1,0 +1,262 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - img [ref=e25]
+                - link "QA User" [ref=e28] [cursor=pointer]:
+                  - /url: /user/qa-user-1000
+              - listitem [ref=e29]:
+                - img [ref=e30]
+              - listitem [ref=e32]:
+                - link "Settings" [ref=e33] [cursor=pointer]:
+                  - /url: /user/qa-user-1000/settings
+              - listitem [ref=e34]:
+                - img [ref=e35]
+              - listitem [ref=e37]:
+                - generic [ref=e38]: Security
+        - navigation "Menu" [ref=e39]:
+          - button "Search" [ref=e40] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e41] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e42] [cursor=pointer]:
+            - img
+            - generic [ref=e44]: 1 unread notifications
+          - button "Platform navigation" [ref=e45] [cursor=pointer]:
+            - img
+          - button "QU" [ref=e47] [cursor=pointer]:
+            - generic [ref=e50]: QU
+    - main [ref=e51]:
+      - generic [ref=e52]:
+        - generic [ref=e56]:
+          - generic [ref=e57]:
+            - generic [ref=e59]: QU
+            - heading "QA User" [level=1] [ref=e61]
+          - tablist [ref=e62]:
+            - tab "Profile" [ref=e63] [cursor=pointer]:
+              - img [ref=e64]
+              - generic [ref=e67]: Profile
+            - tab "Account" [ref=e68] [cursor=pointer]:
+              - img [ref=e69]
+              - generic [ref=e72]: Account
+            - tab "Membership" [ref=e73] [cursor=pointer]:
+              - img [ref=e74]
+              - generic [ref=e79]: Membership
+            - tab "Organisations" [ref=e80] [cursor=pointer]:
+              - img [ref=e81]
+              - generic [ref=e84]: Organisations
+            - tab "Notifications" [ref=e85] [cursor=pointer]:
+              - img [ref=e86]
+              - generic [ref=e89]: Notifications
+            - tab "Settings" [ref=e90] [cursor=pointer]:
+              - img [ref=e91]
+              - generic [ref=e102]: Settings
+            - tab "Security" [selected] [ref=e103] [cursor=pointer]:
+              - img [ref=e104]
+              - generic [ref=e107]: Security
+        - generic [ref=e111]:
+          - generic [ref=e112]:
+            - heading "Connected Accounts Every way you can currently sign in to this account." [level=3] [ref=e113]:
+              - button "Connected Accounts Every way you can currently sign in to this account." [expanded] [ref=e114] [cursor=pointer]:
+                - img [ref=e116]
+                - generic [ref=e119]:
+                  - generic [ref=e121]: Connected Accounts
+                  - generic [ref=e122]: Every way you can currently sign in to this account.
+                - img [ref=e123]
+            - list [ref=e128]:
+              - listitem [ref=e129]:
+                - generic [ref=e130]:
+                  - img [ref=e131]
+                  - generic [ref=e132]:
+                    - paragraph [ref=e133]: Microsoft
+                    - paragraph [ref=e134]: Not connected
+                - button "Connect Microsoft" [ref=e136] [cursor=pointer]: Connect
+              - listitem [ref=e137]:
+                - generic [ref=e138]:
+                  - img [ref=e139]
+                  - generic [ref=e140]:
+                    - paragraph [ref=e141]: LinkedIn
+                    - paragraph [ref=e142]: Not connected
+                - button "Connect LinkedIn" [ref=e144] [cursor=pointer]: Connect
+              - listitem [ref=e145]:
+                - generic [ref=e146]:
+                  - img [ref=e147]
+                  - generic [ref=e148]:
+                    - paragraph [ref=e149]: Cleverbase
+                    - paragraph [ref=e150]: Not connected
+                - button "Connect Cleverbase" [ref=e152] [cursor=pointer]: Connect
+              - listitem [ref=e153]:
+                - generic [ref=e154]:
+                  - img [ref=e155]
+                  - generic [ref=e158]:
+                    - paragraph [ref=e159]: Password
+                    - paragraph [ref=e160]: Set
+                - link "Change password" [ref=e161] [cursor=pointer]:
+                  - /url: "#password"
+              - listitem [ref=e162]:
+                - generic [ref=e163]:
+                  - img [ref=e164]
+                  - generic [ref=e173]:
+                    - paragraph [ref=e174]: Passkey
+                    - paragraph [ref=e175]: Not set
+                    - paragraph [ref=e176]: Signs you in without a password. It is not a second step.
+                - link "Manage passkeys" [ref=e177] [cursor=pointer]:
+                  - /url: "#passkeys"
+          - generic [ref=e179]:
+            - heading "Change password Update the password used to sign in to your account." [level=3] [ref=e180]:
+              - button "Change password Update the password used to sign in to your account." [expanded] [ref=e181] [cursor=pointer]:
+                - img [ref=e183]
+                - generic [ref=e186]:
+                  - generic [ref=e188]: Change password
+                  - generic [ref=e189]: Update the password used to sign in to your account.
+                - img [ref=e190]
+            - generic [ref=e195]:
+              - generic [ref=e197]:
+                - textbox "Password *" [ref=e198]:
+                  - /placeholder: " "
+                - generic: Password *
+                - button "Show password" [ref=e199] [cursor=pointer]:
+                  - img [ref=e200]
+              - generic [ref=e204]:
+                - textbox "Confirm new password *" [ref=e205]:
+                  - /placeholder: " "
+                - generic: Confirm new password *
+                - button "Show password" [ref=e206] [cursor=pointer]:
+                  - img [ref=e207]
+              - button "Save" [disabled]
+          - generic [ref=e211]:
+            - heading "Security Manage passkeys and WebAuthn credentials for your account." [level=3] [ref=e212]:
+              - button "Security Manage passkeys and WebAuthn credentials for your account." [expanded] [ref=e213] [cursor=pointer]:
+                - img [ref=e215]
+                - generic [ref=e218]:
+                  - generic [ref=e220]: Security
+                  - generic [ref=e221]: Manage passkeys and WebAuthn credentials for your account.
+                - img [ref=e222]
+            - button "Add passkey" [ref=e229] [cursor=pointer]:
+              - img [ref=e230]
+          - generic [ref=e233]:
+            - heading "Two-step verification" [level=3] [ref=e234]:
+              - button "Two-step verification" [expanded] [ref=e235] [cursor=pointer]:
+                - img [ref=e237]
+                - generic [ref=e241]: Two-step verification
+                - img [ref=e242]
+            - generic [ref=e246]:
+              - paragraph [ref=e247]: "Add a second step to signing in: after your password, you also confirm with your phone or a security key."
+              - generic [ref=e248]:
+                - img [ref=e249]
+                - paragraph [ref=e251]: A code is never read out or sent to anyone, and Alkemio will never ask you for one. Do not share your codes.
+          - generic [ref=e252]:
+            - heading "MCP API Keys Create keys so external MCP clients (like Claude Desktop or Claude Code) can connect to Alkemio on your behalf." [level=3] [ref=e253]:
+              - button "MCP API Keys Create keys so external MCP clients (like Claude Desktop or Claude Code) can connect to Alkemio on your behalf." [expanded] [ref=e254] [cursor=pointer]:
+                - img [ref=e256]
+                - generic [ref=e258]:
+                  - generic [ref=e260]: MCP API Keys
+                  - generic [ref=e261]: Create keys so external MCP clients (like Claude Desktop or Claude Code) can connect to Alkemio on your behalf.
+                - img [ref=e262]
+            - generic [ref=e266]:
+              - button "Create API key" [ref=e268] [cursor=pointer]:
+                - img
+                - text: Create API key
+              - list [ref=e269]:
+                - listitem [ref=e270]:
+                  - generic [ref=e271]:
+                    - generic [ref=e272]:
+                      - generic [ref=e273]:
+                        - paragraph [ref=e274]: US2-Session-Key-1796800753878-xkz7ti
+                        - generic [ref=e275]:
+                          - generic [ref=e276]: Active
+                          - generic [ref=e277]: Read
+                      - button "Revoke" [ref=e278] [cursor=pointer]
+                    - generic [ref=e279]:
+                      - generic [ref=e280]:
+                        - term [ref=e281]: Created
+                        - definition [ref=e282]: Dec 9, 2026
+                      - generic [ref=e283]:
+                        - term [ref=e284]: Expires
+                        - definition [ref=e285]: Never expires
+                      - generic [ref=e286]:
+                        - term [ref=e287]: Last used
+                        - definition [ref=e288]: Never used
+                    - generic [ref=e289]:
+                      - paragraph [ref=e290]: Key value unavailable
+                      - paragraph [ref=e291]: This key's value can no longer be shown. Revoke it and create a new one if you still need to connect a client.
+                      - button "Revoke and create a new key" [ref=e292] [cursor=pointer]
+          - generic [ref=e293]:
+            - heading "Cookie settings What Alkemio may store and measure on this device." [level=3] [ref=e294]:
+              - button "Cookie settings What Alkemio may store and measure on this device." [expanded] [ref=e295] [cursor=pointer]:
+                - img [ref=e297]
+                - generic [ref=e299]:
+                  - generic [ref=e301]: Cookie settings
+                  - generic [ref=e302]: What Alkemio may store and measure on this device.
+                - img [ref=e303]
+            - generic [ref=e308]:
+              - generic [ref=e309]:
+                - generic [ref=e310]:
+                  - generic [ref=e311]:
+                    - text: Necessary
+                    - paragraph [ref=e312]: Keeps you signed in and secure, reports errors so we can fix them, and remembers your cookie settings.
+                  - generic [ref=e313]:
+                    - switch "Necessary" [checked] [disabled] [ref=e314]
+                    - generic [ref=e315]: Always on
+                - generic [ref=e316]:
+                  - generic [ref=e317]:
+                    - text: Analytics
+                    - paragraph [ref=e318]: Measures page speed and app usage. Off unless you turn it on.
+                  - switch "Analytics" [checked] [ref=e320] [cursor=pointer]
+              - generic [ref=e321]:
+                - link "Cookie policy (opens in a new tab)" [ref=e322] [cursor=pointer]:
+                  - /url: https://welcome.alkem.io/legal/cookies
+                  - text: Cookie policy
+                  - generic [ref=e323]: (opens in a new tab)
+                - link "Privacy policy (opens in a new tab)" [ref=e324] [cursor=pointer]:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy policy
+                  - generic [ref=e325]: (opens in a new tab)
+      - region:
+        - generic:
+          - generic:
+            - generic:
+              - generic:
+                - generic: "0"
+                - paragraph: 0 unsaved changes
+              - generic:
+                - button: Discard
+                - button [disabled]: Save changes
+    - contentinfo [ref=e326]:
+      - generic [ref=e327]:
+        - generic [ref=e328]:
+          - img "Alkemio" [ref=e330]
+          - generic [ref=e336]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e337]:
+          - link "Terms" [ref=e338] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e339] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e340] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e341] [cursor=pointer]
+          - link "About" [ref=e342] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e343] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e344] [cursor=pointer]
+        - button "English" [ref=e346] [cursor=pointer]:
+          - img [ref=e347]
+          - generic [ref=e350]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e351]:
+    - img [ref=e352]
+```

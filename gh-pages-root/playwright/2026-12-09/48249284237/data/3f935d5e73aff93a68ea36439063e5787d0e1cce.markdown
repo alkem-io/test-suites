@@ -1,0 +1,441 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - link:
+                              - /url: /ct-template-roundt-18b13
+                              - text: l0-ct-template-roundt-18b13
+                          - listitem:
+                            - img
+                          - listitem:
+                            - link:
+                              - /url: /ct-template-roundt-18b13/settings
+                              - text: Settings
+                          - listitem:
+                            - img
+                          - listitem:
+                            - generic: Templates
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 100 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: SA
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic: L
+                        - generic:
+                          - heading [level=1]:
+                            - link:
+                              - /url: /ct-template-roundt-18b13
+                              - text: l0-ct-template-roundt-18b13
+                          - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - tablist:
+                        - tab:
+                          - img
+                          - generic: About
+                        - tab:
+                          - img
+                          - generic: Layout
+                        - tab:
+                          - img
+                          - generic: Community
+                        - tab:
+                          - img
+                          - generic: Updates
+                        - tab:
+                          - img
+                          - generic: Subspaces
+                        - tab [selected]:
+                          - img
+                          - generic: Templates
+                        - tab:
+                          - img
+                          - generic: Storage
+                        - tab:
+                          - img
+                          - generic: Settings
+                        - tab:
+                          - img
+                          - generic: Account
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - img
+                            - textbox:
+                              - /placeholder: Search templates…
+                          - list:
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Space templates
+                                        - generic: "0"
+                                      - generic: Structure a space with predefined phases and starter tools.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Collaboration tools
+                                        - generic: "3"
+                                      - generic: Reusable Posts for workshops, brainstorming and group activities.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - list:
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - img
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: MT seeded memo template 0addd
+                                            - generic:
+                                              - button:
+                                                - img
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - img
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: RT edit-save template 0addd
+                                            - generic:
+                                              - button:
+                                                - img
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - img
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: RT seeded documents template 0addd
+                                            - generic:
+                                              - button:
+                                                - img
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Whiteboard templates
+                                        - generic: "0"
+                                      - generic: Canvas layouts for visual collaboration.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Post templates
+                                        - generic: "0"
+                                      - generic: Standardised documents for projects and decisions.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Classification templates
+                                        - generic: "0"
+                                      - generic: Structured, reusable vocabularies such as SDGs, Language, or Sector.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Community guidelines templates
+                                        - generic: "0"
+                                      - generic: Rules and expectations for a community.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic: "0"
+                                - paragraph: 0 unsaved changes
+                              - generic:
+                                - button: Discard
+                                - button [disabled]: Save changes
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Edit collaboration-tool template" [active] [ref=e2]:
+    - heading "Edit collaboration-tool template" [level=2] [ref=e4]
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - generic [ref=e7]: Template name
+        - textbox "Template name" [ref=e8]:
+          - /placeholder: e.g. Project kickoff
+          - text: RT edit-save template 0addd
+      - generic [ref=e9]:
+        - generic [ref=e10]: Description
+        - textbox "Description" [ref=e11]:
+          - /placeholder: What is this template for?
+          - text: Description edited, nothing else (0addd).
+      - generic [ref=e12]:
+        - generic [ref=e13]: Tags
+        - textbox "Add a tag and press Enter" [ref=e16]
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - generic [ref=e20]: Title
+          - textbox "Title" [ref=e21]: RT edit-save template 0addd post
+        - generic [ref=e22]:
+          - generic [ref=e23]: Description
+          - generic [ref=e24]:
+            - toolbar "Formatting toolbar" [ref=e25]:
+              - button "Undo" [ref=e26]:
+                - img [ref=e27]
+              - button "Redo" [disabled]:
+                - img
+              - button "Bold" [ref=e30]:
+                - img [ref=e31]
+              - button "Italic" [ref=e33]:
+                - img [ref=e34]
+              - button "Heading 1" [ref=e36]:
+                - img [ref=e37]
+              - button "Heading 2" [ref=e39]:
+                - img [ref=e40]
+              - button "Heading 3" [ref=e42]:
+                - img [ref=e43]
+              - button "Bullet list" [ref=e46]:
+                - img [ref=e47]
+              - button "Ordered list" [ref=e48]:
+                - img [ref=e49]
+              - button "Blockquote" [ref=e52]:
+                - img [ref=e53]
+              - button "Code block" [ref=e56]:
+                - img [ref=e57]
+              - button "Horizontal rule" [ref=e60]:
+                - img [ref=e61]
+              - button "Insert table" [ref=e62]:
+                - img [ref=e63]
+              - button "Link" [ref=e65]:
+                - img [ref=e66]
+              - button "Insert image" [ref=e69]:
+                - img [ref=e70]
+              - button "Insert embed" [ref=e74]:
+                - img [ref=e75]
+              - button "Insert emoji" [ref=e78]:
+                - img [ref=e79]
+            - textbox "Write something..." [ref=e83]:
+              - paragraph [ref=e84]
+        - generic [ref=e86]:
+          - text: Add to Post
+          - generic [ref=e87]:
+            - radiogroup "Add to Post" [ref=e88]:
+              - radio "Whiteboard" [disabled] [ref=e89]:
+                - img [ref=e90]
+                - generic [ref=e93]: Whiteboard
+                - generic [ref=e94]: Additional content settings cannot be changed after creation
+              - radio "Memo" [disabled] [ref=e95]:
+                - img [ref=e96]
+                - generic [ref=e99]: Memo
+                - generic [ref=e100]: Additional content settings cannot be changed after creation
+              - radio "Media Gallery" [disabled] [ref=e101]:
+                - img [ref=e102]
+                - generic [ref=e106]: Media Gallery
+                - generic [ref=e107]: Additional content settings cannot be changed after creation
+            - button "More to add" [disabled] [ref=e108]:
+              - img [ref=e109]
+              - generic [ref=e113]: More
+              - generic [ref=e114]: Additional content settings cannot be changed after creation
+        - generic [ref=e116]:
+          - text: Responses
+          - radiogroup "Responses" [ref=e118]:
+            - radio "Links & Files" [disabled] [ref=e119]:
+              - img [ref=e120]
+              - generic [ref=e123]: Links & Files
+              - generic [ref=e124]: Contribution settings cannot be changed after creation
+            - radio "Posts" [disabled] [ref=e125]:
+              - img [ref=e126]
+              - generic [ref=e128]: Posts
+              - generic [ref=e129]: Contribution settings cannot be changed after creation
+            - radio "Memos" [disabled] [ref=e130]:
+              - img [ref=e131]
+              - generic [ref=e134]: Memos
+              - generic [ref=e135]: Contribution settings cannot be changed after creation
+            - radio "Whiteboards" [disabled] [ref=e136]:
+              - img [ref=e137]
+              - generic [ref=e140]: Whiteboards
+              - generic [ref=e141]: Contribution settings cannot be changed after creation
+            - radio "Documents" [disabled] [ref=e142]:
+              - img [ref=e143]
+              - generic [ref=e146]: Documents
+              - generic [ref=e147]: Contribution settings cannot be changed after creation
+        - generic [ref=e148]:
+          - generic [ref=e149]:
+            - generic [ref=e150]: Tags
+            - generic [ref=e152]:
+              - img [ref=e153]
+              - textbox "Add a tag and press Enter" [ref=e156]
+          - generic [ref=e157]:
+            - generic [ref=e158]:
+              - generic [ref=e159]: Allow comments
+              - paragraph [ref=e160]: Members can post comments on the Post framing.
+            - switch "Allow comments" [checked] [ref=e161]
+          - generic [ref=e162]:
+            - generic [ref=e163]: References
+            - paragraph [ref=e164]: No references yet.
+            - button "Add another reference" [ref=e165] [cursor=pointer]:
+              - img
+              - text: Add another reference
+    - generic [ref=e166]:
+      - button "Cancel" [ref=e167] [cursor=pointer]
+      - button "Save" [ref=e168] [cursor=pointer]
+    - button [ref=e169] [cursor=pointer]:
+      - img
+```

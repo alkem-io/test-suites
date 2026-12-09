@@ -1,0 +1,159 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - img [ref=e25]
+                - link "Profile profile06c44" [ref=e28] [cursor=pointer]:
+                  - /url: /user/profile-profile06c44
+              - listitem [ref=e29]:
+                - img [ref=e30]
+              - listitem [ref=e32]:
+                - link "Settings" [ref=e33] [cursor=pointer]:
+                  - /url: /user/profile-profile06c44/settings
+              - listitem [ref=e34]:
+                - img [ref=e35]
+              - listitem [ref=e37]:
+                - generic [ref=e38]: Profile
+        - navigation "Menu" [ref=e39]:
+          - button "Search" [ref=e40] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e41] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e42] [cursor=pointer]:
+            - img
+            - generic [ref=e44]: 1 unread notifications
+          - button "Platform navigation" [ref=e45] [cursor=pointer]:
+            - img
+          - button "PP" [ref=e47] [cursor=pointer]:
+            - generic [ref=e50]: PP
+    - main [ref=e51]:
+      - generic [ref=e52]:
+        - generic [ref=e56]:
+          - generic [ref=e57]:
+            - generic [ref=e59]: PP
+            - heading "Profile profile06c44" [level=1] [ref=e61]
+          - tablist [ref=e62]:
+            - tab "Profile" [selected] [ref=e63] [cursor=pointer]:
+              - img [ref=e64]
+              - generic [ref=e67]: Profile
+            - tab "Account" [ref=e68] [cursor=pointer]:
+              - img [ref=e69]
+              - generic [ref=e72]: Account
+            - tab "Membership" [ref=e73] [cursor=pointer]:
+              - img [ref=e74]
+              - generic [ref=e79]: Membership
+            - tab "Organisations" [ref=e80] [cursor=pointer]:
+              - img [ref=e81]
+              - generic [ref=e84]: Organisations
+            - tab "Notifications" [ref=e85] [cursor=pointer]:
+              - img [ref=e86]
+              - generic [ref=e89]: Notifications
+            - tab "Settings" [ref=e90] [cursor=pointer]:
+              - img [ref=e91]
+              - generic [ref=e102]: Settings
+            - tab "Security" [ref=e103] [cursor=pointer]:
+              - img [ref=e104]
+              - generic [ref=e107]: Security
+        - generic [ref=e111]:
+          - generic [ref=e112]:
+            - generic [ref=e113]:
+              - heading "Identity" [level=3] [ref=e114]:
+                - button "Identity" [expanded] [ref=e115] [cursor=pointer]:
+                  - img [ref=e117]
+                  - generic [ref=e122]: Identity
+                  - img [ref=e123]
+              - generic [ref=e127]:
+                - generic [ref=e128]:
+                  - generic [ref=e129]: Display Name
+                  - textbox "Display Name" [ref=e131]: Profile profile06c44
+                  - paragraph [ref=e132]: How you'll appear across Alkemio.
+                  - paragraph [ref=e133]: This field must be maximum of 128 characters
+                - generic [ref=e134]:
+                  - generic [ref=e135]:
+                    - generic [ref=e136]: First Name
+                    - textbox "First Name" [ref=e138]: Profile
+                    - paragraph [ref=e139]: Your given name.
+                    - paragraph [ref=e140]: This field must be maximum of 64 characters
+                  - generic [ref=e141]:
+                    - generic [ref=e142]: Last Name
+                    - textbox "Last Name" [ref=e144]: profile06c44
+                    - paragraph [ref=e145]: Your family name.
+                    - paragraph [ref=e146]: This field must be maximum of 63 characters
+                - generic [ref=e147]:
+                  - generic [ref=e148]: Email
+                  - generic [ref=e149]:
+                    - img [ref=e150]
+                    - textbox "Email" [ref=e153]: pe-profile06c44-184d1@alkem.io
+                  - paragraph [ref=e154]: Contact support to change email
+            - heading "About You" [level=3] [ref=e156]:
+              - button "About You" [ref=e157] [cursor=pointer]:
+                - img [ref=e159]
+                - generic [ref=e164]: About You
+                - img [ref=e165]
+            - heading "Social Links" [level=3] [ref=e168]:
+              - button "Social Links" [ref=e169] [cursor=pointer]:
+                - img [ref=e171]
+                - generic [ref=e176]: Social Links
+                - img [ref=e177]
+            - heading "References" [level=3] [ref=e180]:
+              - button "References" [ref=e181] [cursor=pointer]:
+                - img [ref=e183]
+                - generic [ref=e187]: References
+                - img [ref=e188]
+          - generic [ref=e190]:
+            - heading "Profile Picture" [level=3] [ref=e191]:
+              - img [ref=e193]
+              - generic [ref=e198]: Profile Picture
+            - generic [ref=e200]:
+              - generic [ref=e202]: PR
+              - paragraph [ref=e204]: Profile profile06c44
+              - button "Change Avatar" [ref=e205] [cursor=pointer]
+              - paragraph [ref=e206]: "Recommended: 400×400px. JPG, PNG or GIF."
+      - region:
+        - generic:
+          - generic:
+            - generic:
+              - generic:
+                - generic: "0"
+                - paragraph: 0 unsaved changes
+              - generic:
+                - button: Discard
+                - button [disabled]: Save changes
+    - contentinfo [ref=e207]:
+      - generic [ref=e208]:
+        - generic [ref=e209]:
+          - img "Alkemio" [ref=e211]
+          - generic [ref=e217]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e218]:
+          - link "Terms" [ref=e219] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e220] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e221] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e222] [cursor=pointer]
+          - link "About" [ref=e223] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e224] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e225] [cursor=pointer]
+        - button "English" [ref=e227] [cursor=pointer]:
+          - img [ref=e228]
+          - generic [ref=e231]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e232]:
+    - img [ref=e233]
+```

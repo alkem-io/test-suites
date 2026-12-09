@@ -1,0 +1,442 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - link:
+                              - /url: /community-guidelin-0e91e
+                              - text: l0-community-guidelin-0e91e
+                          - listitem:
+                            - img
+                          - listitem:
+                            - link:
+                              - /url: /community-guidelin-0e91e/settings
+                              - text: Settings
+                          - listitem:
+                            - img
+                          - listitem:
+                            - generic: Templates
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 100 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: SA
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic: L
+                        - generic:
+                          - heading [level=1]:
+                            - link:
+                              - /url: /community-guidelin-0e91e
+                              - text: l0-community-guidelin-0e91e
+                          - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - tablist:
+                        - tab:
+                          - img
+                          - generic: About
+                        - tab:
+                          - img
+                          - generic: Layout
+                        - tab:
+                          - img
+                          - generic: Community
+                        - tab:
+                          - img
+                          - generic: Updates
+                        - tab:
+                          - img
+                          - generic: Subspaces
+                        - tab [selected]:
+                          - img
+                          - generic: Templates
+                        - tab:
+                          - img
+                          - generic: Storage
+                        - tab:
+                          - img
+                          - generic: Settings
+                        - tab:
+                          - img
+                          - generic: Account
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - img
+                            - textbox:
+                              - /placeholder: Search templates…
+                          - list:
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Space templates
+                                        - generic: "0"
+                                      - generic: Structure a space with predefined phases and starter tools.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Collaboration tools
+                                        - generic: "0"
+                                      - generic: Reusable Posts for workshops, brainstorming and group activities.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Whiteboard templates
+                                        - generic: "0"
+                                      - generic: Canvas layouts for visual collaboration.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Post templates
+                                        - generic: "0"
+                                      - generic: Standardised documents for projects and decisions.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Classification templates
+                                        - generic: "0"
+                                      - generic: Structured, reusable vocabularies such as SDGs, Language, or Sector.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - img
+                                      - paragraph: No templates yet
+                                      - paragraph: Create one, or import one from the library.
+                                      - button: Browse General Library
+                            - listitem:
+                              - generic:
+                                - generic:
+                                  - button [expanded]:
+                                    - generic:
+                                      - img
+                                    - generic:
+                                      - generic:
+                                        - generic: Community guidelines templates
+                                        - generic: "2"
+                                      - generic: Rules and expectations for a community.
+                                    - img
+                                  - button:
+                                    - img
+                                    - generic: Add new
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - list:
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - img
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: Test Community Guidelines Template
+                                              - generic:
+                                                - paragraph: This is a test template for community guidelines. It defines the expected behavior and conduct within the community.
+                                            - generic:
+                                              - button:
+                                                - img
+                                      - listitem:
+                                        - generic:
+                                          - button:
+                                            - generic:
+                                              - img
+                                          - generic:
+                                            - generic:
+                                              - heading [level=4]: Delete control 1cf50
+                                              - generic:
+                                                - paragraph: Stays when another template is deleted
+                                            - generic:
+                                              - button:
+                                                - img
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic: "0"
+                                - paragraph: 0 unsaved changes
+                              - generic:
+                                - button: Discard
+                                - button [disabled]: Save changes
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T":
+      - list:
+        - listitem:
+          - button "Close notification":
+            - img
+          - generic:
+            - img
+          - generic:
+            - generic: This action is not available yet.
+            - generic:
+              - link "Contact Support":
+                - /url: mailto:support@alkem.io?subject=Support%20Request&body=Hello%2C%0A%0AI%20encountered%20an%20error%20while%20using%20Alkemio.%0A%0APlease%20help%20me%20resolve%20this%20issue.%0A%0AThank%20you.
+        - listitem:
+          - button "Close notification":
+            - img
+          - generic:
+            - img
+          - generic:
+            - generic: This action is not available yet.
+            - generic:
+              - link "Contact Support":
+                - /url: mailto:support@alkem.io?subject=Support%20Request&body=Hello%2C%0A%0AI%20encountered%20an%20error%20while%20using%20Alkemio.%0A%0APlease%20help%20me%20resolve%20this%20issue.%0A%0AThank%20you.
+    - button:
+      - img
+  - dialog "Create community-guidelines template" [active] [ref=e2]:
+    - heading "Create community-guidelines template" [level=2] [ref=e4]
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - generic [ref=e7]: Template name
+        - textbox "Template name" [ref=e8]:
+          - /placeholder: e.g. Project kickoff
+          - text: Test Community Guidelines Template
+      - generic [ref=e9]:
+        - generic [ref=e10]: Description
+        - textbox "Description" [ref=e11]:
+          - /placeholder: What is this template for?
+          - text: This is a test template for community guidelines. It defines the expected behavior and conduct within the community.
+      - generic [ref=e12]:
+        - generic [ref=e13]: Tags
+        - generic [ref=e15]:
+          - generic [ref=e16]:
+            - button "template" [ref=e17] [cursor=pointer]
+            - button "template" [ref=e18] [cursor=pointer]:
+              - img [ref=e19]
+          - generic [ref=e22]:
+            - button "cg" [ref=e23] [cursor=pointer]
+            - button "cg" [ref=e24] [cursor=pointer]:
+              - img [ref=e25]
+          - textbox "Add a tag and press Enter" [ref=e28]:
+            - /placeholder: ""
+      - generic [ref=e30]:
+        - generic [ref=e31]:
+          - generic [ref=e32]: Guidelines title
+          - textbox "Guidelines title" [ref=e33]:
+            - /placeholder: e.g. Our community values
+            - text: Community Code of Conduct
+        - generic [ref=e34]:
+          - generic [ref=e35]: Guidelines
+          - generic [ref=e36]:
+            - toolbar "Formatting toolbar" [ref=e37]:
+              - button "Undo" [ref=e38]:
+                - img [ref=e39]
+              - button "Redo" [disabled]:
+                - img
+              - button "Bold" [ref=e42]:
+                - img [ref=e43]
+              - button "Italic" [ref=e45]:
+                - img [ref=e46]
+              - button "Heading 1" [ref=e48]:
+                - img [ref=e49]
+              - button "Heading 2" [ref=e51]:
+                - img [ref=e52]
+              - button "Heading 3" [ref=e54]:
+                - img [ref=e55]
+              - button "Bullet list" [ref=e58]:
+                - img [ref=e59]
+              - button "Ordered list" [ref=e60]:
+                - img [ref=e61]
+              - button "Blockquote" [ref=e64]:
+                - img [ref=e65]
+              - button "Code block" [ref=e68]:
+                - img [ref=e69]
+              - button "Horizontal rule" [ref=e72]:
+                - img [ref=e73]
+              - button "Insert table" [ref=e74]:
+                - img [ref=e75]
+              - button "Link" [ref=e77]:
+                - img [ref=e78]
+              - button "Insert image" [ref=e81]:
+                - img [ref=e82]
+              - button "Insert embed" [ref=e86]:
+                - img [ref=e87]
+              - button "Insert emoji" [ref=e90]:
+                - img [ref=e91]
+            - textbox "Write the guidelines for this community…" [ref=e95]:
+              - paragraph [ref=e96]: Be respectful and inclusive. Treat all community members with dignity. Provide constructive feedback. No harassment or discrimination. Follow these guidelines to maintain a positive community environment.
+        - generic [ref=e97]:
+          - generic [ref=e98]: References
+          - generic [ref=e100]:
+            - generic [ref=e101]:
+              - textbox "Title" [ref=e102]:
+                - /placeholder: Reference title
+                - text: Contributor Rules
+              - generic [ref=e103]:
+                - textbox "URL" [ref=e104]:
+                  - /placeholder: https://
+                  - text: https://alkem.io/test
+                - button "Attach file" [ref=e105] [cursor=pointer]:
+                  - img
+              - textbox "Description" [ref=e106]:
+                - /placeholder: Optional description
+            - button "Remove reference" [ref=e107] [cursor=pointer]:
+              - img
+          - generic [ref=e109]:
+            - generic [ref=e110]:
+              - textbox "Title" [ref=e111]:
+                - /placeholder: Reference title
+                - text: Contributor Participation Policy
+              - generic [ref=e112]:
+                - textbox "URL" [ref=e113]:
+                  - /placeholder: https://
+                  - text: https://alkem.io/test2
+                - button "Attach file" [ref=e114] [cursor=pointer]:
+                  - img
+              - textbox "Description" [ref=e115]:
+                - /placeholder: Optional description
+            - button "Remove reference" [ref=e116] [cursor=pointer]:
+              - img
+          - button "Add another reference" [ref=e117] [cursor=pointer]:
+            - img
+            - text: Add another reference
+    - generic [ref=e118]:
+      - button "Cancel" [ref=e119] [cursor=pointer]
+      - button "Save" [ref=e120] [cursor=pointer]
+    - button [ref=e121] [cursor=pointer]:
+      - img
+```
