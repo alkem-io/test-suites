@@ -180,9 +180,13 @@ describe('Form response notifications — the admin row is off', () => {
   });
 });
 
-// PHOENIX GAP (seen 2026-12-08 on develop 78226a9): not observable. Phoenix sends a push to the endpoint a user
-// registered; the harness has no endpoint it can read and the server exposes no count of pushes sent (the legacy case
-// counted publishes on a RabbitMQ queue, which Phoenix does not have). notification.helpers.ts, header.
+// PHOENIX GAP (seen 2026-12-10 on develop 8483734): not observable. Core posts web-push itself to the endpoint of each
+// active subscription of the recipient. A subscription's endpoint must be an `https` address
+// (internal/app/notification_device.go) and the server sends with its default HTTP client and trust store
+// (cmd/core/notification_transports.go), so a listener on the test machine cannot stand in for a push service; there is
+// no queue (the legacy case counted publishes on a RabbitMQ queue) and the API gives no count of pushes sent
+// (`PushSubscription` has id, transport, status, userAgent). The in-app row and the e-mail of the same event are
+// proven above.
 describe('Form response notifications — push', () => {
   test.skip('the subspace admin gets one push publish per active subscription', () => {});
 });

@@ -1,22 +1,103 @@
 /**
- * Negative matrix of conversation-message notifications (034). See conversation-messages-digest.it-spec.ts for the
- * Phoenix windows.
+ * Who is NOT told about a chat message (notifications knowledge NTF-72, NTF-15, NTF-02; legacy 034 US1-AS4, US2-AS3,
+ * US2-AS4, US2-AS5, US4-AS1). Windows, what can be observed and why: messaging.support.ts.
+ *
+ * The rule: a chat digest goes to the current members of the chat except the sender; someone who is not in the chat
+ * gets nothing, someone removed gets nothing more, a channel that is switched off is left out while the others go on,
+ * and a message from a bot never notifies.
+ *
+ * Running, on the direct e-mail track (one quiet period, about 5 minutes for the file): the non-member and the
+ * sender. Both are read from ONE message, after the digest of the member who must be told has arrived.
+ * Written and skipped, PHOENIX GAP: the removed member (group track, two 20-minute windows), the switched-off push
+ * (push cannot be observed) and the bot sender (a spec cannot make a virtual contributor post).
  */
+import { removeConversationMember, joinedMembers } from '@functional-api/communications/conversations/conversation.request.params';
+import { matrixUserId, type Mail } from '@alkemio/tests-lib';
+import { mark, named, type Mark, type Named } from '../_support/observed';
+import { chatMailed, chatMails, digestWaitMs, directChat, groupChat, mailMe, say, windows } from './messaging.support';
 
-// COULD NOT MAKE WORK: a negative is only proved after the max delay (email direct 1800 s, group 3600 s on the local stack), and push is not observable (no RabbitMQ queue: core posts to the subscription endpoint).
+/** A sends one direct message to B. D is on the platform with the e-mail channel on, and is in no chat with them. */
+let a: Named;
+let b: Named;
+let d: Named;
+let since: Mark;
+let waitMs = 0;
+
+/** The digest of the member, which every negative below is read after. */
+const memberTold = async (): Promise<Mail[]> => chatMailed(b, since, 1, waitMs);
+
+beforeAll(async () => {
+  [a, b, d] = await Promise.all(['Asender', 'Bmember', 'Doutsider'].map(named));
+  // The sender and the outsider have the channel on as well: they are left out for who they are, not by their settings.
+  await mailMe(a, b, d);
+  waitMs = digestWaitMs((await windows()).direct.email);
+  const room = await directChat(a, b);
+  since = mark();
+  await say(a, room);
+});
+
 describe('Conversation-message notifications — negative matrix', () => {
+  // The legacy case had D outside a group of A, B and C. The same rule is shown here on a direct chat, because the
+  // group e-mail window (1200 s in the seed) cannot be waited out; D is as much a non-member of a direct chat.
   describe('Non-member never receives anything, even with the channel enabled (US2-AS3)', () => {
-    test.skip('D (never invited) receives nothing while B (a real member) does', () => {});
+    test('D (never invited) receives nothing while B (a real member) does', async () => {
+      const mails = await memberTold();
+      expect(mails.map(m => m.subject)).toEqual([`${a.displayName} sent you a message`]);
+
+      expect((await chatMails(d, since)).map(m => m.subject)).toEqual([]);
+    }, 480_000);
   });
+
+  // PHOENIX GAP: not run — the window cannot be shortened from a spec. Removal only exists in a group chat, and the
+  // group e-mail digest waits 1200 s after the last message (max 3600 s; seed of user_conversation_message_group in
+  // server-go migrations/0001_initial.up.sql, read back from config.notificationKinds). The case needs two such
+  // windows, about 42 minutes. Written in full and never run: unverified against the server.
   describe('Removed member stops receiving — membership re-read at send time (US2-AS4)', () => {
-    test.skip('C receives one email while a member, zero more once removed', () => {});
+    test.skip('C receives one email while a member, zero more once removed', async () => {
+      const [owner, stays, c] = await Promise.all(['Gowner', 'Gstays', 'Cremoved'].map(named));
+      await mailMe(stays, c);
+      const groupWaitMs = digestWaitMs((await windows()).group.email);
+      const name = `Removal ${owner.displayName}`;
+      const room = await groupChat(owner, [stays, c], name);
+      const from = mark();
+
+      await say(owner, room);
+      expect((await chatMailed(stays, from, 1, groupWaitMs)).map(m => m.subject)).toEqual([`New message in ${name}`]);
+      expect((await chatMailed(c, from, 1, groupWaitMs)).map(m => m.subject)).toEqual([`New message in ${name}`]);
+
+      expect((await removeConversationMember(owner.actor, room, c.id)).status).toBe(200);
+      expect(await joinedMembers(owner.actor, room)).not.toContain(await matrixUserId(c.id));
+      await say(owner, room);
+
+      // The member who stayed has not read anything: the second digest counts both messages.
+      const second = await chatMailed(stays, from, 2, groupWaitMs);
+      expect(second.map(m => m.subject)).toEqual([`New message in ${name}`, `2 new messages in ${name}`]);
+      expect((await chatMails(c, from)).map(m => m.subject)).toEqual([`New message in ${name}`]);
+    }, 2_700_000);
   });
+
   describe('Sender never notified of their own message (US1-AS4)', () => {
-    test.skip('A (sender, email enabled) never appears as an email recipient', () => {});
+    test('A (sender, email enabled) never appears as an email recipient', async () => {
+      const mails = await memberTold();
+      expect(mails).toHaveLength(1);
+      expect(mails[0].recipients.map(r => r.toLowerCase())).toEqual([b.email.toLowerCase()]);
+
+      expect((await chatMails(a, since)).map(m => m.subject)).toEqual([]);
+    }, 480_000);
   });
+
+  // PHOENIX GAP: not observable. The case is about the push channel alone, and a push cannot be read: core posts
+  // web-push itself to the `https` endpoint of the subscription, there is no queue and no count of pushes sent
+  // (messaging.support.ts). The e-mail twin of the rule — a recipient with the channel off gets no mail while another
+  // gets theirs — is "direct message produces … no email" in conversation-messages-positive.it-spec.ts.
   describe('A disabled channel produces zero emits for that channel while others proceed (US2-AS5)', () => {
     test.skip('B (push disabled) gets no push while C (default) still does', () => {});
   });
+
+  // PHOENIX GAP: cannot be produced from a spec. A virtual contributor has no session; its chat messages are written
+  // by the server after an engine answers (internal/app/ai_invocation.go), and the local stack runs no engine. The
+  // server leaves out a sender of type `virtual_contributor` or `agent` (chatParticipants in
+  // internal/kind/notification_chat.go); nothing in this suite proves it. Legacy delegated the case to the
+  // guidance-bot suite, which has no Phoenix twin.
   test.skip('VC/guidance-bot sender produces zero notifications (US4-AS1) — delegated, not fabricated here', () => {});
 });
-
