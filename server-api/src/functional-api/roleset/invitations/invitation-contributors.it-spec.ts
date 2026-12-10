@@ -129,10 +129,10 @@ describe('Invitations', () => {
 
   // CM-26: "A deletion removes, all together, the user's invitations, applications, profile, …" (legacy asserted the
   // space's invitation list empty after `deleteUser`).
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): `parkActor(user, SCRUB)` succeeds, but the invitation stays in
-  // `requests(resource)` in state INVITED with `actor: null` — an open invitation to nobody, which the space admin
-  // can still see and nobody can accept. Read three times over 5 s: unchanged.
-  test.skip('should return invitations after user is removed', async () => {
+  // Was a PHOENIX DEFECT until 2026-12-08 (develop 78226a9): after `parkActor(user, SCRUB)` the invitation stayed in
+  // `requests(resource)` in state INVITED with `actor: null`. Gone since Wave 4 (6194fc6): passed twice on the local
+  // stack on 2026-12-10, re-enabled.
+  test('should return invitations after user is removed', async () => {
     const user = await newInvitee();
     const request = (await inviteUser(user)).outcome!.request!;
     expect((await spaceInvitations()).find(i => i.id === request.id)?.state).toEqual(RequestState.Invited);

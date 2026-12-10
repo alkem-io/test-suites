@@ -3,7 +3,7 @@
  * (alkem-io/server#6023; verified against server#4971, client-web#7947; rules ACT-40/41/42).
  *
  * Phoenix: a callout is a post in a space; a transfer would be `movePost(id, parent: <other space>, stage)`, which
- * answers UNAVAILABLE for a cross-container move (PHOENIX GAP, see below). The log is
+ * is served for a cross-container move since Wave 4 (it answered UNAVAILABLE before). The log is
  * `spaceActivity(space)`; an entry is about the callout when its payload `post_id` (or refs) names it.
  * A subspace is promoted to a top-level space with `moveSpace(id, parent: <the platform>)` (FC-SPACE-MOVE-ANY-DEPTH).
  */
@@ -47,10 +47,9 @@ const readLog = async (space: string, role: TestUser = TestUser.GLOBAL_ADMIN) =>
 const hasActivityFor = (log: { entries: { payload: any }[] }, calloutId: string) =>
   log.entries.some(e => refsOf(e as any).includes(calloutId) || e.payload?.post_id === calloutId);
 
-// PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): a callout cannot be moved to another space or
-// subspace — `movePost(id, parent: <other space>)` answers UNAVAILABLE (core log: "movePost transaction:
-// cross-container transfer: unavailable"). The bodies are complete and run as soon as the move is served.
-describe.skip('Activity log follows a transferred callout', () => {
+// Was a PHOENIX GAP until 2026-12-08 (develop 78226a9): `movePost(id, parent: <other space>)` answered UNAVAILABLE.
+// Served since Phoenix Wave 4 (6194fc6): passed twice on the local stack on 2026-12-10, re-enabled.
+describe('Activity log follows a transferred callout', () => {
   let source: ScenarioSpace;
   let target: ScenarioSpace;
   let calloutId = '';
@@ -132,10 +131,9 @@ describe('Activity log follows an L1 space promoted to L0', () => {
   });
 });
 
-// PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): a callout cannot be moved to another space or
-// subspace — `movePost(id, parent: <other space>)` answers UNAVAILABLE (core log: "movePost transaction:
-// cross-container transfer: unavailable"). The bodies are complete and run as soon as the move is served.
-describe.skip('Activity log after a callout is transferred to a private subspace', () => {
+// Was a PHOENIX GAP until 2026-12-08 (develop 78226a9): `movePost(id, parent: <other space>)` answered UNAVAILABLE.
+// Served since Phoenix Wave 4 (6194fc6): passed twice on the local stack on 2026-12-10, re-enabled.
+describe('Activity log after a callout is transferred to a private subspace', () => {
   let space: ScenarioSpace;
   let calloutId = '';
   let before: Awaited<ReturnType<typeof readLog>>;
