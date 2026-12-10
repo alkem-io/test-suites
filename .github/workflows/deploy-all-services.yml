@@ -2,7 +2,7 @@ name: Deploy All Services to Test Environment
 # Moves every service of the Phoenix stack on test to the head of its branch, as the legacy version did for the
 # legacy services: each repository's own deployment workflow is run and waited for.
 #
-#   phoenix     "Build, Push & Deploy" with environment=test and import=never: core, file and collaboration.
+#   server-go   "Build, Push & Deploy" with environment=test and import=never: core, file and collaboration.
 #               import=never is load-bearing: any other value can replace test's databases with legacy data.
 #   client-web  "Build & Deploy to Test on Hetzner": moves alkemio-web-deployment.
 #   documentation  "Build & Deploy to Test on Hetzner" on develop: the documentation site, which stays on test.
@@ -13,15 +13,15 @@ name: Deploy All Services to Test Environment
 # disabled (dev-orchestration phoenix/README.md, "Taking the host over").
 #
 # Manifests, routes, Kratos, Hydra and PostgreSQL are not deployed here (dev-orchestration, phoenix/overlays/test).
-# The nightly moves PostgreSQL to the image phoenix develop needs in cleanup-database.yml, before this runs.
-# Needs PAT_GITHUB_WORKFLOWS with Actions read/write and Contents read on alkem-io/phoenix, alkem-io/client-web
+# The nightly moves PostgreSQL to the image server-go develop needs in cleanup-database.yml, before this runs.
+# Needs PAT_GITHUB_WORKFLOWS with Actions read/write and Contents read on alkem-io/server-go, alkem-io/client-web
 # and alkem-io/documentation.
 
 on:
   workflow_call:
     inputs:
-      phoenix_branch:
-        description: Branch of alkem-io/phoenix to deploy
+      server_go_branch:
+        description: Branch of alkem-io/server-go to deploy
         required: false
         type: string
         default: develop
@@ -37,8 +37,8 @@ on:
         default: develop
   workflow_dispatch:
     inputs:
-      phoenix_branch:
-        description: Branch of alkem-io/phoenix to deploy
+      server_go_branch:
+        description: Branch of alkem-io/server-go to deploy
         required: false
         type: string
         default: develop
@@ -62,9 +62,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: phoenix
+          - repo: server-go
             workflow: build-push-deploy.yml
-            branch: ${{ inputs.phoenix_branch || 'develop' }}
+            branch: ${{ inputs.server_go_branch || 'develop' }}
             args: -f environment=test -f import=never
           - repo: client-web
             workflow: build-deploy-k8s-test-hetzner.yml

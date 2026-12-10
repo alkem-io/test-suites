@@ -52,7 +52,7 @@ jobs:
   # Every database dropped and recreated: each nightly starts on an empty
   # platform. Before the deployment, not after it: Core refuses to start on a
   # database another schema version initialized, so deploying first would fail
-  # whenever phoenix changed its schema. The services stay stopped; the
+  # whenever server-go changed its schema. The services stay stopped; the
   # deployment starts them on the new images.
   cleanup-db:
     needs: acquire-lock
@@ -61,7 +61,7 @@ jobs:
       start_services: false
     secrets: inherit
 
-  # phoenix, client-web and documentation move to the head of develop.
+  # server-go, client-web and documentation move to the head of develop.
   deploy-all-services:
     needs: cleanup-db
     uses: ./.github/workflows/deploy-all-services.yml

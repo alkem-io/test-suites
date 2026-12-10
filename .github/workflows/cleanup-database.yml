@@ -9,8 +9,8 @@ name: Database cleanup
 #
 # Stored files (the file-storage volume) are not touched, as before.
 #
-# When a deployment follows (start_services: false), PostgreSQL also moves to the image phoenix develop needs: the
-# schema calls functions of the native extension in that image, and phoenix's own deployment does not move it on test.
+# When a deployment follows (start_services: false), PostgreSQL also moves to the image server-go develop needs: the
+# schema calls functions of the native extension in that image, and server-go's own deployment does not move it on test.
 
 on:
   workflow_call:
@@ -21,7 +21,7 @@ on:
           have. false leaves them stopped for a deployment that follows: Core
           refuses a database another schema version initialized, so the new
           images must be the first to start on the empty one. PostgreSQL
-          is moved to the image phoenix develop needs.
+          is moved to the image server-go develop needs.
         required: false
         type: boolean
         default: true
@@ -33,7 +33,7 @@ on:
           have. false leaves them stopped for a deployment that follows: Core
           refuses a database another schema version initialized, so the new
           images must be the first to start on the empty one. PostgreSQL
-          is moved to the image phoenix develop needs.
+          is moved to the image server-go develop needs.
         required: false
         type: boolean
         default: true
@@ -56,35 +56,35 @@ jobs:
           chmod 600 "$HOME/.kube/config"
           kubectl config set-context --current --namespace=default
 
-      - name: Check out the phoenix history
+      - name: Check out the server-go history
         if: ${{ !inputs.start_services }}
         uses: actions/checkout@v7
         with:
-          repository: alkem-io/phoenix
+          repository: alkem-io/server-go
           ref: develop
           token: ${{ secrets.PAT_GITHUB_WORKFLOWS }}
-          path: phoenix
+          path: server-go
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: integration/authz/native
 
       # Before anything is stopped: a missing image fails the run and leaves test as it was. The tag is the one
-      # phoenix's build-push-deploy.yml computes for dev and sandbox.
-      - name: Find the PostgreSQL image phoenix develop needs
+      # server-go's build-push-deploy.yml computes for dev and sandbox.
+      - name: Find the PostgreSQL image server-go develop needs
         id: postgres
         if: ${{ !inputs.start_services }}
         env:
           GH_TOKEN: ${{ secrets.PAT_GITHUB_WORKFLOWS }}
         run: |
           set -euo pipefail
-          tag=$(git -C phoenix log --first-parent -1 --format=%H -- integration/authz/native .github/workflows/build-push-postgres.yml)
-          [ -n "$tag" ] || { echo "::error::no PostgreSQL commit found in phoenix"; exit 1; }
+          tag=$(git -C server-go log --first-parent -1 --format=%H -- integration/authz/native .github/workflows/build-push-postgres.yml)
+          [ -n "$tag" ] || { echo "::error::no PostgreSQL commit found in server-go"; exit 1; }
           current=$(kubectl get statefulset postgres -o jsonpath='{.spec.template.spec.containers[?(@.name=="postgres")].image}')
-          echo "PostgreSQL: $current, phoenix develop needs $tag"
+          echo "PostgreSQL: $current, server-go develop needs $tag"
           [ "${current##*:}" != "$tag" ] || exit 0
-          built=$(gh run list --repo alkem-io/phoenix --workflow build-push-postgres.yml --commit "$tag" --status success \
+          built=$(gh run list --repo alkem-io/server-go --workflow build-push-postgres.yml --commit "$tag" --status success \
             --json databaseId --jq length)
-          [ "$built" -gt 0 ] || { echo "::error::phoenix has no successful PostgreSQL build for $tag"; exit 1; }
+          [ "$built" -gt 0 ] || { echo "::error::server-go has no successful PostgreSQL build for $tag"; exit 1; }
           echo "image=${current%:*}:$tag" >> "$GITHUB_OUTPUT"
 
       - name: Scale down services that hold database connections
