@@ -72,16 +72,9 @@ test.afterAll(async () => {
   ]);
 });
 
-// PHOENIX DEFECT: no organisation page renders, so the Account tab cannot be reached. The organisation route
-// reads `NativeOrganizationProfile` (client OrganizationProfile.v2.graphql), which selects
-// `Organization.can { privileges join apply invite message }`; Phoenix 78226a9 answers the whole `node(id)`
-// UNAVAILABLE as soon as `can.invite` is selected, for every viewer (platform admin, organisation admin, a plain
-// user, anonymous), and the client shows "Oops! Looks like something went wrong: unavailable". The seeded rule
-// `(,invite,{INVITE},,)` of `organization` has no read context (specs/019-complete-seed/types/entity_type_config.tsv),
-// and the actor face only answers rules declared for the Actor context (postgres/queries/subtree.sql type_rule).
-// `can.read`, `can.update` and `can.delete` answer the same; `can.message`, `can.join`, `can.apply` are served.
-// The create itself is served: K2-2 seeds its pack with the dialog's own `createCatalogue`.
-test.skip('K2-1 an organisation admin creates a pack on the Account tab; it is stored with its name, description and provider, and counted (PHOENIX DEFECT: every organisation page shows "Oops! … unavailable" — node(id) answers UNAVAILABLE once Organization.can.invite is selected, which NativeOrganizationProfile does — so the Account tab never renders)', async () => {
+// The Account tab opens again since server-go 802cf14 (2026-12-10): `Organization.can`, which the client's
+// NativeOrganizationProfile selects, is served (DEFECT-1, fixed).
+test('K2-1 an organisation admin creates a pack on the Account tab; it is stored with its name, description and provider, and counted', async () => {
   const page = orgAdmin!.page;
   const organization = scenario!.organization;
   expect(

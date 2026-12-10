@@ -5,6 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readSpace, resolveUrl, ResolveState, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
+import { expectNotFoundWithRedirect } from '../helpers/not-found.helper';
 import {
   baseUrl,
   expectMutationAnswered,
@@ -171,9 +172,11 @@ test.describe('W2 journey 3 — create a subspace (L1, then L2) through the UI',
 
       const page = bystander!.page;
       await page.goto(sub.url);
-      // Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found".
-      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-      await expect(page.getByRole('heading', { name, level: 1, exact: true })).toHaveCount(0);
+      // Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found"
+      // behind its redirect dialog.
+      await expectNotFoundWithRedirect(page);
+      // The modal hides the page from the accessibility tree, so the absence check includes hidden elements.
+      await expect(page.getByRole('heading', { name, level: 1, exact: true, includeHidden: true })).toHaveCount(0);
       // The non-member does not hold READ on the subspace, read by its id (the same call that gave the admin READ).
       const direct = await readSpace(sub.id, TestUser.NON_SPACE_MEMBER);
       const node = direct.data?.node as { can?: { read: boolean } } | null | undefined;

@@ -46,8 +46,8 @@ import {
   type WalkUser,
 } from './organization-user-associates.helpers';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -91,12 +91,12 @@ test.afterAll(async () => {
 });
 
 test.describe('US2-AS2 — the invitee answers from the organization profile', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the hero offers Respond to invitation; the dialog names the organization, the offered role (Associate + Admin), the inviter and the message; accepting grants both roles and the Associates tab badges them', async () => {});
 });
 
 test.describe('US2-AS3 — declining leaves the invitee outside the organization', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the invitation is gone from the profile and the invitee is not an associate', async () => {});
 });
 
@@ -163,6 +163,6 @@ test.describe('US2-AS4 — the personal pending list keeps organization invitati
 
 test.describe('US2-AS5 — an offered role that can no longer be granted is withheld, and the invitee is told', () => {
   // Also DEFECT-2: the Associate + Owner invitation this walk starts from is answered NOT_ALLOWED.
-  test.skip(true, DEFECT_1);
+  test.skip(true, `${NOT_PORTED}; also PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is refused NOT_ALLOWED`);
   test('accepting Associate + Owner after the Owner cap filled grants Associate only and shows the withheld sentence', async () => {});
 });

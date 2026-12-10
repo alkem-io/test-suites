@@ -24,7 +24,7 @@
 // role caps and the redirect are covered by the feature's own walks in
 // ../organization-user-associates/ (us1, us5); this file only owns the
 // authorization contract above.
-import { expect, Locator, Page, test } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 import { TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { getUserIdsInRole } from '../organization-user-associates/organization-user-associates.helpers';
 import {
@@ -39,13 +39,6 @@ import { addScenarioAssociate, seedScenarioOrganization } from '../helpers/organ
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
-
-// PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): every organization page crashes to the error page
-// ("Oops! Looks like something went wrong: unavailable"), the Associates tab included. The client's organization
-// read selects `Organization.can.invite`, and Phoenix answers UNAVAILABLE for it (also `can.read`, `can.update`) on
-// an organization, which nulls the whole node. The scenario organization and its associate are seeded below, so
-// the walks are ready to run once the read is served.
-test.skip(true, 'PHOENIX DEFECT: Organization.can.invite answers UNAVAILABLE, so every organization page crashes');
 
 /** The organization roles. */
 const RoleName = { Associate: 'associate', Admin: 'admin', Owner: 'owner' } as const;
@@ -230,6 +223,15 @@ globalSupportTest.describe('Org Associates tab — GLOBAL_SUPPORT probe (R-2 / R
   globalSupportTest(
     '4.2 Row editor: the control is enabled and honoured, never enabled-then-refused (090: gated off is now the regression)',
     async ({ page }) => {
+      // PHOENIX DEFECT (run 2026-12-10, server-go 802cf14, client-web bee054689): Platform Support is offered the row
+      // editor with an enabled Admin switch, but Save is refused with the toast "This is not available. It may not
+      // exist, or you may not have access to it." and the associate is not made an Admin: enabled-then-refused, the
+      // very outcome this case guards against. Compare DEFECT-12 (Support can invite but cannot revoke). The case
+      // could not run before today because no organization page opened (DEFECT-1, fixed).
+      globalSupportTest.skip(
+        true,
+        'PHOENIX DEFECT: Platform Support is offered the row editor with an enabled Admin switch, but Save is refused ("This is not available…") and the role is not granted'
+      );
       await openAssociatesTab(page);
 
       const row = page.getByRole('listitem').filter({ hasText: new RegExp(subject(), 'i') });

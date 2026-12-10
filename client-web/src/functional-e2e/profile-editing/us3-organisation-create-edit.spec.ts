@@ -85,9 +85,6 @@ test.afterAll(async () => {
 /** The creator's platform roles, as the creator's own session reads them. */
 const myPlatformRoles = (): Promise<string[]> => platformRolesOf({ email: creator!.email });
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
-
 const EMPTY_STATE = "You're not associated with any organisations yet.";
 
 /** Expands "Create Organisation", clicks "New Organisation" and returns the dialog. */
@@ -157,14 +154,9 @@ test.describe('W2 journey 7 — an organisation created from User Settings', () 
     ).toBeVisible();
   });
 
-  // PHOENIX DEFECT (DEFECT-1). Run on the local stack 2026-12-07 with the skip lifted: the dialog's
-  // createOrganization was answered without errors, the "Organisation created." toast showed and the browser went
-  // to /organization/<name ID>; that page then showed "Oops! Looks like something went wrong: unavailable"
-  // (NativeOrganizationProfile → UNAVAILABLE), so the organisation's h1 and its "Open organisation settings" link
-  // never rendered. The server-side half of this case (fields stored, creator Associate + Admin) was green. The
-  // walk is not cut down to that half: what the creator is shown after Create is what it is for.
+  // Runs again since server-go 802cf14 (2026-12-10): the organisation page the browser lands on after Create opens
+  // (DEFECT-1, fixed).
   test('H1-2 the user creates an organisation in the dialog; every field is stored and the creator administers it', async () => {
-    test.skip(true, DEFECT_1);
     const page = creatorPage!.page;
     const tagline = `Org tagline ${RUN}`;
     const website = `https://example.org/w2-${RUN}`;
@@ -225,7 +217,6 @@ test.describe('W2 journey 7 — an organisation created from User Settings', () 
   test('H2-1 the creator edits description, location, keywords and capabilities; stored, reloaded, seen anonymously', async ({
     browser,
   }) => {
-    test.skip(true, DEFECT_1);
     const page = creatorPage!.page;
     const desc = `ORG DESC ${RUN}`;
     const desc2 = `ORG DESC EDITED ${RUN}`;

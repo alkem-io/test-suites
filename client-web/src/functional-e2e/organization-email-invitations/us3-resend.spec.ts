@@ -138,7 +138,7 @@ baseTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associates p
   // is refused INVITATION_RESEND_TOO_SOON (probed 2026-12-07).
   baseTest.skip(
     true,
-    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+    'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799); also PHOENIX DEFECT (DEFECT-2): the Associate + Admin invitation is refused NOT_ALLOWED, and PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email, on creation or on resend'
   );
   baseTest(
     'US3-AS1: one click sends exactly one more email naming the resending admin and leaves the row unchanged',

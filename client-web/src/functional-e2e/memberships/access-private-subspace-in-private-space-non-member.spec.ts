@@ -5,7 +5,7 @@ import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
-import { signInSignUpLink } from '../authentication/common-authentication-page-elements';
+import { expectNotFoundWithRedirect } from '../helpers/not-found.helper';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
@@ -92,14 +92,13 @@ test.describe('Space/Subspace Settings Access Control', () => {
         `${baseUrl}/${baseScenario.space.nameId}/challenges/${baseScenario.subspace.nameId}`
       );
 
-      // 3. Verify modal or message about redirecting to closest parent
-      // Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found".
-      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+      // 2. Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found"
+      //    behind its redirect dialog.
+      await expectNotFoundWithRedirect(page);
 
-      // 4. Phoenix's not-found page has no "Go now" redirect to the parent space (the parent is private too, so it
-      //    is not found either): it offers Go to Home and Go back.
-      await expect(page.getByRole('button', { name: /Go to home/i })).toBeVisible();
-      await expect(page.getByRole('button', { name: /Go back/i })).toBeVisible();
+      // 3. The parent Space is private too, so there is no closer page to go to: "Go now" leads home.
+      await page.getByRole('button', { name: 'Go now' }).click();
+      await expect(page).toHaveURL(/\/home$/);
     }
   );
 
@@ -117,18 +116,15 @@ test.describe('Space/Subspace Settings Access Control', () => {
         `${baseUrl}/${baseScenario.space.nameId}/challenges/${baseScenario.subspace.nameId}`
       );
 
-      // 3. Verify "Access Restricted" page is displayed
-      await expect(page.getByText(/Access Restricted/i)).toBeVisible();
+      // 3. A visitor who is not signed in gets the same answer as a non-member (client-web #10762): "Page not found"
+      //    behind the redirect dialog, not the "Access Restricted" page — the server does not say the Space exists.
+      await expectNotFoundWithRedirect(page);
+      await expect(page.getByText(/Access Restricted/i)).toHaveCount(0);
 
-      // 4. Verify "Sign in / Sign up" button is available
-      const signInButton = signInSignUpLink(page);
-      await expect(signInButton).toBeVisible();
-
-      // 5. Verify "Return to dashboard as guest" button is available
-      const guestButton = page.getByRole('link', {
-        name: /Return to Dashboard as guest/i,
-      });
-      await expect(guestButton).toBeVisible();
+      // 4. "Go now" leaves the route; the visitor is still signed out.
+      await page.getByRole('button', { name: 'Go now' }).click();
+      await expect(page).not.toHaveURL(new RegExp(`/${baseScenario.subspace.nameId}`));
+      await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
     }
   );
 });

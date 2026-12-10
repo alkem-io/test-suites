@@ -61,12 +61,13 @@ test.afterAll(async () => {
 });
 
 test.describe('Organization Account Settings', () => {
-  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): every organization page crashes to the error page
-  // ("Oops! Looks like something went wrong: unavailable"). The client's `NativeOrganizationProfile` read selects
-  // `Organization.can { privileges join apply invite message }`, and Phoenix answers UNAVAILABLE for `can.invite`
-  // (also `can.read` and `can.update`) on an organization, for the platform admin and a plain user alike, which
-  // nulls the whole node. The organization itself is created and seeded above.
-  test.skip(true, 'PHOENIX DEFECT: Organization.can.invite answers UNAVAILABLE, so every organization page crashes');
+  // Until server-go 802cf14 (2026-12-10) every organization page crashed to the error page (DEFECT-1:
+  // `Organization.can.invite` answered UNAVAILABLE). That is fixed and the page opens; what keeps this walk skipped
+  // is the scenario, which has not been ported (see the reason below).
+  test.skip(
+    true,
+    'TEST NOT PORTED: the Account tab opens again (server-go 802cf14, 2026-12-10) but lists no hosted Space ("Hosted Spaces 0/0"): the walk expects the scenario Space on the organisation\'s account, and the Phoenix scenario does not put it there (alkem-io/test-suites#799)'
+  );
 
   test(
     'View Organization Account Settings - As Admin',

@@ -52,8 +52,8 @@ import { test } from '@playwright/test';
 const HOSTED_GAP =
   'PHOENIX GAP: User.hosted is not served on an actor node (NativePublicProfileHosted → UNAVAILABLE), so every ' +
   'user profile shows an "Other Resources" tab reading "This content is not available yet." and lists no resource';
-const ORG_DEFECT =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 const CASES = {
   user: [
@@ -87,10 +87,10 @@ test.describe('Public profile resource tabs — user (client-web#10179)', () => 
 });
 
 test.describe('Public profile resource tabs — organisation (client-web#10179)', () => {
-  for (const title of CASES.organisation) test.skip(`${title} (${ORG_DEFECT})`, () => {});
+  for (const title of CASES.organisation) test.skip(`${title} (${NOT_PORTED})`, () => {});
 });
 
 test.describe('Public profile resource tabs — visibility tiers', () => {
   // PT-12 is a user-profile case; every other tier case opens an organisation page.
-  for (const title of CASES.tiers) test.skip(`${title} (${title.startsWith('PT-12 ') ? HOSTED_GAP : ORG_DEFECT})`, () => {});
+  for (const title of CASES.tiers) test.skip(`${title} (${title.startsWith('PT-12 ') ? HOSTED_GAP : NOT_PORTED})`, () => {});
 });
