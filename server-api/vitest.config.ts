@@ -274,6 +274,13 @@ export default defineConfig({
           'src/functional-api/notifications/space/collaboration/posts-comment.it-spec.ts',
           'src/functional-api/notifications/space/collaboration/post-contribution.it-spec.ts',
           'src/functional-api/notifications/space/collaboration/wb-contributions.it-spec.ts',
+          // Applications, joins, organisation mention and message, written the
+          // same day. forum-discussions stays out: every discussion it creates
+          // mails every user on the environment.
+          'src/functional-api/notifications/space/community/application.it-spec.ts',
+          'src/functional-api/notifications/space/community/join-community.it-spec.ts',
+          'src/functional-api/notifications/organization/mention-organization.it-spec.ts',
+          'src/functional-api/notifications/organization/user-to-organization.it-spec.ts',
           'src/functional-api/notifications/organization/associate-email-invitation.it-spec.ts',
           // workspace#065: the live twin of the platform-admin routing table.
           // It reads the STORED platform policy, so it is the nightly probe
