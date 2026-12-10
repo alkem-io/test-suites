@@ -12,9 +12,9 @@
 // Re-checked on the local stack, 2026-12-07 (Phoenix 78226a9, client 60a2f211f):
 // organizations can be created now, so the organization half was revisited.
 //
-// PHOENIX DEFECT (DEFECT-1): AS1 and the organization rows of AS3 are driven
-// through the organization's Associates pending table, and every organization
-// page shows the error page — they stay skipped.
+// DEFECT-1 (every organization page showing the error page) is fixed since server-go 802cf14: AS1 and the
+// organization rows of AS3, driven through the organization's Associates pending table, are ported in full under
+// test-suites#799 and kept skipped on DEFECT-2, DEFECT-11 and the throttle CLIENT GAP below.
 // PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email at
 // all (neither on creation nor on resend), so every "one more email" claim is
 // made on a Space email invitation, where the same request model does mail.
@@ -35,7 +35,19 @@ import { addToSpaceByInvitation, PhoenixErrorCode, registerTestUser, SpaceRole, 
 import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, userStillPresent } from '../helpers/lib-actor.helper';
-import { addOrganizationAssociate, createTestOrganization, type TestOrganization } from '../helpers/organization.helper';
+import {
+  alsoBlockedBy,
+  CLIENT_GAP_THROTTLE,
+  DEFECT_11,
+  DEFECT_2,
+  RESEND_WINDOW,
+} from '../helpers/organization-skip-reasons';
+import {
+  addOrganizationAssociate,
+  createTestOrganization,
+  OrganizationRole,
+  type TestOrganization,
+} from '../helpers/organization.helper';
 import {
   adminToken,
   baseUrl,
@@ -45,6 +57,7 @@ import {
   escapeRegExp,
   lookupRequest,
   mailsTo,
+  organizationInvitationSubject,
   resendEmailInvitationRaw,
   RESEND_TOO_SOON_CODE,
   runSuffix,
@@ -52,10 +65,12 @@ import {
   TestUserManager,
 } from './organization-email-invitations.helpers';
 import { TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { tearDownWalk } from '../organization-user-associates/organization-user-associates.helpers';
 
 baseTest.describe.configure({ mode: 'serial' });
 
 const spaceAdminTest = createPersonaTest(`${TestUser.SPACE_ADMIN}@alkem.io`);
+const orgAdminTest = createPersonaTest(`${TestUser.ORGANIZATION_ADMIN}@alkem.io`);
 
 const address = (label: string) => `us081c-${label}-${runSuffix}@example.com`;
 
@@ -113,12 +128,19 @@ baseTest.beforeAll(async () => {
   const plainAssociate = await registerTestUser({ name: { first: `Us081cPlain${runSuffix}`, last: 'E2E' } });
   plainAssociateEmail = plainAssociate.email;
   await addOrganizationAssociate(organization.id, { id: plainAssociate.id, actor: { session: plainAssociate.session } });
+  // The organization table is walked as ORGANIZATION_ADMIN, an admin of this organization.
+  await addOrganizationAssociate(
+    organization.id,
+    { id: TestUserManager.users.organizationAdmin.id, actor: TestUser.ORGANIZATION_ADMIN },
+    [OrganizationRole.ADMIN]
+  );
   orgInvitation2Id = await createEmailInvitation(organization.id, orgEmail2, globalAdminToken, { message });
 });
 
 baseTest.afterAll(async () => {
-  // PHOENIX GAP: no space deletion — a no-op kept for shape; every handle and address is run-unique.
+  // A no-op for the Space (every handle and address is run-unique); the organization is parked.
   await TestScenarioFactory.cleanUpBaseScenario(scenario);
+  await tearDownWalk({ organizations: [organization] });
 });
 
 const pendingRow = (page: Page, email: string) => page.getByRole('row', { name: new RegExp(escapeRegExp(email)) });
@@ -127,28 +149,100 @@ const resendButton = (page: Page, email: string) =>
 
 // ─── US3-AS1 + US3-AS3 — the organization table ───────────────────────────
 
-baseTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associates pending table', () => {
-  // PHOENIX DEFECT (DEFECT-1): the pending table is on /organization/<nameID>/settings/community, and every
-  // organization page shows the error page "Oops! Looks like something went wrong: unavailable" — the client's
-  // NativeOrganizationProfile query selects `can { … invite … }` and Phoenix answers the node UNAVAILABLE (walked
-  // as an organization admin, 2026-12-07). Behind it two more things stand in the way of these walks: the
-  // invitation offers "Associate + Admin" (DEFECT-2: NOT_ALLOWED), and an organization email invitation sends no
-  // email, on creation or on resend (DEFECT-11), so "exactly one more email" cannot hold. Through the API the
-  // organization resend itself answers: the first `resendInvitation` succeeds, a second one inside the interval
-  // is refused INVITATION_RESEND_TOO_SOON (probed 2026-12-07).
-  baseTest.skip(
-    true,
-    'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799); also PHOENIX DEFECT (DEFECT-2): the Associate + Admin invitation is refused NOT_ALLOWED, and PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email, on creation or on resend'
-  );
-  baseTest(
+/** The sonner error toast for a refused resend. */
+const THROTTLED_TOAST = 'Already resent recently — try again in a few minutes';
+const orgTableUrl = () => `${baseUrl}/organization/${organization.nameID}/settings/associates`;
+const orgEmail = address('org');
+let orgInvitationId = '';
+/** The platform admin's mail-window constant (RESEND_WINDOW): the server-go interval, in seconds. */
+const SERVER_GO_RESEND_WINDOW_SECONDS = 300;
+
+orgAdminTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associates pending table', () => {
+  // Ported in full from d0a79b7 and kept skipped. The pending table is /organization/<handle>/settings/associates
+  // and renders now (DEFECT-1 is fixed). What stands in the way: the invitation offers "Associate + Admin"
+  // (DEFECT-2: NOT_ALLOWED); an organization email invitation sends no email, on creation or on resend (DEFECT-11),
+  // so "exactly one more email" cannot hold; and the throttle toast is not readable (CLIENT GAP). Through the API the
+  // organization resend itself answers: the first `resendInvitation` succeeds, a second one inside the interval is
+  // refused INVITATION_RESEND_TOO_SOON (probed 2026-12-07).
+  orgAdminTest(
     'US3-AS1: one click sends exactly one more email naming the resending admin and leaves the row unchanged',
-    async () => {}
+    async ({ page }) => {
+      orgAdminTest.skip(true, alsoBlockedBy(DEFECT_11, DEFECT_2));
+      orgAdminTest.setTimeout(240_000);
+      orgInvitationId = await createEmailInvitation(organization.id, orgEmail, globalAdminToken, {
+        roles: [OrganizationRole.ASSOCIATE, OrganizationRole.ADMIN],
+        message: `US3 resend ${runSuffix}`,
+      });
+      await settledMailsTo(orgEmail, 1);
+      const before = await lookupRequest(organization.id, orgInvitationId, globalAdminToken);
+      const mailsBefore = (await mailsTo(orgEmail)).length;
+
+      await page.goto(orgTableUrl());
+      await expect(pendingRow(page, orgEmail)).toBeVisible({ timeout: 20_000 });
+      await resendButton(page, orgEmail).click();
+      await expect(page.getByText('Invitation email sent again')).toBeVisible({ timeout: 15_000 });
+
+      const mails = await settledMailsTo(orgEmail, mailsBefore + 1);
+      expect(mails).toHaveLength(mailsBefore + 1);
+      // The sink lists newest first and the original invitation mail is in the same mailbox, so the resent mail is
+      // identified by what distinguishes it: it names the resending admin as the inviter (the original names the
+      // platform admin who created the invitation).
+      const resendingAdmin = TestUserManager.users.organizationAdmin.displayName;
+      const resent = mails.find(m => decodeMailBody(m.body).includes(resendingAdmin));
+      expect(resent, 'a mail naming the resending admin as the inviter').toBeDefined();
+      expect(resent?.subject).toEqual(organizationInvitationSubject(organization.displayName));
+      const body = decodeMailBody(resent?.body);
+      expect(body).toContain('Associate + Admin');
+      expect(body).toContain(`US3 resend ${runSuffix}`);
+
+      // The row is exactly what it was.
+      const after = await lookupRequest(organization.id, orgInvitationId, globalAdminToken);
+      expect(after).toEqual(before);
+    }
   );
-  baseTest(
+
+  orgAdminTest(
     'US3-AS3: a second click on the same row is refused with the readable message and sends nothing; another address is independent',
-    async () => {}
+    async ({ page }) => {
+      orgAdminTest.skip(true, alsoBlockedBy(DEFECT_11, CLIENT_GAP_THROTTLE));
+      orgAdminTest.setTimeout(240_000);
+      const mailsBefore = (await mailsTo(orgEmail)).length;
+
+      await page.goto(orgTableUrl());
+      await expect(pendingRow(page, orgEmail)).toBeVisible({ timeout: 20_000 });
+      await resendButton(page, orgEmail).click();
+      await expect(page.getByText(THROTTLED_TOAST)).toBeVisible({ timeout: 15_000 });
+      expect(await settledMailsTo(orgEmail, mailsBefore)).toHaveLength(mailsBefore);
+
+      // A different address has its own interval (`orgEmail2`, Associate only, made in beforeAll).
+      const otherBefore = (await mailsTo(orgEmail2)).length;
+      await resendButton(page, orgEmail2).click();
+      await expect(page.getByText('Invitation email sent again')).toBeVisible({ timeout: 15_000 });
+      expect(await settledMailsTo(orgEmail2, otherBefore + 1)).toHaveLength(otherBefore + 1);
+    }
   );
-  baseTest('US3-AS3: after the window the same address can be resent again', async () => {});
+
+  orgAdminTest(
+    'US3-AS3: after the window the same address can be resent again',
+    { tag: '@local-stack' },
+    async ({ page }) => {
+      // The legacy walk waited out an env-set cooldown (PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS). server-go has
+      // one fixed 300 s interval in platform config, so a walk can never wait it out.
+      orgAdminTest.skip(true, alsoBlockedBy(RESEND_WINDOW, DEFECT_11));
+      orgAdminTest.setTimeout(150_000 + SERVER_GO_RESEND_WINDOW_SECONDS * 1000);
+      const mailsBefore = (await mailsTo(orgEmail)).length;
+
+      // The earlier tests claimed this address's window; let it lapse.
+      // eslint-disable-next-line no-restricted-syntax -- the server's resend interval (message_budgets.invitation-resend-interval) must lapse
+      await page.waitForTimeout(SERVER_GO_RESEND_WINDOW_SECONDS * 1000 + 3_000);
+
+      await page.goto(orgTableUrl());
+      await expect(pendingRow(page, orgEmail)).toBeVisible({ timeout: 20_000 });
+      await resendButton(page, orgEmail).click();
+      await expect(page.getByText('Invitation email sent again')).toBeVisible({ timeout: 15_000 });
+      expect(await settledMailsTo(orgEmail, mailsBefore + 1)).toHaveLength(mailsBefore + 1);
+    }
+  );
 });
 
 // ─── US3-AS2 — the Space table ────────────────────────────────────────────
@@ -291,7 +385,7 @@ baseTest.describe('US3-AS6 — the original inviter was deleted', () => {
       // Ported onto a Space email invitation, like AS4: the legacy walk used an organization invitation offering
       // Admin, which Phoenix can neither create (DEFECT-2) nor mail (DEFECT-11); the rule under test — a resend
       // survives the inviter's deletion and does not rewrite the inviter — is the shared request model's.
-      // Deletion is Phoenix's `parkActor` (SCRUB), as the platform admin.
+      // Deletion is server-go's `parkActor` (KEPT: SCRUB is refused since server-go 6d333e2), as the platform admin.
       const goneAdmin = await registerTestUser({ name: { first: `GoneAdmin${runSuffix}`, last: 'E2E' } });
       await addToSpaceByInvitation(
         spaceId,

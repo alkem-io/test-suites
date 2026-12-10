@@ -107,3 +107,18 @@ Shared fixtures (org creation, role assignment, invitation helpers, the
 **Open questions.** **OQ-1:** a comment on #356 (2026-08-24) says the feature is "intentionally email-only". server#4100's ACs, ruling R17 (2026-09-03) and the code all send **email, in-app and push** (`spaceAdminInvitationOutcome`), and `organization-invitations.it-spec.ts:415-418,688-696` already assert in-app rows. The code implements all three channels, and UO-1/UO-2 pin in-app, so product must confirm. **OQ-2:** #356 row 4 says user "reject was not implemented". The code emits `SPACE_ADMIN_USER_COMMUNITY_INVITATION_DECLINED` (server#6467), the notifications service has a template for it (`user.space.community.invitation.declined.js`), and client-web has copy. UO-2 pins what ships. If product rules otherwise, the expectation flips and the story text needs correcting either way.
 
 **What is proven, and what is not.** Before this extension no system-level test showed that a Space admin hears anything when a *user* answers an invitation; R76's N2 "no double-send — verified" rested on the organization arm and unit mocks. UO-1 to UO-3 now prove, on a local stack and over the real queue, that the user outcome events reach every admin by email and in-app, that "joined" is suppressed only on the invited Space, and that the welcome survives. Push delivery, the bell's rendering and the migration's effect on existing users' settings remain unproven by automation.
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| SI-AS1 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS1 an org admin with zero pending invitations sees the explanatory empty state | passes live |
+| SI-AS2 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS2 the row shows Space, invited-by, role "Member + Lead" and the message; accepting grants both roles | passes live |
+| SI-AS3 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS3 declining removes the row… | passes live |
+| SI-AS4 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS4 the row lists the root Space and every intermediate Space… | passes live |
+| SI-AS6 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS6 after switching "Allow Spaces to invite this organisation" off… | passes live |
+| SI-AS7 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS7 accepting after both Lead places are taken grants Member only and reports the withheld Lead | passes live |
+| SI-AS8a | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS8a navigating to the Invitations tab redirects away from Settings entirely | passes live |
+| SI-AS8b | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS8b revoke from Member Organisations succeeds | kept skipped — CLIENT GAP: no Revoke on the pending organisation row |

@@ -1737,3 +1737,22 @@ Follow-ups: hosted Spaces in Other Resources (alkem-io/server#6695); opening the
 | 1.4     | 2026-10-21 | workspace#089: PT-1/PT-4/PT-6 un-skipped (PUBLIC arrange); visibility-tier and guest walks PT-7..PT-12; hostedResources it-spec mapped | forge implementer |
 | 1.5     | 2026-10-21 | workspace#089: PT-13 (org with only non-PUBLIC packs); closed hub card + account-traversal validation rows; user-account PUBLIC pack and VC rows | forge implementer |
 | 1.6     | 2026-10-22 | workspace#089 challenge (test-suites#681): user-account rows now hold every tier (US2-AS4) and assert the PUBLIC VC card (US1-AS7; the 1.5 VC row did not exist); PT-7 / PT-11 pin "never shown, not even briefly" (US4-AS4) with PT-10 as positive control | qa-pr-challenger |
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| PT-4 | `user-profile/profile-resource-tabs.spec.ts` › PT-4 an organisation that leads and owns a pack and a hub sees three tabs… (visitor; hub aside) | passes live |
+| PT-4h | `user-profile/profile-resource-tabs.spec.ts` › PT-4h a registered visitor is shown the organisation hub under Custom Homepages (split from PT-4) | kept skipped — behaviour difference: `hosted.homepages` is empty for a visitor (needs a ruling) |
+| PT-4o | `user-profile/profile-resource-tabs.spec.ts` › PT-4o the organisation's own admin sees three tabs… | passes live |
+| PT-5 / PT-5o | `user-profile/profile-resource-tabs.spec.ts` › PT-5 / PT-5o an organisation with nothing sees only All Memberships | passes live |
+| PT-6 / PT-6o | `user-profile/profile-resource-tabs.spec.ts` › PT-6 / PT-6o a member, not a lead, owning a VC lands on All Memberships… | passes live |
+| PT-7 | `user-profile/profile-resource-tabs.spec.ts` › PT-7 an unrelated registered visitor sees only the PUBLIC pack… | passes live |
+| PT-8 | `user-profile/profile-resource-tabs.spec.ts` › PT-8 an associate who holds no Space role sees the PUBLIC and ACCOUNT packs and the ACCOUNT VC card… | passes live |
+| PT-9 | `user-profile/profile-resource-tabs.spec.ts` › PT-9 an organisation admin sees the PUBLIC and ACCOUNT packs and the VC | passes live |
+| PT-9h | `user-profile/profile-resource-tabs.spec.ts` › PT-9h an organisation admin also sees the HIDDEN pack (split from PT-9) | kept skipped — behaviour difference: a HIDDEN pack is never listed (needs a ruling) |
+| PT-13 | `user-profile/profile-resource-tabs.spec.ts` › PT-13 an organisation whose account owns only an ACCOUNT and a HIDDEN pack shows a visitor no Other Resources tab | passes live |
+| PT-10 | `user-profile/profile-resource-tabs.spec.ts` › PT-10 a guest sees the sign-up notice and no Other Resources… | passes live |
+| PT-11 | `user-profile/profile-resource-tabs.spec.ts` › PT-11 the guest notice goes away once the guest signs in as an associate… | passes live |

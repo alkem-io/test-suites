@@ -23,8 +23,10 @@ import {
  *   `collaboration.calloutsSetId` are the space id (roles are set on the space, posts are created under it);
  * - `nameId` is the space's `handle`;
  * - callouts are posts (`collaboration.callout*Id` are post ids);
- * - PHOENIX GAP: organizations cannot be created, so `organization` is an empty placeholder and spaces are hosted on
- *   the admin persona's account; spaces cannot be deleted, so `cleanUpBaseScenario` is a no-op.
+ * - `organization` is an empty placeholder (the scenario does not create one: `seedScenarioOrganization` in
+ *   client-web does). Spaces are hosted on the admin persona's account, or on `config.account` when a walk passes
+ *   an organization's account (`seedOrganizationHostedScenario`); `cleanUpBaseScenario` is a no-op (`deleteSpace`
+ *   exists in the lib, a walk that must remove its Spaces calls it).
  */
 
 export const SpacePrivacyMode = { Public: 'PUBLIC', Private: 'PRIVATE' } as const;
@@ -69,8 +71,10 @@ export type TestScenarioSpaceConfig = {
 
 export type TestScenarioConfig = {
   name: string;
-  /** PHOENIX GAP: ignored — organizations cannot be created yet. */
+  /** Ignored: the scenario does not create an organization (see `account`). */
   organization?: unknown;
+  /** The account that hosts the top-level space (an organization's, once it holds the harness plan). */
+  account?: string;
   space?: TestScenarioSpaceConfig;
   /** PHOENIX GAP: ignored — packs, VCs and forum discussions are not created by the scenario yet. */
   innovationPack?: unknown;
@@ -270,6 +274,7 @@ export class TestScenarioFactory {
     if (config.space) {
       const built = await PhoenixScenarioFactory.createBaseScenario({
         name: config.name,
+        account: config.account,
         space: toPhoenixConfig(config.space, config.name, 0),
       });
       const l0 = built.space!;
@@ -285,12 +290,12 @@ export class TestScenarioFactory {
     return model;
   }
 
-  /** Organization-only scenario. PHOENIX GAP: organizations cannot be created; returns the empty placeholder. */
+  /** Organization-only scenario: returns the empty organization placeholder (a walk seeds a real one itself). */
   static async createBaseScenarioOrganization(config: TestScenarioConfig): Promise<OrganizationWithSpaceModel> {
     return this.createBaseScenario({ name: config.name });
   }
 
-  /** PHOENIX GAP: spaces and organizations cannot be deleted yet. */
+  /** A no-op: the walk that created Spaces or organizations removes them (`deleteSpace`, `parkActor`). */
   static async cleanUpBaseScenario(_model?: OrganizationWithSpaceModel): Promise<void> {
     return;
   }

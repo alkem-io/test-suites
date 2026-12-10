@@ -1591,3 +1591,12 @@ The four red runs left their Spaces behind on purpose; the `afterEach` sweep rem
 - Authorization properly enforced
 - UI feedback clear for all actions
 - Form validation prevents invalid data submission
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| SC-1.4 | `space/organization-space-create.spec.ts` › 1.4 Create Space from Organization - With Tutorials Enabled | passes live |
+| SC-1.14 | `space/organization-space-create.spec.ts` › 1.14 Create Space from Organization - Successfully Creates New Space | passes live |

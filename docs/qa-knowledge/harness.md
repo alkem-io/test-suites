@@ -4,6 +4,69 @@ Where suites live, standing tooling gaps, environment quirks, and gotchas
 discovered while designing/implementing plans. Correct stale entries in
 place; cite this file instead of rediscovering a gap.
 
+## The server is server-go (Phoenix) since 2026-12-03 — read this first
+
+Established 2026-12-10, test-suites#799 design run. Pins: test-suites `27f5430`, server-go `origin/develop` `8483734`, client-web `65fec90`.
+
+**Most sections below date from before 2026-12-03.** They describe the legacy NestJS server (`roleSetId`, `eventOnInvitation`, `authorizationPolicyReset*`, MailSlurper page 1, `@AfterLoad`) unless a row says it was re-verified on server-go. Before citing such a row, check that it still holds on server-go.
+
+### Harness gotchas
+- **`parkActor` is KEPT-only** since server-go `6d333e2` (2026-12-09). `SCRUB` answers `SCRUB_NOT_AVAILABLE` (`schema/actors.graphql:137`, `resolver/mutation_actor_lifecycle.go:17-18`), and `restoreActor` answers `RESTORE_NOT_AVAILABLE`.
+  - The lib's `parkActor` defaulted to `SCRUB` (`lib/src/domain/organizations.ts:179`), so every teardown that parks a user or an organisation failed on develop builds after `802cf14`: `tearDownWalk`, `deleteOrganizationIfPresent`, the contact-leads org park, and the account-deletion helpers.
+  - The client already sends `KEPT` (`NativeAdminOrganizations.v2.graphql:36`).
+  - Parking also parks the actor's account, and VCs and accounts can be parked.
+- **The legacy scenario adapter** (`lib/src/legacy/scenario.ts`) returns an **empty organisation placeholder** and hosts every Space on the creator's account. A walk that needs "the scenario Space on the organisation" or "the organisation leads the Space" must seed it itself (test-suites#799 build sheet H-1).
+- **`deleteSpace` exists** (`schema/spaces_move.graphql:2`), although the lib's `cleanUpBaseScenario` is still a no-op. **`Organization.hosted` is on the actor face** since server-go `f0379f3` (`internal/app/boot.go:751`). The HOSTED_GAP skips predate it: re-probe them.
+- **Empty-body detection:** `rg -U '=> \{\s*\}\)'` catches both sync and async placeholders. The 2026-12-03 port also made **loop-generated** placeholders (`for (const title of CASES.x) test.skip(title, () => {})`, in `profile-resource-tabs.spec.ts`), which a per-title grep misses.
+- **Port-and-keep-skipped pattern:** keep the full body and put `test.skip(true, REASON)` as the test's first statement (`authz-admin-guard/org-associates-authorization.spec.ts` › 4.2). A case "passing" in 0.0 s after a skip is lifted has a placeholder body.
+
+### Learned while porting the organisation cases (test-suites#799, 2026-12-10)
+- **KEPT parking (the teardown default since H-0) hides the actor completely.** Probe P-1: after `parkActor(id, KEPT)` the organisation or user reads as `node(id) = null` for the platform admin, `members(<org>)` answers FORBIDDEN, `requests(<org>)` NOT_FOUND, `lookupByName` VALIDATION; the handle and the display name can be created again. So a KEPT teardown leaves no residue that a later walk's exact-count oracle can see. An organisation that still **hosts** a Space or an agent cannot be parked (`ACCOUNT_DELETION_BLOCKED`; `CONFLICT` before server-go Wave 5, test-suites#803): `seedOrganizationHostedScenario` leaves its organisation behind (run-unique names).
+- **An organisation that hosts a Space is already Member and Lead of it.** Inviting it answers `ALREADY_MEMBER` (probe, 2026-12-10); `setRoles(space, org, ['member'])` takes the Lead away (the old `clearHostLead`). `createSpace({ account: <organisation account> })` works for the platform admin once the account holds the harness plan (probe P-2).
+- **`Organization.hosted` is served and tier-filtered** (probe P-3): anonymous and unrelated registered viewers see PUBLIC packs only, associates and admins the account's PUBLIC and ACCOUNT packs, agents and homepages. A HIDDEN pack is never listed, to anyone. `hosted.spaces` lists a private hosted Space's id to every viewer (the client resolves no name from it).
+- **A pending Lead invitation does not block `setRoles`** (probe P-4): a Space admin can fill both Lead places while an organisation's Member + Lead invitation is pending; the accept then answers `withheldRoles: [{ role: 'lead', reason: 'ROLE_LIMITS' }]` and grants Member only.
+- **The client and server-go disagree on lifecycle event case.** `availableEvents` are lowercase (`approve`, `reject`, `cancel`); the client gates its row actions on `APPROVE` / `REJECT` / `CANCEL`. Every pending-request action in the organisation Associates tab and in Space settings › Member Organisations is therefore missing (see deferred.md). Check this first when a UI "decide / revoke" walk finds only a View button.
+- **The client maps some refusals from message text, server-go sends codes only.** `CONFLICT "conflict"` / `VALIDATION "invalid"` fall to the global toast ("Operation not allowed" / "Input validation error"): the row editor's role-limit copy and the Membership tab's stale-leave copy never show.
+- **Notification oracles on server-go** (probe P-5): an application mails and notifies every organisation admin once (`organization_associate_application`, subject "<applicant> applied to associate with <organisation>", no note in the body); an approval notifies the applicant (`user_membership_organization_associate_application_decided`, mail "...was approved") and mails/notifies the other admins (`organization_admin_associate_joined`); a rejection mails "...was declined"; an organisation with no admin mails the configured support address once with "This organisation currently has no administrators." and no admin gets an in-app row. Read mail with `markMailbox()` + `waitForMails({ to, subject, since })`.
+- **Direct-message email is debounced by platform config on server-go** (`db/schema.sql:5841`, quiet 300 s, max 1800 s, no env override): a walk that asserts a digest takes about 35 minutes (C3-2).
+- **Run mechanics.** Give every Playwright run its own relative `PW_AUTH_DIR`, git-ignored (a `.auth-<tag>` entry in `.git/info/exclude`): an absolute path lands inside the checkout. A pipe into `grep`/`tail` buffers the log until the run ends.
+
+### Organisation rules on server-go (`db/schema.sql` at `8483734`)
+- **Roles** (`credential_allowed_role`, lines 6000-6002):
+  - `associate` enters only by `apply` or `invite`; there is no direct grant;
+  - `admin` (max 6) and `owner` (min 1, max 3) have **no `invite` entry mode** and **require `associate`**.
+  - Consequences: an invitation offering Admin or Owner is refused `NOT_ALLOWED` (DEFECT-2), and "an Admin who is not an associate" cannot exist.
+- **An organisation enters a Space by invitation only.** There is no direct grant at any level (lines 6050-6058, `never`).
+  - The organisation Lead cap is 2 on a top-level Space and **9 on a subspace** (6051). The legacy server was fixed to 2 on a subspace.
+  - **Pending Lead offers hold a place** (server-api `invitation-organization.it-spec.ts` › "a third lead organisation is refused while two leads or offers stand").
+  - An invitation to a subspace joins the whole chain (`MembershipRequest.wouldJoin`).
+- **A platform admin cannot accept or reject an organisation's Space invitation.** This is deliberate (`internal/kind/notification_templates.go:194`) and pinned by `invitation-organization.it-spec.ts:124`. The admin can still take the invitation back.
+- **`org_settings` shape** (line 5790): `{ membership: { allow_space_invitations }, allow_domain_join, allow_applications, contribution_roles_publicly_visible, security{…} }`. A missing key reads as the declared default.
+- **The invitation resend interval is 300 s per recipient**, declared in platform config (line 5967, `message_budgets.invitation-resend-interval`). No env knob was found.
+  - Refusal code: `INVITATION_RESEND_TOO_SOON` (`internal/app/membership_invite.go:29`).
+  - The client shows its readable toast only for `ROLESET_INVITATION_RESEND_THROTTLED`.
+- **An organisation email invitation sends no mail** (DEFECT-11). `notification_intake.sql:119` joins `space`, so the invitation mail is drafted only for a Space.
+- **Platform Support:** server-go emits **no `PLATFORM_SUPPORT_SELF_TARGET`** code. Support cannot give itself a role (server-api `support-org-community-scope` › "it cannot give itself a role"), and today it cannot promote, approve or revoke on an organisation either (same file › "today: …").
+- **Organisation notification purposes** (`internal/kind/notification_membership.go:46-63`):
+  - `organization_associate_application` (to admins; with `.Support` when the organisation has no admins);
+  - `organization_admin_associate_joined`;
+  - `user_membership_organization_associate_application_decided` (to the applicant);
+  - `organization_admin_associate_invitation_response`;
+  - `organization_invited_to_space`.
+
+### Client ↔ server-go operation names worth pinning (client-web `65fec90`)
+| Operation | Where |
+|---|---|
+| `V2OrganizationMembershipsTab` | organisation Membership tab |
+| `V2Leave` | `leave(resource, actor, role)`; the organisation tab passes `actor: <org>` |
+| `V2SaveOrganizationSettings` | organisation Settings tab |
+| `InviteToSpaceCommunity` | also the organisation invite dialog |
+| `SpaceCommunityCandidates` | invite dialog search |
+| `SetSpaceCommunityRoles` | Associates row editor |
+| `ResendMembershipInvitation` | resend an invitation |
+| `NativeOrganizationProfile` | organisation profile page |
+| `NativePublicProfileHosted` | profile "Other Resources" |
+
 ## Where things live
 
 - Server-API functional specs: `server-api/src/functional-api/<domain>/*.it-spec.ts` (vitest, ESM).
@@ -106,7 +169,7 @@ place; cite this file instead of rediscovering a gap.
 
 - **Seeding account resources (VC, Template Pack, Custom Homepage) on a fresh account needs a licence plan first.** A new account's entitlements for `ACCOUNT_VIRTUAL_CONTRIBUTOR`, `ACCOUNT_INNOVATION_PACK` and `ACCOUNT_INNOVATION_HUB` all have limit 0. `ACCOUNT_LICENSE_PLUS` grants VC 3, pack 3 and hub 1 (server seed migration `1764590884533`). `TestScenarioFactory` assigns it to the scenario organisation, `globalAdmin` and `spaceAdmin` accounts **only**. For a throwaway user's account, call `getLicensePlanByName('ACCOUNT_LICENSE_PLUS')` + `assignLicensePlanToAccount(accountId, id)` before `createInnovationPack` / `createVirtualContributor`. Delete those resources before the user or organisation: they are account-deletion blockers. 2026-10-15.
 - **Innovation hubs have no `lib` wrapper.** The generated SDK op `CreateInnovationHub` (and `DeleteInnovationHub`) is in `lib`, but the wrapper only exists in `server-api/.../innovation-hub/innovation-hub-params.ts`. That wrapper is the template for calling `getGraphqlClient().CreateInnovationHub(...)` from client-web. It needs a unique lowercase `subdomain`. 2026-10-15.
-- **A scenario's host organisation is MEMBER and LEAD of its L0 at creation.** `organization-space-membership.helpers.ts › clearHostLead` removes the Lead, and `orgIsLeadOf` / `orgIsMemberOf` read it back. `lib` has no `removeRoleFromOrganization`. 2026-10-15.
+- **A scenario's host organisation is MEMBER and LEAD of its L0 at creation.** `organization-space-membership.helpers.ts › clearHostLead` removes the Lead, and `orgIsLeadOf` / `orgIsMemberOf` read it back. `lib` has no `removeRoleFromOrganization`. 2026-10-15. **Stale on server-go (2026-12-10):** a scenario Space is hosted on the creator's account, not on an organisation, so there is no host organisation. `clearHostLead` is a no-op until #799's H-1 makes it real. To remove an organisation from a Space, call `leave(space, admin, org)`; it cascades to the subtree.
 - **"Record is gone" oracle over GraphQL (no DB): `lookup.authorizationPolicy(ID)` as the Platform Operations Admin.**
   - Nearly every entity row owns one `authorization_policy` row. A policy that still resolves after its owner's delete is the observable form of an orphan.
   - The resolver (`lookup.resolver.fields.ts:292-309`) loads the row **before** it checks `PLATFORM_OPERATIONS_ADMIN`. A token without POA therefore gets `ENTITY_NOT_FOUND` for a missing id and FORBIDDEN for an existing one, so a "gone" assertion made with the wrong token passes vacuously.
@@ -229,7 +292,7 @@ place; cite this file instead of rediscovering a gap.
 ### Contributors callout and CRD cards (established 2026-10-02, test-suites#641)
 
 - **New L0 scenario spaces are PRIVATE.** A walk with an anonymous or non-member viewer must set `settings: { privacy: { mode: SpacePrivacyMode.Public } }` in the scenario config, or call `updateSpaceSettings` with `privacy.mode: PUBLIC` — on the subspace too. An anonymous visitor on a private space is redirected to `/about`.
-- **`createOrganization` makes the creating admin an ASSOCIATE** of the new organisation, so every fixture organisation starts with an associates count of 1. Use `removeRoleFromUser(admin, ASSOCIATE, org roleSet)` (now in `lib` `baseFunctions`) to reach a real 0.
+- **`createOrganization` makes the creating admin an ASSOCIATE** of the new organisation, so every fixture organisation starts with an associates count of 1. Use `removeRoleFromUser(admin, ASSOCIATE, org roleSet)` (now in `lib` `baseFunctions`) to reach a real 0. **server-go (2026-12-10):** the creator is still associate + admin. To reach 0, call `setRoles(org, creator, ['associate'])` and then `leave(org)`: an admin's `leave` is refused, so the role is dropped first (`organization-space-invitations.helpers.ts › removeCreatorFromOrganization`).
 - **The server caps a profile tagline at 128 characters** (`maxLength`); longer values are rejected, not truncated.
 - **CRD tag rows (`CollapsibleTagList`) are lists of `listitem`s with a "+N" chip button named "Show N more"**; there is no `title` attribute. The cut-pill tooltip is a Radix tooltip on the inner badge `span` — hover the span, and press Escape to close it (moving the mouse away does not). The "+N" chip opens a portalled popover (`[data-radix-popper-content-wrapper]`) listing the hidden tags.
 - **Measure a card grid on its top-level items only** (`region.getByRole('list').first()` → `:scope > li`): every card also contains a nested tag list and an aria-hidden measuring mirror.

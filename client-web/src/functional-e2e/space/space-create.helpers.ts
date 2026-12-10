@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { readSpace, readSpacePosts, readViewerHosted, resolveUrl, ResolveState, TestUser } from '@alkemio/tests-lib';
+import { readHostedOnAccount, readSpace, readSpacePosts, readViewerHosted, resolveUrl, ResolveState, TestUser } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
 import { baseUrl, contentFeed } from '../helpers/space-access.helper';
 
@@ -15,12 +15,28 @@ export const spaceIdByHandle = async (handle: string): Promise<string | undefine
 };
 
 /**
- * The Space the dialog created exists on the server with EXACTLY what the user typed, as a top-level space hosted
- * by the platform admin's own account (Phoenix: `accountId` is the admin persona's account). Returns its id.
+ * The account a user or organization hosts from, as the platform admin reads it: its id and the ids of the Spaces it
+ * hosts. `host` is an organization (or user) id; without it, the platform admin's own account is read.
+ */
+const hostedSpacesOf = async (host?: string): Promise<{ id: string | undefined; spaceIds: string[] }> => {
+  if (!host) {
+    const own = must(await readViewerHosted(TestUser.GLOBAL_ADMIN), 'admin hosted spaces').viewer.account;
+    return { id: own?.id, spaceIds: own?.hosted.spaces.map(space => space.id) ?? [] };
+  }
+  const node = must(await readHostedOnAccount(host, TestUser.GLOBAL_ADMIN), `hosted on ${host}`).node as {
+    account?: { id: string; hosted: { spaces: { id: string }[] } } | null;
+  } | null;
+  return { id: node?.account?.id, spaceIds: node?.account?.hosted.spaces.map(space => space.id) ?? [] };
+};
+
+/**
+ * The Space the dialog created exists on the server with EXACTLY what the user typed, as a top-level space hosted by
+ * `accountId`: the platform admin's own account (the user path) or, with `host` (an organization id), that
+ * organization's account (test-suites#799, H-7). Returns its id.
  */
 export const expectCreatedSpaceRecord = async (
   handle: string,
-  expected: { displayName: string; accountId: string; tagline?: string }
+  expected: { displayName: string; accountId: string; tagline?: string; host?: string }
 ): Promise<string> => {
   const id = await spaceIdByHandle(handle);
   expect(id, `Space '${handle}' on the server`).toBeTruthy();
@@ -33,9 +49,9 @@ export const expectCreatedSpaceRecord = async (
   expect(space.depth).toBe(0);
   expect(space.about.displayName).toBe(expected.displayName);
   if (expected.tagline !== undefined) expect(space.about.tagline).toBe(expected.tagline);
-  const hosted = must(await readViewerHosted(TestUser.GLOBAL_ADMIN), 'admin hosted spaces').viewer.account;
-  expect(hosted?.id, 'host account of the new Space').toBe(expected.accountId);
-  expect(hosted?.hosted.spaces.map(s => s.id), 'the host account lists the new Space').toContain(id);
+  const hosted = await hostedSpacesOf(expected.host);
+  expect(hosted.id, 'host account of the new Space').toBe(expected.accountId);
+  expect(hosted.spaceIds, 'the host account lists the new Space').toContain(id);
   return id!;
 };
 
@@ -63,18 +79,16 @@ export const expectTutorialCalloutsRendered = async (
 };
 
 /**
- * After the UI delete, the Space is gone server-side and its About route no longer resolves.
- * PHOENIX GAP: Phoenix serves no deleteSpace yet, so the walks that delete are skipped.
+ * After the UI delete, the Space is gone server-side and its About route no longer resolves. `host` (an organization
+ * id) reads that organization's account instead of the platform admin's own.
  */
 export const expectSpaceGone = async (
   page: Page,
   handle: string,
-  created: { spaceId: string; accountId: string }
+  created: { spaceId: string; accountId: string; host?: string }
 ): Promise<void> => {
-  const hosted = must(await readViewerHosted(TestUser.GLOBAL_ADMIN), 'admin hosted spaces').viewer.account;
-  expect(hosted?.hosted.spaces.map(s => s.id), 'the host account no longer lists the Space').not.toContain(
-    created.spaceId
-  );
+  const hosted = await hostedSpacesOf(created.host);
+  expect(hosted.spaceIds, 'the host account no longer lists the Space').not.toContain(created.spaceId);
   expect(await spaceIdByHandle(handle), 'the Space no longer resolves by its handle').toBeUndefined();
   await expect(page).not.toHaveURL(new RegExp(`/${handle}(/|\\?|$)`));
   await page.goto(`${baseUrl}/${handle}/about`);

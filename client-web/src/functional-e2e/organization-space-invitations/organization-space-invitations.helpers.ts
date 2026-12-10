@@ -15,7 +15,12 @@ import {
   type GraphqlActor,
 } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
-import { createTestOrganization as createRunOrganization } from '../helpers/organization.helper';
+import {
+  addOrganizationAssociate,
+  createTestOrganization as createRunOrganization,
+  OrganizationRole,
+} from '../helpers/organization.helper';
+import { getUserIdsInRole } from '../organization-user-associates/organization-user-associates.helpers';
 
 /**
  * Helpers for the organization-space-invitations walks, on Phoenix.
@@ -143,3 +148,11 @@ export const getSpaceInvitationIds = async (
 /** The ids of every pending invitation `actor` can answer — its own and those of the organizations it administers. */
 export const getMyPendingInvitationIds = async (actor: GraphqlActor): Promise<string[]> =>
   must(await readPendingMemberships(actor), 'viewer.pendingInvitations').viewer.pendingInvitations.map(i => i.id);
+
+/** Makes `user` an associate + admin of the organization (invited by the platform admin, accepted by the user). */
+export const assignOrganizationAdmin = (organizationId: string, user: { id: string; actor: GraphqlActor }) =>
+  addOrganizationAssociate(organizationId, user, [OrganizationRole.ADMIN]);
+
+/** The ids of the users holding Admin on the organization. */
+export const getOrganizationAdminIds = (organizationId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  getUserIdsInRole(organizationId, OrganizationRole.ADMIN, actor);

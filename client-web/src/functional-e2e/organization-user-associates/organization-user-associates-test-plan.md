@@ -70,3 +70,35 @@ Platform Support on this tab (workspace#090: invite, promote/demote, remove,
 approve/reject, revoke, resend, by consent only) is planned and walked in
 `../support-org-community-admin/support-org-community-admin-test-plan.md`. The
 walks above are driven by an organisation admin and stay unchanged.
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| U1-AS1 | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS1 the Associates-tab invite dialog offers… | passes live |
+| U1-AS2 | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS2: inviting U1 as Associate and U2 as Associate + Owner… | kept skipped — DEFECT-2 |
+| U1-AS7 | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS7: revoking U1's pending invitation removes it from the Associates pending list | kept skipped — CLIENT GAP: the pending row offers no Revoke (event case) |
+| U1-AS7inv | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS7 (invitee view): the revoked invitation is gone from U1's own pending organization invitations | passes live |
+| U1-AS5 | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS5 an organization OWNER who is not an ADMIN sees Associate/Admin/Owner all offerable | passes live |
+| U1-AS8UI | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS8 (UI half) navigating to the Associates settings tab does not land there | passes live |
+| U1-AS3a / AS3b | `organization-user-associates/us1-invite-associates.spec.ts` › U1-AS3a / U1-AS3b offering Admin / Owner once the cap is full… | kept skipped — DEFECT-2 |
+| U2-AS2 | `organization-user-associates/us2-invitee-responds.spec.ts` › U2-AS2 the hero offers Respond to invitation… (Associate + Admin) | kept skipped — DEFECT-2 and CLIENT DEFECT (Respond disabled) |
+| U2-AS3 | `organization-user-associates/us2-invitee-responds.spec.ts` › U2-AS3 the invitation is gone from the profile and the invitee is not an associate | kept skipped — CLIENT DEFECT: the hero button is disabled (invitation direction) |
+| U2-AS5 | `organization-user-associates/us2-invitee-responds.spec.ts` › U2-AS5 accepting Associate + Owner after the Owner cap filled… | kept skipped — DEFECT-2 and CLIENT DEFECT (Respond disabled) |
+| U3-AS1 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS1 Apply dialog offers exactly one optional message field; hero flips to Application pending | passes live |
+| U3-AS2 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS2 email/in-app land on both admins, the note not in the subject; View shows the note | passes live |
+| U3-AS2b / AS2c | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS2b the note in the mail body / U3-AS2c the row offers Approve and Reject (halves split from U3-AS2) | kept skipped — DEFECT (note not mailed) / CLIENT GAP (row actions) |
+| U3-AS3 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS3 the row leaves the table; the applicant is told approved; adminOther hears joined | kept skipped — CLIENT GAP: the row offers no Approve |
+| U3-AS4a | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS4 applicant applies via the profile | passes live |
+| U3-AS4d | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS4 (decision) reject removes the row… | kept skipped — CLIENT GAP: the row offers no Reject |
+| U3-AS5 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS5 profile shows the closed line; the API refusal is typed; nothing is created | passes live |
+| U3-AS7 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS7 clicking Apply to associate leads to /login and back… | passes live |
+| U3-AS8 | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS8 exactly one support email fires with the no-administrators line; no in-app row for the owner | passes live |
+| U3-AS8d | `organization-user-associates/us3-apply-and-decide.spec.ts` › U3-AS8 (decision) the pending application is visible to the owner, and the owner can approve it | kept skipped — CLIENT GAP: the row offers no Approve |
+| U5-AS1a | `organization-user-associates/us5-associates-editor.spec.ts` › U5-AS1a /settings/authorization redirects to /settings/associates… | passes live |
+| U5-AS1b | `organization-user-associates/us5-associates-editor.spec.ts` › U5-AS1b the tab strip is Profile / Account / Associates / Membership / Invitations / Settings | passes live |
+| U5-AS3a / b / c | `organization-user-associates/us5-associates-editor.spec.ts` › U5-AS3a / U5-AS3b / U5-AS3c the row editor refuses the seventh Admin, the fourth Owner and removing the last Owner, readably | kept skipped — CLIENT/SERVER CONTRACT GAP: refusal copy is mapped from message text |
+| U5-AS4a | `organization-user-associates/us5-associates-editor.spec.ts` › U5-AS4a the Settings tab Membership card renders exactly the three switches | passes live |
+| U5-AS4b | `organization-user-associates/us5-associates-editor.spec.ts` › U5-AS4b the Associates tab carries no settings switch at all | passes live |

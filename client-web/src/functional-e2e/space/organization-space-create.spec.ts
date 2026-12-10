@@ -47,8 +47,6 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   // since server-go 802cf14 (2026-12-10): `Organization.can` is served, which the client's NativeOrganizationProfile
   // selects (DEFECT-1, fixed). A new organization's account has no Space entitlement ("Hosted Spaces 0/0") until a
   // plan is assigned, so the set-up below gives the account the harness plan.
-  const HOSTED_CHECK_NOT_PORTED =
-    "TEST NOT PORTED: the Space is created on the organization's account (read over the API 2026-12-10), but expectCreatedSpaceRecord / expectSpaceGone (space-create.helpers.ts) still read the platform admin's own hosted Spaces (alkem-io/test-suites#799)";
 
   test.beforeAll(async ({ browser }) => {
     // Server-side set-up can approach the default 30s hook budget;
@@ -134,7 +132,6 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   test('1.4 Create Space from Organization - With Tutorials Enabled', async ({
     page,
   }) => {
-    test.skip(true, HOSTED_CHECK_NOT_PORTED);
     const orgAccountPage = new OrganizationAccountPage(page, baseUrl);
     const createSpaceDialog = new CreateSpaceDialog(page);
     const spacePage = new SpacePage(page, baseUrl);
@@ -189,6 +186,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     const spaceId = await expectCreatedSpaceRecord(spaceUrl, {
       displayName: spaceName,
       accountId: orgAccountId,
+      host: baseScenario.organization.id,
     });
     await expectTutorialCalloutsRendered(page, spaceId, 2);
 
@@ -201,6 +199,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     await expectSpaceGone(page, spaceUrl, {
       spaceId,
       accountId: orgAccountId,
+      host: baseScenario.organization.id,
     });
   });
 
@@ -402,7 +401,6 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   test('1.14 Create Space from Organization - Successfully Creates New Space', async ({
     page,
   }) => {
-    test.skip(true, HOSTED_CHECK_NOT_PORTED);
     const orgAccountPage = new OrganizationAccountPage(page, baseUrl);
     const createSpaceDialog = new CreateSpaceDialog(page);
     const spacePage = new SpacePage(page, baseUrl);
@@ -450,6 +448,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     const spaceId = await expectCreatedSpaceRecord(spaceUrl, {
       displayName: spaceName,
       accountId: orgAccountId,
+      host: baseScenario.organization.id,
       tagline: 'E2E test space for automated testing',
     });
 
@@ -471,6 +470,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     await expectSpaceGone(page, spaceUrl, {
       spaceId,
       accountId: orgAccountId,
+      host: baseScenario.organization.id,
     });
   });
 });
