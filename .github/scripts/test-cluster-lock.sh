@@ -115,9 +115,19 @@ acquire() {
       local age=$(( $(now) - cur_acquired ))
       if (( age > LOCK_TTL_SECONDS )); then
         echo "lock held by '$last_holder' is stale (${age}s > ${LOCK_TTL_SECONDS}s) — reclaiming"
-        # Best-effort reclaim. The `create` above re-serialises if another actor
-        # reclaimed first, so a rare reclaim race resolves safely.
-        kubectl -n "$LOCK_NS" delete configmap "$LOCK_NAME" --ignore-not-found >/dev/null 2>&1 || true
+        # Take the stale lock over in ONE JSON patch that tests the holder and
+        # the timestamp just read: the API server applies it only to that very
+        # state. A holder that refreshed in between (or another actor that
+        # reclaimed first) makes the test fail, and the lock is read again —
+        # a renewed lock is never removed.
+        local takeover
+        takeover="$(printf '[{"op":"test","path":"/data/holder","value":"%s"},{"op":"test","path":"/data/acquired","value":"%s"},{"op":"replace","path":"/data/holder","value":"%s"},{"op":"replace","path":"/data/acquired","value":"%s"}]' \
+          "$cur_holder" "$cur_acquired" "$holder" "$(now)")"
+        if kubectl -n "$LOCK_NS" patch configmap "$LOCK_NAME" --type=json -p "$takeover" >/dev/null 2>&1; then
+          echo "lock acquired by '$holder' (reclaimed from '$last_holder')"
+          return 0
+        fi
+        echo "the stale lock changed while reclaiming; reading it again"
         continue
       fi
       echo "lock held by '$last_holder' (age ${age}s); waiting ${POLL_SECONDS}s..."
@@ -208,6 +218,12 @@ refresh() {
 }
 
 cmd="${1:-}"; shift || true
+# The holder goes into JSON patches as it is, so only names that need no
+# escaping are accepted (the workflows use "<name>-<run id>").
+if [[ -n "${1:-}" && ! "$1" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "ERROR: holder '$1' may only contain letters, digits, '.', '_' and '-'" >&2
+  exit 2
+fi
 case "$cmd" in
   acquire) acquire "$@" ;;
   release) release "$@" ;;
