@@ -1,6 +1,15 @@
 name: Nightly Playwright
 
+# Surface which test code a run actually exercised.
+run-name: Nightly Playwright (tests @ ${{ inputs.test-ref || github.ref_name }})
+
 on:
+  # See the night's timetable in nightly-build-trigger.yml. `inputs` is empty on
+  # schedule events, so a scheduled run uses the defaults in `env` below and the
+  # default branch's tests.
+  schedule:
+    - cron: "0 1 * * *"
+    - cron: "30 4 * * *"
   workflow_dispatch:
     inputs:
       parallel_workers:
@@ -55,12 +64,119 @@ on:
 # escalation, so a job cannot sudo. The runner group alkemio-e2e-ci only admits
 # this workflow from develop.
 
+#
+# Like the server-api nightly, a run takes the test-cluster deploy lock, drops
+# and recreates every database, deploys every service from develop and only
+# then tests; the lock is held to the end of the tests. A run lasts longer than
+# the lock's stale limit (60 min), so `keep-lock` moves the lock's timestamp
+# every few minutes for as long as this run holds it.
+
 env:
   NODE_VERSION: 20.19.6
+  PARALLEL_WORKERS: ${{ inputs.parallel_workers || '3' }}
+  PARALLEL_SHARDS: ${{ inputs.parallel_shards || '2' }}
 
 jobs:
+  # Held from the database reset to the end of the tests. The lock jobs always
+  # run the dispatched (trusted) ref's script, never test-ref's.
+  acquire-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Acquire test-cluster deploy lock
+        run: |
+          chmod +x .github/scripts/test-cluster-lock.sh
+          # Up to 60 min: the server-api nightly before this run may still
+          # hold the lock.
+          .github/scripts/test-cluster-lock.sh acquire "nightly-playwright-${{ github.run_id }}" 3600
+
+  # Moves the lock's timestamp every 5 minutes while this run holds it, so a
+  # waiting run or deployment does not reclaim it as stale after 60 minutes.
+  # Ends by itself once release-lock removed the lock (or someone else holds it).
+  keep-lock:
+    needs: acquire-lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Keep the lock fresh until it is released
+        run: |
+          chmod +x .github/scripts/test-cluster-lock.sh
+          while :; do
+            rc=0
+            .github/scripts/test-cluster-lock.sh refresh "nightly-playwright-${{ github.run_id }}" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "this run no longer holds the lock"; exit 0
+            fi
+            sleep 300
+          done
+
+  # Every database dropped and recreated, then every service deployed from
+  # develop: the same start as the server-api nightly (see the comments there).
+  cleanup-db:
+    needs: acquire-lock
+    uses: ./.github/workflows/cleanup-database.yml
+    with:
+      start_services: false
+    secrets: inherit
+
+  deploy-all-services:
+    needs: cleanup-db
+    uses: ./.github/workflows/deploy-all-services.yml
+    secrets: inherit
+
+  # A failed deployment can leave the services stopped: start them on the
+  # images they have, so test is not down until the next run.
+  start-services:
+    needs: [cleanup-db, deploy-all-services]
+    if: always() && needs.cleanup-db.result == 'success' && needs.deploy-all-services.result != 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Start the services
+        run: |
+          set -euo pipefail
+          kubectl -n default scale deployment kratos --replicas=1
+          kubectl -n default rollout status deployment/kratos --timeout=10m
+          kubectl -n default scale deployment core file collaboration --replicas=1
+
   serial:
     name: serial lane
+    needs: deploy-all-services
     runs-on: arc-e2e-linux-x64
     permissions:
       contents: read
@@ -191,18 +307,19 @@ jobs:
         run: exit 1
 
   parallel:
-    name: parallel lane (${{ matrix.shard }} of ${{ inputs.parallel_shards }})
+    name: parallel lane (${{ matrix.shard }} of ${{ inputs.parallel_shards || '2' }})
     # After the serial lane, whatever its result: its suites must not share
     # the cluster with these, and a red serial lane is no reason to skip them.
-    needs: serial
-    if: ${{ !cancelled() }}
+    # Not without a deployed environment, though.
+    needs: [deploy-all-services, serial]
+    if: ${{ !cancelled() && needs.deploy-all-services.result == 'success' }}
     runs-on: arc-e2e-linux-x64
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.parallel_shards == '2' && '[1, 2]' || '[1]') }}
+        shard: ${{ fromJSON((inputs.parallel_shards || '2') == '2' && '[1, 2]' || '[1]') }}
     steps:
       # test-ref is unreviewed code running on a self-hosted runner with
       # inherited secrets: branches and tags in THIS repo only, never a
@@ -268,7 +385,7 @@ jobs:
           forward postgres default postgres 5432:5432
           forward swarmail default swarmail 8025:8025
 
-      - name: Run Playwright tests (parallel lane, ${{ matrix.shard }} of ${{ inputs.parallel_shards }})
+      - name: Run Playwright tests (parallel lane, ${{ matrix.shard }} of ${{ env.PARALLEL_SHARDS }})
         id: tests
         continue-on-error: true
         env:
@@ -282,11 +399,11 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
           PW_LANE: parallel
-          PW_WORKERS: ${{ inputs.parallel_workers }}
+          PW_WORKERS: ${{ env.PARALLEL_WORKERS }}
           PW_BLOB_REPORT: parallel-${{ matrix.shard }}
         run: >-
           pnpm --filter @alkemio/test-suite-client-web run test:nightly
-          --shard=${{ matrix.shard }}/${{ inputs.parallel_shards }}
+          --shard=${{ matrix.shard }}/${{ env.PARALLEL_SHARDS }}
 
       - name: Encrypt the blob report
         if: ${{ always() }}
@@ -411,6 +528,31 @@ jobs:
       - name: Fail the run if a lane failed
         if: ${{ needs.serial.result != 'success' || needs.parallel.result != 'success' }}
         run: exit 1
+
+  # Always release the lock after the tests — even on failure — so the next
+  # nightly or deployment is not blocked until the stale limit.
+  release-lock:
+    needs: [acquire-lock, start-services, serial, parallel]
+    if: always() && needs.acquire-lock.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Kubectl
+        uses: azure/setup-kubectl@v5.1.0
+        with:
+          version: "v1.29.6"
+
+      - name: Set up Kubeconfig for Hetzner k3s
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBECONFIG_SECRET_HETZNER_TEST }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Release test-cluster deploy lock
+        run: |
+          chmod +x .github/scripts/test-cluster-lock.sh
+          .github/scripts/test-cluster-lock.sh release "nightly-playwright-${{ github.run_id }}"
 
   deploy:
     # deploy regardless of test outcome so failures still publish reports

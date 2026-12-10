@@ -7,8 +7,16 @@ name: Nightly Clean Up Environment and Trigger Tests
 run-name: Nightly (tests @ ${{ inputs.test-ref || github.ref_name }})
 
 on:
+  # The night on the test environment, in UTC (this workflow and
+  # nightly-client-tests.yml share the cluster through the deploy lock, so a
+  # run that starts late or overruns makes the next one wait, not collide):
+  #   00:00  server-api      1 h
+  #   01:00  Playwright      2 h 30
+  #   03:30  server-api      1 h
+  #   04:30  Playwright      2 h 30
   schedule:
-    - cron: "0 0 * * *" # Runs every day at midnight UTC
+    - cron: "0 0 * * *"
+    - cron: "30 3 * * *"
   # Allow on-demand runs (verify a fix, reproduce a failure) — same pipeline,
   # including the shared test-cluster deploy lock.
   workflow_dispatch:
@@ -47,7 +55,9 @@ jobs:
       - name: Acquire test-cluster deploy lock
         run: |
           chmod +x .github/scripts/test-cluster-lock.sh
-          .github/scripts/test-cluster-lock.sh acquire "nightly-${{ github.run_id }}"
+          # Up to 60 min: the Playwright nightly before this run may still
+          # hold the lock.
+          .github/scripts/test-cluster-lock.sh acquire "nightly-${{ github.run_id }}" 3600
 
   # Every database dropped and recreated: each nightly starts on an empty
   # platform. Before the deployment, not after it: Core refuses to start on a

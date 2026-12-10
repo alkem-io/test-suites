@@ -32,6 +32,12 @@
 # Usage:
 #   test-cluster-lock.sh acquire <holder> [max_wait_seconds]
 #   test-cluster-lock.sh release <holder>
+#   test-cluster-lock.sh refresh <holder>
+#
+# `refresh` is for a holder that keeps the lock longer than LOCK_TTL_SECONDS
+# (the Playwright nightly runs for about two hours): it moves the lock's
+# timestamp to now, so a waiting acquirer does not take a live lock for a dead
+# one. It changes the lock only while <holder> still holds it.
 #
 # A lock whose holder crashed without releasing is auto-reclaimed after
 # LOCK_TTL_SECONDS so a dead run cannot wedge the cluster indefinitely.
@@ -166,9 +172,45 @@ release() {
   return 0
 }
 
+# Moves the timestamp of a lock that <holder> still holds. One JSON patch with a
+# `test` on the holder: the API server applies both operations or neither, so a
+# lock that was released and taken by someone else in between is never touched.
+# rc 0 = refreshed, rc 3 = the lock is gone or held by someone else, rc 1 = the
+# patch failed for another reason (the caller may try again).
+refresh() {
+  local holder="$1"
+  local snapshot rc
+  if snapshot="$(read_lock)"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  if (( rc == 2 )); then
+    echo "no lock present — nothing to refresh"
+    return 3
+  elif (( rc != 0 )); then
+    echo "WARNING: could not read lock state to refresh" >&2
+    return 1
+  fi
+  local cur_holder="${snapshot%%|*}"
+  if [[ "$cur_holder" != "$holder" ]]; then
+    echo "lock held by '${cur_holder:-?}', not '$holder' — not refreshing"
+    return 3
+  fi
+  local patch
+  patch="$(printf '[{"op":"test","path":"/data/holder","value":"%s"},{"op":"replace","path":"/data/acquired","value":"%s"}]' "$holder" "$(now)")"
+  if kubectl -n "$LOCK_NS" patch configmap "$LOCK_NAME" --type=json -p "$patch" >/dev/null 2>&1; then
+    echo "lock refreshed by '$holder'"
+    return 0
+  fi
+  echo "WARNING: could not refresh the lock held by '$holder'" >&2
+  return 1
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   acquire) acquire "$@" ;;
   release) release "$@" ;;
-  *) echo "usage: $0 {acquire|release} <holder> [max_wait_seconds]" >&2; exit 2 ;;
+  refresh) refresh "$@" ;;
+  *) echo "usage: $0 {acquire|release|refresh} <holder> [max_wait_seconds]" >&2; exit 2 ;;
 esac
