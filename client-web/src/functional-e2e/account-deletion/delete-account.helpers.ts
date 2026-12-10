@@ -23,7 +23,6 @@ import { expect, type Page } from '@playwright/test';
 import {
   errorCode,
   listActors,
-  PhoenixErrorCode,
   queryHarnessDb,
   readNode,
   readViewer,
@@ -170,6 +169,9 @@ export const userListed = async (
  */
 export const parkUser = (userId: string, actor: GraphqlActor) => parkActor(userId, actor);
 
+/** The code the server gives when a user or an organisation that still hosts resources is deleted (server-go Wave 5). */
+export const ACCOUNT_DELETION_BLOCKED = 'ACCOUNT_DELETION_BLOCKED';
+
 /**
  * Teardown: delete the subject with its sign-in identity unless the walk
  * already did (the node then answers nothing — the expected outcome after a
@@ -184,8 +186,9 @@ export const deleteSubjectIfPresent = async (
   if (!(await userExists(userId))) return;
   const result = await parkUser(userId, TestUser.GLOBAL_ADMIN);
   if (!result.error) return;
-  if (errorCode(result) === PhoenixErrorCode.CONFLICT) {
-    console.info(`[teardown] subject ${userId} still hosts a Space (PHOENIX GAP: no space deletion) — left in place`);
+  // Since server-go Wave 5 the refusal carries its own code (it was CONFLICT before).
+  if (errorCode(result) === ACCOUNT_DELETION_BLOCKED) {
+    console.info(`[teardown] subject ${userId} still hosts a Space — left in place`);
     return;
   }
   throw new Error(

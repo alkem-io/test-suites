@@ -119,8 +119,10 @@ test.describe('Delete-account card visibility (054 delta)', () => {
           .filter({ hasText: /^Delete account$/ })
       ).toBeVisible();
       await expect(
+        // client-web #10757 (Wave 5): the card no longer claims the profile and files are removed, and ends with a
+        // notice that data removal is temporarily disabled; only the lasting part is pinned.
         subjectPage.getByText(
-          'Deleting your account is immediate and permanent. Your profile, settings, uploaded files, and sign-in credentials are removed, and this cannot be undone.'
+          /^Deleting your account is immediate and permanent\. Your sign-in credentials are removed, and this cannot be undone\./
         )
       ).toBeVisible();
       await expect(
