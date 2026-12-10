@@ -410,12 +410,10 @@ describe('R25 — only the template may carry a Form into a new subspace (FR-027
 });
 
 describe('R25 — the other template carriers carry a Form (FR-027a, R25c)', () => {
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a template cannot be made from another template. Both
-  // `createTemplate(scope, kind: SPACE, source: <a template>)` — the import the signed contract names (phoenix
-  // specs/000-domain-model/templates.md §5.8) — and `source: <the template's content space>` answer FORBIDDEN for the
-  // platform admin: the capture admits a live source only. The rule (TPL-18): "A template can also be made from
-  // another space template."
-  test.skip('createTemplateFromContentSpace copies the Form definition into the new template, never respondable', async () => {
+  // TPL-18: "A template can also be made from another space template." Was a PHOENIX GAP until 2026-12-08 (develop
+  // 78226a9): `createTemplate(scope, kind: SPACE, source: <a template>)` answered FORBIDDEN for the platform admin.
+  // Served since Wave 4 (6194fc6): passed twice on the local stack on 2026-12-10, re-enabled.
+  test('createTemplateFromContentSpace copies the Form definition into the new template, never respondable', async () => {
     const copy = await captureTemplateRaw({ scope: space.id, kind: 'SPACE', source: template.id, displayName: `from-content-${uid()}` });
 
     expect(copy.error, JSON.stringify(copy.error)).toBeUndefined();

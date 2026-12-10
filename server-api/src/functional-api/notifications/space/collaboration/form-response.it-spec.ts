@@ -10,10 +10,8 @@
  * Phoenix purpose: `space_admin_collaboration_callout_form_response_received` — in-app row naming the space, the
  * responder and the response; e-mail `<space> - New Form response to "<form>"`.
  *
- * PHOENIX GAP (seen 2026-12-08 on develop 78226a9): there is no receipt. No notification purpose, template or
- * delivery exists for the responder (phoenix internal/kind/notification_content.go registers only the admin notice;
- * the server's delivery table holds, for a response, rows for the admins only). The receipt cases are skipped with
- * the rule as their body. Push is not observable from this harness (no push endpoint to read), see the last case.
+ * Until 2026-12-08 (develop 78226a9) Phoenix sent no receipt. Since Wave 4 (6194fc6) it does: the four receipt cases
+ * passed twice on the local stack on 2026-12-10 and run. Push is not observable from this harness (no push endpoint to read), see the last case.
  */
 import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { answersFor, CalloutFormResponseVisibility, createFormCallout, submitFormResponse, uniqueFormName, type FormCallout } from '../../../callout/form/form.request.params';
@@ -104,8 +102,8 @@ describe('Form response notifications — a member responds', () => {
     }
   });
 
-  // PHOENIX GAP (file header): no receipt exists. The admin's mail is the control that mail about this response flows.
-  test.skip('the member gets a receipt that says only admins can read the response, and it does not carry the answer', async () => {
+  // The admin's mail is the control that mail about this response flows.
+  test('the member gets a receipt that says only admins can read the response, and it does not carry the answer', async () => {
     await toldByMail(subAdmin, since, adminSubject(sub, form));
     const mails = await mailsLike(member, since, ...receiptFragments(sub, form));
     expect(mails).toHaveLength(1);
@@ -113,8 +111,7 @@ describe('Form response notifications — a member responds', () => {
     expect(mailText(mails[0])).toMatch(/only (the )?admin/i);
   });
 
-  // PHOENIX GAP (file header): no receipt exists.
-  test.skip('a Form whose responses are visible to members says so in the receipt', async () => {
+  test('a Form whose responses are visible to members says so in the receipt', async () => {
     const open = await newForm('visible', MEMBERS);
     const answered = await respond(open, member, marker, MEMBERS);
     await toldByMail(subAdmin, answered.since, adminSubject(sub, open));
@@ -144,8 +141,7 @@ describe('Form response notifications — an admin responds', () => {
     expect(await mailsLike(subAdmin, since, 'New Form response', form.displayName)).toEqual([]);
   });
 
-  // PHOENIX GAP (file header): no receipt exists.
-  test.skip('the admin gets the receipt', async () => {
+  test('the admin gets the receipt', async () => {
     await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
     expect(await mailsLike(subAdmin, since, ...receiptFragments(sub, form))).toHaveLength(1);
   });
@@ -176,9 +172,9 @@ describe('Form response notifications — the admin row is off', () => {
     expect(await mailsLike(subAdmin, since, form.displayName)).toEqual([]);
   });
 
-  // PHOENIX GAP (file header): no receipt exists. The rule: the receipt cannot be switched off and does not depend on
+  // The rule: the receipt cannot be switched off and does not depend on
   // any admin's row.
-  test.skip('the receipt still reaches the member', async () => {
+  test('the receipt still reaches the member', async () => {
     await toldByMail(otherSubAdmin, since, adminSubject(sub, form));
     expect(await mailsLike(member, since, ...receiptFragments(sub, form))).toHaveLength(1);
   });

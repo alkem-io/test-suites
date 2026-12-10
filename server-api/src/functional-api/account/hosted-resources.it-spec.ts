@@ -231,9 +231,10 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
   });
 
   // ── PHOENIX GAP: the visibility-filtered profile view (ACC-08, ACC-09, IPK-09; spec 089) ────────────────────────
-  // `User.hosted` and `Organization.hosted` answer UNAVAILABLE on develop 78226a9 for every viewer (seen 2026-12-08).
-  // The bodies below state the rule and run as soon as the field is served.
-  describe('the profile view (ACC-08) — PHOENIX GAP: User.hosted / Organization.hosted answer UNAVAILABLE', () => {
+  // `User.hosted` and `Organization.hosted` answered UNAVAILABLE on develop 78226a9 for every viewer (seen 2026-12-08).
+  // Since Wave 4 (6194fc6) the field is served: the cases that passed twice on the local stack on 2026-12-10 run; the
+  // rest stay skipped and still fail, each on its own assertion.
+  describe('the profile view (ACC-08) — User.hosted / Organization.hosted', () => {
     // ACC-08: "hidden ones for the user"; a viewer who can see the account itself gets the full list.
     test.skip('the owner of a user account sees their own PUBLIC, ACCOUNT and HIDDEN packs and VCs on their profile', async () => {
       const view = await profileView(host.actor);
@@ -242,18 +243,19 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
     });
 
     // ACC-08: "public items for everyone; account-level ones for the user … only".
-    test.skip("an unrelated registered user sees only a user account's PUBLIC pack and PUBLIC VC card: not its ACCOUNT or HIDDEN ones", async () => {
+    test("an unrelated registered user sees only a user account's PUBLIC pack and PUBLIC VC card: not its ACCOUNT or HIDDEN ones", async () => {
       const view = await profileView(stranger.actor);
       expect(view!.packs).toEqual([packs.PUBLIC]);
       expect(view!.agents).toEqual([agents.PUBLIC]);
     });
 
     // ACC-08: "A signed-out viewer gets nothing."
-    test.skip('an anonymous request gets hostedResources null and no error', async () => {
+    test('an anonymous request gets hostedResources null and no error', async () => {
       expect(await profileView('anonymous')).toBeNull();
     });
 
     // ACC-07 + ACC-08: a viewer who gets the account gets the full list on the profile too.
+    // PHOENIX DEFECT (seen 2026-12-10 on Wave 4, 6194fc6, twice): the Users Admin gets one of the three VCs on the profile.
     test.skip('a Platform Users Admin gets the full view of a user account on the profile, HIDDEN VC included', async () => {
       const viewer = await platformUser('hosted-prof-ua', PlatformRole.USERS_ADMIN);
       const view = await profileView(viewer.actor);
@@ -313,7 +315,7 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
       });
 
       // ACC-08: "account-level ones for … the organisation's own people"; hubs are always listed.
-      test.skip('an associate who holds no Space role sees the ACCOUNT VC card and pack, not the HIDDEN ones, and the HIDDEN hub', async () => {
+      test('an associate who holds no Space role sees the ACCOUNT VC card and pack, not the HIDDEN ones, and the HIDDEN hub', async () => {
         const view = await profileView(associate.actor, org.id);
         expect(view!.agents).toEqual([orgAgents.ACCOUNT]);
         expect(view!.packs).toEqual(sorted([orgPacks.PUBLIC, orgPacks.ACCOUNT]));
