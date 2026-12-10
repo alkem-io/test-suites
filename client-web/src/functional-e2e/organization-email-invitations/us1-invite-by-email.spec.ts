@@ -48,8 +48,9 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
+const DEFECT_2 = 'PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is refused NOT_ALLOWED';
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 const address = (label: string) => `us081-${label}-${runSuffix}@example.com`;
 
@@ -81,7 +82,7 @@ test.describe('US1-AS1 — the dialog offers the registered-user search and emai
 // ─── US1-AS2 → AS4 → AS7 (chained on one address) ─────────────────────────
 
 test.describe('US1-AS2 → AS4 → AS7 — invite an unknown address, repeat it, then revoke and re-invite', () => {
-  test.skip(true, NOT_PORTED);
+  test.skip(true, `${NOT_PORTED}; also ${DEFECT_2}`);
   test('US1-AS2: a pasted unknown address sent as Associate + Admin with a message and a language reads "Invitation sent", and the pending table shows an external row with the offered role, Revoke and Resend', async () => {});
   test('US1-AS4: inviting the same address again reads "Already invited" — no second row, no second email', async () => {});
   test('US1-AS7: Revoke (confirmed) removes the row and the record; re-inviting creates a fresh row and sends a new email', async () => {});
@@ -90,7 +91,7 @@ test.describe('US1-AS2 → AS4 → AS7 — invite an unknown address, repeat it,
 // ─── US1-AS5 (through the dialog) ─────────────────────────────────────────
 
 test.describe('US1-AS5 — a mixed batch gives every chip its own outcome', () => {
-  test.skip(true, NOT_PORTED);
+  test.skip(true, `${NOT_PORTED}; also ${DEFECT_2}`);
   test('a picked user, a new address, a registered address and the picked user typed as an email: the picked user is invited once, the new address gets an email invitation, and no "role limit" outcome lands anywhere', async () => {});
 });
 

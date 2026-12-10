@@ -35,7 +35,7 @@
 import { test } from '@playwright/test';
 
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 const DEFECT_2 = 'PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is refused NOT_ALLOWED';
 const DEFECT_I1 =
   'PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email (the invitation mail is drafted only for a Space)';
@@ -57,7 +57,7 @@ test.describe('US2-AS2 → US2-AS3 — follow the link, register, find the invit
     test('US2-AS2: the invitation dialog opens in the invitation\'s suggested language (Dutch)', async () => {});
   });
   test.describe('the Associates tab', () => {
-    test.skip(true, NOT_PORTED);
+    test.skip(true, `${NOT_PORTED}; also ${DEFECT_2}`);
     test('US2-AS3: accepting makes the invitee an associate and an admin, and the Associates tab badges both', async () => {});
   });
 });

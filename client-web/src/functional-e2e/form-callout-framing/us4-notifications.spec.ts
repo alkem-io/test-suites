@@ -45,7 +45,9 @@ import {
  * AS4  the admin email / in-app text names the submitter and the Form, links to
  *      the Post and carries no answer text.
  * AS5  an admin who submits gets the receipt only — no admin
- *      notification (mail, in-app) for their own response; push: US4-AS5p.
+ *      notification (mail, in-app) for their own response, while the other
+ *      Subspace admin is told by mail and in-app, naming the submitter;
+ *      push: US4-AS5p.
  * AS6  (@local-stack) with the notifications consumer stopped the submission
  *      still succeeds and the queued mails arrive once it is back.
  * AS7  MULTIPLE mode, three submissions -> three admin emails (no batching).
@@ -283,7 +285,10 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
   });
 
   test('US4-AS2 the submitter gets one receipt stating who can read it, with a link and no answers', async () => {
-    const receipts = mailsWith(await mailsAbout(one), receiptSubject(one), users.m1.email);
+    // Mail is asynchronous and nothing before this case waits for the receipt.
+    const m1Receipts = async () => mailsWith(await mailsAbout(one), receiptSubject(one), users.m1.email);
+    await expect.poll(async () => (await m1Receipts()).length, { timeout: MAIL_WAIT_MS }).toBe(1);
+    const receipts = await m1Receipts();
     expect(receipts).toHaveLength(1);
     const body = mailText(receipts[0]);
     expect(body).toContain(`Only the admins of ${fixture.subName} can read your response`);
@@ -332,19 +337,26 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
 
   test('US4-AS5 an admin who submits gets the receipt only', async () => {
     const inAppBefore = (await formInApp('a2', oneResponses)).length;
-    oneResponses.push(await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`));
+    const ownResponse = await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`);
+    oneResponses.push(ownResponse);
 
+    // A2 gets the receipt.
     await expect
       .poll(async () => mailsWith(await mailsAbout(one), receiptSubject(one), users.a2.email).length, {
         timeout: MAIL_WAIT_MS,
       })
       .toBe(1);
-    // The other Subspace admin is told; A2 is not.
+    // The other Subspace admin is told, by mail and in-app, and the row names A2 as the submitter.
     await expect.poll(async () => (await adminMailsTo('a3', one)).length, { timeout: MAIL_WAIT_MS }).toBe(2);
-    // Read after the poll so a late admin mail to A2 is not missed.
-    expect(await adminMailsTo('a2', one)).toHaveLength(1);
-    // In-app is asynchronous: hold the negative check over a settle window.
-    await staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore);
+    await expect.poll(async () => (await formInApp('a3', [ownResponse])).length, { timeout: 30_000 }).toBe(1);
+    expect((await formInApp('a3', [ownResponse]))[0].actors).toEqual([users.a2.id]);
+    // A2 is not: held over the settle window, A2 keeps the one admin mail of M1's response (US4-AS1), gets no
+    // other mail about this Form beyond that and the receipt, and no in-app row for its own response.
+    await Promise.all([
+      staysAt(async () => (await adminMailsTo('a2', one)).length, 1),
+      staysAt(async () => mailsAddressedTo(await mailsAbout(one), users.a2.email).length, 2),
+      staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore),
+    ]);
   });
 
   test('US4-AS7 MULTIPLE mode: three submissions -> three admin emails', async () => {

@@ -40,7 +40,7 @@ import {
 const RUN = runId();
 
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 test.beforeAll(async () => {
   // The persona records (id, handle, displayName) are filled per worker on provisioning.

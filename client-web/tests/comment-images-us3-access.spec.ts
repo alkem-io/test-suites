@@ -123,8 +123,9 @@ test.describe('Comment images — US3 P1 access and validation walk', { tag: ['@
       // Phoenix: a private space's content reads as NOT_FOUND to a non-member, so the client shows "Page not found"
       // behind the "We are redirecting you..." dialog, as the legacy client did.
       await expectNotFoundWithRedirect(page);
-      await expect(page.getByRole('textbox', { name: 'Add a comment...' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Add image' })).toHaveCount(0);
+      // The modal hides the page from the accessibility tree, so the absence checks include hidden elements.
+      await expect(page.getByRole('textbox', { name: 'Add a comment...', includeHidden: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Add image', includeHidden: true })).toHaveCount(0);
     }
   });
 

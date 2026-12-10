@@ -59,7 +59,7 @@ import {
 } from './organization-user-associates.helpers';
 
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 test.describe.configure({ mode: 'serial' });
 

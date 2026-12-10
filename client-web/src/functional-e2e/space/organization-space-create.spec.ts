@@ -48,7 +48,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   // selects (DEFECT-1, fixed). A new organization's account has no Space entitlement ("Hosted Spaces 0/0") until a
   // plan is assigned, so the set-up below gives the account the harness plan.
   const HOSTED_CHECK_NOT_PORTED =
-    "TEST NOT PORTED: the Space is created on the organization's account (read over the API 2026-12-10), but expectCreatedSpaceRecord / expectSpaceGone (space-create.helpers.ts) still read the platform admin's own hosted Spaces";
+    "TEST NOT PORTED: the Space is created on the organization's account (read over the API 2026-12-10), but expectCreatedSpaceRecord / expectSpaceGone (space-create.helpers.ts) still read the platform admin's own hosted Spaces (alkem-io/test-suites#799)";
 
   test.beforeAll(async ({ browser }) => {
     // Server-side set-up can approach the default 30s hook budget;
@@ -364,8 +364,8 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     // Fill in some data
     await createSpaceDialog.fillTitle('Cancelled Space');
 
-    // Click Cancel
-    await createSpaceDialog.clickCancel();
+    // Click Cancel — no Escape fallback: Cancel itself must dismiss the dialog
+    await createSpaceDialog.clickCancel({ escapeFallback: false });
 
     // Verify dialog is closed
     await createSpaceDialog.waitForHidden();
@@ -392,8 +392,8 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
     // Fill in some data
     await createSpaceDialog.fillTitle('To Be Closed');
 
-    // Click Close button (X)
-    await createSpaceDialog.clickClose();
+    // Click Close button (X) — no Escape fallback: the button itself must dismiss the dialog
+    await createSpaceDialog.clickClose({ escapeFallback: false });
 
     // Verify dialog is closed
     await createSpaceDialog.waitForHidden();

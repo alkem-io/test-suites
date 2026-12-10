@@ -178,17 +178,23 @@ export class CreateSpaceDialog {
     expect(body.errors, 'createSpace mutation errors').toBeUndefined();
   }
 
-  async clickCancel() {
+  /**
+   * Clicks Cancel. CRD's Radix dialog occasionally needs a beat to dismiss; if it lingers, the default falls back
+   * to Escape so the dialog reliably closes for a caller that only needs it gone. A case whose claim IS that Cancel
+   * dismisses the dialog passes `{ escapeFallback: false }` and asserts `waitForHidden()` itself.
+   */
+  async clickCancel({ escapeFallback = true }: { escapeFallback?: boolean } = {}) {
     await this.cancelButton.click();
-    // CRD's Radix dialog occasionally needs a beat to dismiss; if it lingers,
-    // fall back to Escape so the dialog reliably closes.
-    if (await this.dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await this.page.keyboard.press('Escape');
-    }
+    if (escapeFallback) await this.escapeIfStillOpen();
   }
 
-  async clickClose() {
+  /** Clicks the Close (X) button; see `clickCancel` for `escapeFallback`. */
+  async clickClose({ escapeFallback = true }: { escapeFallback?: boolean } = {}) {
     await this.closeButton.click();
+    if (escapeFallback) await this.escapeIfStillOpen();
+  }
+
+  private async escapeIfStillOpen() {
     if (await this.dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
       await this.page.keyboard.press('Escape');
     }

@@ -48,7 +48,7 @@
 import { test } from '@playwright/test';
 
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 test.describe('US5-AS1 — the retired Authorization URL lands on the Associates tab', () => {
   test.skip(true, NOT_PORTED);

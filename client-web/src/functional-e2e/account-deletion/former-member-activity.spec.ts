@@ -16,11 +16,13 @@ import { must } from '../helpers/lib-actor.helper';
 import { provisionDisposableUser } from '../session-revocation/session-revocation.helpers';
 import { SpacePage } from '../space/pages';
 import { adminEmail, signIn } from './account-deletion.helpers';
-import { parkUser, userExists } from './delete-account.helpers';
+import { deleteSubjectIfPresent, parkUser, userExists } from './delete-account.helpers';
 import { TestScenarioFactory, OrganizationWithSpaceModel, TestScenarioConfig } from '../helpers/scenario.helper';
 
 let baseScenario: OrganizationWithSpaceModel;
 let postDisplayName: string;
+/** Recorded as soon as the contributor exists, so teardown removes it if the set-up fails before the deletion. */
+let contributorId: string | undefined;
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'account-deletion-former-member-activity',
@@ -44,6 +46,7 @@ test.describe('Former-member activity attribution (054 delta)', () => {
     // persona, since this subject gets deleted. Phoenix admits a member to a
     // top-level space by invitation + accept.
     const contributor = await provisionDisposableUser('del-activity');
+    contributorId = contributor.userId;
     const contributorActor = { email: contributor.email };
     await addToSpaceByInvitation(
       baseScenario.space.id,
@@ -76,6 +79,8 @@ test.describe('Former-member activity attribution (054 delta)', () => {
 
   test.afterAll(async () => {
     test.setTimeout(45_000);
+    // A no-op on the successful path: the contributor is already deleted by the set-up.
+    await deleteSubjectIfPresent(contributorId);
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
   });
 

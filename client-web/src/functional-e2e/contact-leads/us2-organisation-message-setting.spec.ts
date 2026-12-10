@@ -107,6 +107,8 @@ test.afterAll(async () => {
 const subject = () => organisationMessageSubject(sender!.displayName);
 
 test.describe('W2 journey 10 — an organisation notification setting persists across reload', () => {
+  // Runs again since client-web bee054689 / server-go 802cf14 (2026-12-10): the Notifications tab renders
+  // "Organisation Notifications" for an organisation admin (DEFECT-9, fixed).
   test('N1-1 the admin switches the email channel off; the switch is still off after a reload and the server holds email off, in-app and push untouched', async () => {
     const page = mutedPage!.page;
     before = await orgMessageChannels(muted!.id);

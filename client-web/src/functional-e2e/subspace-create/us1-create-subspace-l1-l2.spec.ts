@@ -175,7 +175,8 @@ test.describe('W2 journey 3 — create a subspace (L1, then L2) through the UI',
       // Phoenix answers a space the viewer may not see as not found (FC-D36): the client shows "Page not found"
       // behind its redirect dialog.
       await expectNotFoundWithRedirect(page);
-      await expect(page.getByRole('heading', { name, level: 1, exact: true })).toHaveCount(0);
+      // The modal hides the page from the accessibility tree, so the absence check includes hidden elements.
+      await expect(page.getByRole('heading', { name, level: 1, exact: true, includeHidden: true })).toHaveCount(0);
       // The non-member does not hold READ on the subspace, read by its id (the same call that gave the admin READ).
       const direct = await readSpace(sub.id, TestUser.NON_SPACE_MEMBER);
       const node = direct.data?.node as { can?: { read: boolean } } | null | undefined;

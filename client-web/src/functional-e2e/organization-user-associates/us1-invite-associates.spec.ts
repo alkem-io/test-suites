@@ -65,7 +65,7 @@ import {
 } from './organization-user-associates.helpers';
 
 const NOT_PORTED =
-  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 const DEFECT_2 =
   'PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is answered NOT_ALLOWED, so the cap outcome EXTRA_ROLE_LIMIT_REACHED cannot be reached';
 
@@ -154,7 +154,7 @@ test.describe('US1-AS1 — the Associates-tab invite dialog offers the registere
 test.describe('US1-AS2 → AS7 — invite, list, then revoke (chained on the same session)', () => {
   // AS2 also offers Associate + Owner to its second invitee, which DEFECT-2 refuses. The invitee-view case is the
   // tail of this chain (it reads the invitation the two browser cases created and revoked), so it waits with them.
-  test.skip(true, NOT_PORTED);
+  test.skip(true, `${NOT_PORTED}; also ${DEFECT_2}`);
   test('US1-AS2: inviting U1 as Associate and U2 as Associate + Owner with a message both show "Invitation sent"; both appear in Pending applications & invitations with the offered role, date and Revoke', async () => {});
   test('US1-AS7: revoking U1\'s pending invitation removes it from the Associates pending list', async () => {});
   test('US1-AS7 (invitee view): the revoked invitation is gone from U1\'s own pending organization invitations', async () => {});

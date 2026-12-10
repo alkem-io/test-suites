@@ -151,6 +151,9 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/AC2 — default settings render users, organizations and virtual
   // contributors, with a segmented type switch that opens on the default type.
+  // Runs again on server-go 802cf14 / client-web bee054689 (2026-12-10): the Create Post dialog creates a
+  // Contributors post again; its `settings.map: null` is no longer answered VALIDATION (contributors-port-notes.md,
+  // D1, fixed).
   adminFixture.test(
     '1.3 Default settings render all three types with a segmented switch',
     async ({ page }) => {
@@ -299,6 +302,7 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/US1 — a non-default `defaultType` opens the collection on that segment
   // (not People), confirming the create-form default-type override is honoured.
+  // Runs again on server-go 802cf14 / client-web bee054689 (see 1.3, D1 fixed).
   adminFixture.test(
     '1.9 A non-default defaultType opens the collection on that segment',
     async ({ page }) => {
