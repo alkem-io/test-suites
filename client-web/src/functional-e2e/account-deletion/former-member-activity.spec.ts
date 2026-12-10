@@ -16,11 +16,13 @@ import { must } from '../helpers/lib-actor.helper';
 import { provisionDisposableUser } from '../session-revocation/session-revocation.helpers';
 import { SpacePage } from '../space/pages';
 import { adminEmail, signIn } from './account-deletion.helpers';
-import { parkUser, userExists } from './delete-account.helpers';
+import { deleteSubjectIfPresent, parkUser, userExists } from './delete-account.helpers';
 import { TestScenarioFactory, OrganizationWithSpaceModel, TestScenarioConfig } from '../helpers/scenario.helper';
 
 let baseScenario: OrganizationWithSpaceModel;
 let postDisplayName: string;
+/** Recorded as soon as the contributor exists, so teardown removes it if the set-up fails before the deletion. */
+let contributorId: string | undefined;
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'account-deletion-former-member-activity',
@@ -32,16 +34,8 @@ const scenarioConfig: TestScenarioConfig = {
 };
 
 test.describe('Former-member activity attribution (054 delta)', () => {
-  // PRODUCT DEFECT (DEFECT-4), reproduced 2026-12-07 (Phoenix 78226a9, client 60a2f211f). The set-up below runs on
-  // Phoenix (a member posts, the platform admin deletes the user with parkActor SCRUB) and the feed still loads, but
-  // the departed author has no label at all:
-  //   - `spaceActivity(space) { edges { node { type actor { id about { displayName } } } } }` answers
-  //     `"type":"post-created","actor":null` for the deleted user's entry (the admin's entry has its actor);
-  //   - the Recent Activity dialog renders that row with a "?" avatar and the accessible name
-  //     "New Post <post title> <callout title> 20s" — neither "Former member" (legacy sentinel) nor "Deleted user"
-  //     (Phoenix's parked-actor name, also the client's `deletedUser` label for comments and form responses).
-  // Expected: the row names the departed author with the fixed, unlocalised label.
-  test.skip(true, 'PRODUCT DEFECT (DEFECT-4): the activity entry of a deleted user has no author label — Phoenix answers actor: null and the Recent Activity row shows "?" with no "Deleted user" / "Former member" text');
+  // The departed author is named again since server-go 802cf14 / client-web bee054689 (2026-12-10): DEFECT-4, the
+  // activity entry of a deleted user arriving with actor: null and no label, is fixed.
   test.beforeAll(async () => {
     test.setTimeout(120_000);
     baseScenario = await TestScenarioFactory.createBaseScenario(
@@ -52,6 +46,7 @@ test.describe('Former-member activity attribution (054 delta)', () => {
     // persona, since this subject gets deleted. Phoenix admits a member to a
     // top-level space by invitation + accept.
     const contributor = await provisionDisposableUser('del-activity');
+    contributorId = contributor.userId;
     const contributorActor = { email: contributor.email };
     await addToSpaceByInvitation(
       baseScenario.space.id,
@@ -84,6 +79,8 @@ test.describe('Former-member activity attribution (054 delta)', () => {
 
   test.afterAll(async () => {
     test.setTimeout(45_000);
+    // A no-op on the successful path: the contributor is already deleted by the set-up.
+    await deleteSubjectIfPresent(contributorId);
     await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
   });
 

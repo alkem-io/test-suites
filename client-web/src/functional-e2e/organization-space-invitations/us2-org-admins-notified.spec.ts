@@ -291,13 +291,11 @@ spaceAdminTest.describe('US2-AS1/AS2 — org admin A (default settings) is notif
   );
 });
 
-// PHOENIX DEFECT (DEFECT-1): the walk ends on /organization/<nameID>/settings/invitations and asserts its
-// "Space Invitations" heading, and every organization page shows the error page ("Oops! … unavailable":
-// NativeOrganizationProfile is answered UNAVAILABLE because it selects Organization.can.invite; walked as the
-// organization's admin on /organization/<handle>/settings/invitations, 2026-12-07). Before that, DEFECT-13 (above)
-// leaves admin A — who is not a member of the inviting Space — without the bell item to click.
+// PHOENIX DEFECT (DEFECT-13, above): admin A, who is not a member of the inviting Space, gets no bell item to click.
+// The page the walk ends on, /organization/<nameID>/settings/invitations, opens again since server-go 802cf14
+// (2026-12-10; DEFECT-1 is fixed).
 baseTest.skip(
-  'US2-AS2: clicking the bell then the invitation item navigates to /organization/<nameID>/settings/invitations (PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE)',
+  'US2-AS2: clicking the bell then the invitation item navigates to /organization/<nameID>/settings/invitations (PHOENIX DEFECT (DEFECT-13): an organization admin who cannot read the inviting Space gets no notification to click)',
   async ({ browser }) => {
     const spaceAdminState = await ensurePersonaState(browser, 'space.admin@alkem.io');
     const spaceAdminContext = await browser.newContext({ storageState: spaceAdminState });

@@ -151,14 +151,11 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/AC2 — default settings render users, organizations and virtual
   // contributors, with a segmented type switch that opens on the default type.
-  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): with the default "Map view: automatic" the
-  // Create Post dialog sends `createPost` with `data.settings.map: null` for a Contributors post
-  // (calloutBlueprint.ts `map: collection?.mapView`). Phoenix's `post_kind contributors` settings schema
-  // declares `map` as an object, so it answers `{"message":"invalid","extensions":{"code":"VALIDATION"}}`,
-  // the dialog stays open with no message and no post is created. The same blueprint without `map` is
-  // accepted (sent through the API). Record: contributors-port-notes.md, D1.
-  adminFixture.test.skip(
-    '1.3 Default settings render all three types with a segmented switch (CLIENT DEFECT: the Create Post dialog sends settings.map: null, Phoenix answers VALIDATION)',
+  // Runs again on server-go 802cf14 / client-web bee054689 (2026-12-10): the Create Post dialog creates a
+  // Contributors post again; its `settings.map: null` is no longer answered VALIDATION (contributors-port-notes.md,
+  // D1, fixed).
+  adminFixture.test(
+    '1.3 Default settings render all three types with a segmented switch',
     async ({ page }) => {
       adminFixture.test.setTimeout(45_000);
       const cc = new ContributorsCalloutPage(page, baseUrl);
@@ -305,10 +302,9 @@ adminFixture.test.describe.serial('Contributors Callout - Admin', () => {
 
   // AC1/US1 — a non-default `defaultType` opens the collection on that segment
   // (not People), confirming the create-form default-type override is honoured.
-  // CLIENT DEFECT (see 1.3): the Create Post dialog cannot create a Contributors post today, and this case's claim
-  // is about that form, so it is not replaced by an API-seeded collection.
-  adminFixture.test.skip(
-    '1.9 A non-default defaultType opens the collection on that segment (CLIENT DEFECT: the Create Post dialog sends settings.map: null, Phoenix answers VALIDATION)',
+  // Runs again on server-go 802cf14 / client-web bee054689 (see 1.3, D1 fixed).
+  adminFixture.test(
+    '1.9 A non-default defaultType opens the collection on that segment',
     async ({ page }) => {
       adminFixture.test.setTimeout(60_000);
       const cc = new ContributorsCalloutPage(page, baseUrl);

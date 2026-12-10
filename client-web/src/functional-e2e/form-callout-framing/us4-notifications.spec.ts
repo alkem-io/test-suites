@@ -38,16 +38,16 @@ import {
  *      subscription is US4-AS1p.
  * AS1b (split out of AS1, skipped) the in-app row, in the bell panel, names
  *      the submitter and the Form and opens the Post.
- * AS2  (skipped) the submitter gets ONE receipt (pinned subject) that states
+ * AS2  the submitter gets ONE receipt (pinned subject) that states
  *      who can read the response, links to the Post and repeats none of the
  *      answers.
  * AS3  no generic "new contribution" notification, mail or in-app, to anyone.
  * AS4  the admin email / in-app text names the submitter and the Form, links to
  *      the Post and carries no answer text.
- * AS5  (skipped) an admin who submits gets the receipt only — no admin
- *      notification (mail, in-app) for their own response; push: US4-AS5p.
- * AS5b (the half of AS5 that Phoenix serves) an admin's own response notifies
- *      the other Subspace admin and never the admin who submitted it.
+ * AS5  an admin who submits gets the receipt only — no admin
+ *      notification (mail, in-app) for their own response, while the other
+ *      Subspace admin is told by mail and in-app, naming the submitter;
+ *      push: US4-AS5p.
  * AS6  (@local-stack) with the notifications consumer stopped the submission
  *      still succeeds and the queued mails arrive once it is back.
  * AS7  MULTIPLE mode, three submissions -> three admin emails (no batching).
@@ -65,13 +65,11 @@ import {
  * service/src/email-templates/space.admin.collaboration.callout.form.response.js).
  *
  * What Phoenix does not serve, and so stays skipped:
- * - PHOENIX GAP: there is no submitter receipt. No notification purpose sends one (nothing in internal/kind, no
- *   template, no catalogue row); Phoenix's specs list the legacy `USER_COLLABORATION_CALLOUT_FORM_RESPONSE_RECEIPT`
- *   only as a legacy email-only event (specs/000-domain-model/map/cards/notifications.md:46) and plan "private
- *   receipts" under L171 (specs/000-domain-model/legacy-delta-2026-10.md:104). Observed: after a member's and an
- *   admin's submission neither had a mail or an in-app row for it (US4-AS2, US4-AS5).
  * - PHOENIX DEFECT + CLIENT GAP: the in-app row cannot be followed to the Post and does not name the Form
  *   (US4-AS1b, see there).
+ *
+ * The submitter receipt is served since server-go 802cf14 (2026-12-10): one mail with the legacy subject, saying who
+ * can read the response (US4-AS2, US4-AS5).
  *
  * Self-contained (form-callout-framing.helpers.ts, us4-notifications.helpers.ts): registers its own disposable
  * identities, brings them into its own Space and Subspace, seeds the Forms as `form` posts and submits through
@@ -177,7 +175,6 @@ async function openNotifications(page: Page) {
 
 let one: SeededForm; // SINGLE
 let multi: SeededForm; // MULTIPLE
-let own: SeededForm; // US4-AS5b's own Form
 /** The response posts of `one`, in submission order. */
 const oneResponses: string[] = [];
 
@@ -213,7 +210,6 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
     fixture.since = await markMailbox();
     one = await createForm(`US4 Form One ${RUN}`, 'SINGLE');
     multi = await createForm(`US4 Form Multi ${RUN}`, 'MULTIPLE');
-    own = await createForm(`US4 Form Own ${RUN}`, 'SINGLE');
   });
 
   test('US4-AS1 admins are notified per default settings (email, in-app); a Space-only admin is not', async ({
@@ -289,11 +285,10 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
   });
 
   test('US4-AS2 the submitter gets one receipt stating who can read it, with a link and no answers', async () => {
-    test.skip(
-      true,
-      'PHOENIX GAP: no submitter receipt notification type — a Form response notifies the admins only (observed: no mail and no in-app row for the submitter)'
-    );
-    const receipts = mailsWith(await mailsAbout(one), receiptSubject(one), users.m1.email);
+    // Mail is asynchronous and nothing before this case waits for the receipt.
+    const m1Receipts = async () => mailsWith(await mailsAbout(one), receiptSubject(one), users.m1.email);
+    await expect.poll(async () => (await m1Receipts()).length, { timeout: MAIL_WAIT_MS }).toBe(1);
+    const receipts = await m1Receipts();
     expect(receipts).toHaveLength(1);
     const body = mailText(receipts[0]);
     expect(body).toContain(`Only the admins of ${fixture.subName} can read your response`);
@@ -341,44 +336,26 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
   });
 
   test('US4-AS5 an admin who submits gets the receipt only', async () => {
-    test.skip(
-      true,
-      'PHOENIX GAP: no submitter receipt notification type — the half Phoenix serves (the submitting admin gets no admin notification) runs as US4-AS5b'
-    );
     const inAppBefore = (await formInApp('a2', oneResponses)).length;
-    oneResponses.push(await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`));
+    const ownResponse = await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`);
+    oneResponses.push(ownResponse);
 
+    // A2 gets the receipt.
     await expect
       .poll(async () => mailsWith(await mailsAbout(one), receiptSubject(one), users.a2.email).length, {
         timeout: MAIL_WAIT_MS,
       })
       .toBe(1);
-    // The other Subspace admin is told; A2 is not.
-    await expect.poll(async () => (await adminMailsTo('a3', one)).length, { timeout: MAIL_WAIT_MS }).toBe(2);
-    // Read after the poll so a late admin mail to A2 is not missed.
-    expect(await adminMailsTo('a2', one)).toHaveLength(1);
-    // In-app is asynchronous: hold the negative check over a settle window.
-    await staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore);
-  });
-
-  // The half of US4-AS5 that does not need the receipt, on its own Form so that US4-AS5 can be switched on later
-  // without colliding with it (the Forms are SINGLE). Fold it back into US4-AS5 when the receipt exists.
-  test("US4-AS5b an admin's own response notifies the other Subspace admin, never the admin who submitted it", async () => {
-    const ownResponse = await submit('a2', own, `US4-A2-OWN-ANSWER-${RUN}`);
-
     // The other Subspace admin is told, by mail and in-app, and the row names A2 as the submitter.
-    await expect.poll(async () => (await adminMailsTo('a3', own)).length, { timeout: MAIL_WAIT_MS }).toBe(1);
+    await expect.poll(async () => (await adminMailsTo('a3', one)).length, { timeout: MAIL_WAIT_MS }).toBe(2);
     await expect.poll(async () => (await formInApp('a3', [ownResponse])).length, { timeout: 30_000 }).toBe(1);
     expect((await formInApp('a3', [ownResponse]))[0].actors).toEqual([users.a2.id]);
-
-    // A2 is not: no mail about this Form at all (admin notification or anything else) and no in-app row,
-    // held over the settle window.
+    // A2 is not: held over the settle window, A2 keeps the one admin mail of M1's response (US4-AS1), gets no
+    // other mail about this Form beyond that and the receipt, and no in-app row for its own response.
     await Promise.all([
-      staysAt(
-        async () => mailsAddressedTo(await mailsAbout(own), users.a2.email).length,
-        0
-      ),
-      staysAt(async () => (await formInApp('a2', [ownResponse])).length, 0),
+      staysAt(async () => (await adminMailsTo('a2', one)).length, 1),
+      staysAt(async () => mailsAddressedTo(await mailsAbout(one), users.a2.email).length, 2),
+      staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore),
     ]);
   });
 

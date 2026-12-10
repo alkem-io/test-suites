@@ -39,8 +39,8 @@ import {
 
 const RUN = runId();
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet (alkem-io/test-suites#799)';
 
 test.beforeAll(async () => {
   // The persona records (id, handle, displayName) are filled per worker on provisioning.
@@ -107,9 +107,9 @@ test.describe('Contributors CRUD — Organization', () => {
   // 2.2 – 2.6 each open a settings tab of the organisation (Profile, Account,
   // Associates, Associates, Settings) and 2.2 also its public page as two
   // visitors: all of them are the error page today (file header).
-  test.skip(`2.2 the organisation admin updates the profile; it survives a reload and is what anonymous and signed-in visitors see (${DEFECT_1})`, async () => {});
-  test.skip(`2.3 the Account tab shows each resource block with used / available counts from the licence plan (${DEFECT_1})`, async () => {});
-  test.skip(`2.4 the organisation admin removes an associate on the Associates tab, and the role is gone (${DEFECT_1})`, async () => {});
-  test.skip(`2.5 the organisation admin grants and then revokes Admin for an associate on the Associates tab (the retired Authorization tab) (${DEFECT_1})`, async () => {});
-  test.skip(`2.6 the organisation admin turns off applications on the Settings tab; it is saved and survives a reload (${DEFECT_1})`, async () => {});
+  test.skip(`2.2 the organisation admin updates the profile; it survives a reload and is what anonymous and signed-in visitors see (${NOT_PORTED})`, async () => {});
+  test.skip(`2.3 the Account tab shows each resource block with used / available counts from the licence plan (${NOT_PORTED})`, async () => {});
+  test.skip(`2.4 the organisation admin removes an associate on the Associates tab, and the role is gone (${NOT_PORTED})`, async () => {});
+  test.skip(`2.5 the organisation admin grants and then revokes Admin for an associate on the Associates tab (the retired Authorization tab) (${NOT_PORTED})`, async () => {});
+  test.skip(`2.6 the organisation admin turns off applications on the Settings tab; it is saved and survives a reload (${NOT_PORTED})`, async () => {});
 });
