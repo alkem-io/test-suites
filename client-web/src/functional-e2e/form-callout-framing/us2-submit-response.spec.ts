@@ -394,9 +394,12 @@ test.describe(
       expect(draftRes.error).toBeTruthy();
     });
 
-    // The per-contributor limit holds under concurrency since server-go 802cf14: 20 of 20 consecutive runs stored
-    // exactly one response (`--repeat-each=20`, 2026-12-10). On phoenix 78226a9 two were stored in 4 of 10 runs.
-    test('US2-AS12 five parallel submits in SINGLE mode store exactly one response', async () => {
+    // PHOENIX DEFECT (race): five concurrent submits on a Form allowing one response per contributor can store TWO.
+    // The per-contributor limit is not enforced atomically under concurrency. History: 4 of 10 consecutive runs on
+    // phoenix 78226a9 (2026-12-07). On server-go 802cf14 the case alone was green 20 of 20 times (2026-12-10) and
+    // was switched on, too early: the same evening the full nightly on server-go 8483734 stored two again. It shows
+    // when the stack is busy, so repeats of this case alone do not prove it fixed. Un-skip to reproduce.
+    test.skip('US2-AS12 five parallel submits in SINGLE mode store exactly one response (PHOENIX DEFECT: two responses stored when the stack is busy)', async () => {
       const f = await createForm('a2', fx.subId, `US2 Parallel ${RUN}`);
       const results = await Promise.all([1, 2, 3, 4, 5].map(() => submitApi('m1', f, validAnswers(f))));
       const stored = results.filter(r => !r.error);

@@ -27,7 +27,6 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createSpace,
   errorCode,
-  PhoenixErrorCode,
   PlatformRole,
   readDeletePreflight,
   setPlatformRoles,
@@ -43,6 +42,7 @@ import {
   DisposableSubject,
   loginAsSubject,
   openDeleteAccountSection,
+  ACCOUNT_DELETION_BLOCKED,
   parkUser,
   provisionSubject,
   runTeardown,
@@ -143,14 +143,14 @@ test.describe(
 
       // The same session, no UI: the server's refusal is authoritative
       // whatever the client pre-check showed. On Phoenix the deletion is
-      // `parkActor(SCRUB)` and a blocked one is refused with CONFLICT (there
-      // is no dedicated ACCOUNT_DELETION_BLOCKED code).
+      // `parkActor` and a blocked one is refused with ACCOUNT_DELETION_BLOCKED
+      // (its own code since server-go Wave 5; CONFLICT before).
       const bypass = await parkUser(
         blockedSubject!.userId,
         await sessionActor(blockedPage)
       );
       expect(bypass.data).toBeUndefined();
-      expect(errorCode(bypass)).toBe(PhoenixErrorCode.CONFLICT);
+      expect(errorCode(bypass)).toBe(ACCOUNT_DELETION_BLOCKED);
       expect(await userExists(blockedSubject!.userId)).toBe(true);
       expect(await canDeleteNow(blockedPage, blockedSubject!.userId)).toBe(false);
     });

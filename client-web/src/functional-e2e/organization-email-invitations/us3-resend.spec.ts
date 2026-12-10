@@ -317,7 +317,7 @@ baseTest.describe('US3-AS6 — the original inviter was deleted', () => {
       expect(before?.createdBy).toEqual(goneAdmin.id);
 
       // The inviter's account goes away; the invitation addressed to someone else stays.
-      expect(must(await parkActor(goneAdmin.id, TestUser.GLOBAL_ADMIN), 'parkActor').parkActor.mode).toEqual('SCRUB');
+      expect(must(await parkActor(goneAdmin.id, TestUser.GLOBAL_ADMIN), 'parkActor').parkActor.mode).toEqual('KEPT');
       expect(await userStillPresent(goneAdmin.id)).toBe(false);
       expect((await requestShape(id))?.state).toEqual('INVITED');
 
