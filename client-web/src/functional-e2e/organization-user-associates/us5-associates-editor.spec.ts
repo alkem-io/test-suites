@@ -47,29 +47,29 @@
 
 import { test } from '@playwright/test';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 test.describe('US5-AS1 — the retired Authorization URL lands on the Associates tab', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('/settings/authorization redirects to /settings/associates and shows the Associates card', async () => {});
   test('the tab strip is Profile / Account / Associates / Membership / Invitations / Settings — no Authorisation tab', async () => {});
 });
 
 test.describe('US5-AS2 — the list is the badged union of associates, admins and owners', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('an ADMIN who is not an associate is listed with an Admin badge and no Associate badge', async () => {});
 });
 
 test.describe('US5-AS3 — the row editor refuses the seventh Admin, the fourth Owner and removing the last Owner, readably', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('(a) toggling Admin on for a seventh admin shows the Admin-limit message and grants nothing', async () => {});
   test('(b) toggling Owner on for a fourth owner shows the Owner-limit message and grants nothing', async () => {});
   test('(c) confirming Remove on the sole Owner shows the Owner-minimum message and removes nothing', async () => {});
 });
 
 test.describe('US5-AS4 — the three membership switches live on Settings, none on Associates', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the Settings tab Membership card renders exactly the three switches, once each', async () => {});
   test('the Associates tab carries no settings switch at all', async () => {});
 });

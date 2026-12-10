@@ -68,7 +68,10 @@ test.describe('Organization Profile Access', () => {
   // `Organization.can { privileges join apply invite message }`, and Phoenix answers UNAVAILABLE for `can.invite`
   // (also `can.read` and `can.update`) on an organization, for the platform admin and a plain user alike, which
   // nulls the whole node. The organization itself is created and seeded above.
-  test.skip(true, 'PHOENIX DEFECT: Organization.can.invite answers UNAVAILABLE, so every organization page crashes');
+  test.skip(
+    true,
+    'TEST NOT PORTED: the profile opens again (server-go 802cf14, 2026-12-10) but shows only "All Memberships", empty: the walk expects a "Lead Spaces" tab, and the Phoenix scenario does not make the organisation a lead or member of its Space'
+  );
 
   // same as member test
   test(

@@ -107,12 +107,6 @@ test.afterAll(async () => {
 const subject = () => organisationMessageSubject(sender!.displayName);
 
 test.describe('W2 journey 10 — an organisation notification setting persists across reload', () => {
-  // Static, so the file's set-up (three registrations and an organisation) does not run for skipped walks.
-  test.skip(
-    true,
-    'CLIENT DEFECT (DEFECT-9): the Notifications tab does not render "Organisation Notifications" for an organisation admin — the client gates the group on RECEIVE_NOTIFICATIONS_ORGANIZATION_ADMIN, which Phoenix does not serve'
-  );
-
   test('N1-1 the admin switches the email channel off; the switch is still off after a reload and the server holds email off, in-app and push untouched', async () => {
     const page = mutedPage!.page;
     before = await orgMessageChannels(muted!.id);

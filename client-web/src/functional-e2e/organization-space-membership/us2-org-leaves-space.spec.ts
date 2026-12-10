@@ -18,7 +18,7 @@ import { test } from '@playwright/test';
 test.describe('Organization Membership tab — leave a Space', () => {
   test.skip(
     true,
-    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+    'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet'
   );
   test('US2-AS1 Leave Subspace opens a destructive confirmation naming the Subspace', async () => {});
   test('US2-AS2 Cancel changes nothing', async () => {});

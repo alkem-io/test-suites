@@ -29,20 +29,20 @@
 
 import { test } from '@playwright/test';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 test.describe('W-01 — Support repairs an orphaned organisation: reach the tab and invite', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('from the profile the settings link is offered; it lands on the Community tab as the only tab, empty, with Invite enabled; inviting a user offering Admin shows the pending row', async () => {});
 });
 
 test.describe('W-01 — the invitee accepts', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the invitee responds to the invitation from the organisation profile and accepts', async () => {});
 });
 
 test.describe('W-01 — Support sees the repaired organisation', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('reloading the Community tab lists the invitee as Associate + Admin, and the server agrees', async () => {});
 });

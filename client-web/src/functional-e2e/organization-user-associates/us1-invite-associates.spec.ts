@@ -64,8 +64,8 @@ import {
   type WalkUser,
 } from './organization-user-associates.helpers';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 const DEFECT_2 =
   'PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is answered NOT_ALLOWED, so the cap outcome EXTRA_ROLE_LIMIT_REACHED cannot be reached';
 
@@ -147,27 +147,27 @@ test.afterAll(async () => {
 });
 
 test.describe('US1-AS1 — the Associates-tab invite dialog offers the registered-user search, email paste and the suggested language', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('an organization admin who is not a platform admin gets a name-or-email search, the suggested-language control (when the platform offers languages), a pre-filled message, and Associate locked plus Admin/Owner', async () => {});
 });
 
 test.describe('US1-AS2 → AS7 — invite, list, then revoke (chained on the same session)', () => {
   // AS2 also offers Associate + Owner to its second invitee, which DEFECT-2 refuses. The invitee-view case is the
   // tail of this chain (it reads the invitation the two browser cases created and revoked), so it waits with them.
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('US1-AS2: inviting U1 as Associate and U2 as Associate + Owner with a message both show "Invitation sent"; both appear in Pending applications & invitations with the offered role, date and Revoke', async () => {});
   test('US1-AS7: revoking U1\'s pending invitation removes it from the Associates pending list', async () => {});
   test('US1-AS7 (invitee view): the revoked invitation is gone from U1\'s own pending organization invitations', async () => {});
 });
 
 test.describe('US1-AS5 — no inviter-role ceiling (R1): an OWNER who is not an ADMIN may also offer any of the three roles', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('an organization OWNER who is not an ADMIN sees Associate/Admin/Owner all offerable', async () => {});
 });
 
 test.describe('US1-AS8 (UI half) — a plain associate is refused the organization settings surface', () => {
   // The expected landing is the organization profile, which is the page DEFECT-1 breaks.
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('navigating to the Associates settings tab does not land there', async () => {});
 });
 

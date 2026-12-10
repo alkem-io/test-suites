@@ -58,8 +58,8 @@ import {
   type WalkUser,
 } from './organization-user-associates.helpers';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -84,34 +84,34 @@ test.afterAll(async () => {
 });
 
 test.describe('US3-AS1 — a registered user with a domain mismatch applies from the profile', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('Apply dialog offers exactly one optional message field; hero flips to Application pending', async () => {});
 });
 
 test.describe('US3-AS2 — every ADMIN is told; the pending table lists the applicant with the note', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('email/in-app land on both admins with the note in the body only; View shows the note', async () => {});
 });
 
 test.describe('US3-AS3 — approving makes the applicant an associate; only the OTHER admins hear "joined"', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the row leaves the table; the applicant is told approved; adminOther (not the approver) hears joined', async () => {});
 });
 
 test.describe('US3-AS4 — the applicant applies, then adminA rejects; reapplying is left open', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('applicant applies via the profile', async () => {});
 });
 
 test.describe('US3-AS4 (decision) — adminA rejects the AS4 applicant', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('reject removes the row; the applicant is refused, told, and free to reapply', async () => {});
 });
 
 test.describe('US3-AS5 — an organization with applications switched off offers no Apply action', () => {
   // The walk's first step is the profile's "not currently accepting applications" line; its API half is in the
   // header (FORBIDDEN, nothing created).
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('profile shows the closed line; the API refusal is typed; nothing is created', async () => {});
 });
 
@@ -154,24 +154,24 @@ test.describe('US3-AS6 — inviting a user with a pending application is refused
 });
 
 test.describe('US3-AS7 — an unauthenticated visitor is sent to log in and returned to the profile', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('clicking Apply to associate leads to /login and back to the organization profile', async () => {});
 });
 
 test.describe('US3-AS8 — a zero-ADMIN organization escalates the application to support', () => {
   // The application is made in the profile's Apply dialog; the support mail itself is sent (see the header).
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('exactly one support email fires with the no-administrators line; no in-app row for the owner', async () => {});
 });
 
 test.describe('US3-AS8 (decision) — the remaining owner decides from the Associates tab', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the pending application is visible to the owner, and the owner can approve it', async () => {});
 });
 
 test.describe('US3-AS9 — a pre-migration organization reads as accepting applications', () => {
   // The legacy SQL fixture has no Phoenix counterpart and is not needed (see the header); the walk is the profile's
   // Apply dialog.
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the profile offers Apply and the form still shows exactly one optional message field', async () => {});
 });

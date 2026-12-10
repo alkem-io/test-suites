@@ -25,20 +25,20 @@
 
 import { test } from '@playwright/test';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 test.describe('W-02 — Support is confined to the Community tab', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('every other settings path redirects to Community, whose tab strip holds that one tab', async () => {});
 });
 
 test.describe('W-02 (control) — an organisation admin keeps the full shell', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('an unknown settings path lands on Profile with all six tabs', async () => {});
 });
 
 test.describe('W-03 — the self-target refusal reaches the user', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('promoting oneself to Admin from the row editor shows the dedicated message once and changes nothing', async () => {});
 });

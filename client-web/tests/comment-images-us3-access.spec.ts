@@ -30,6 +30,7 @@ import {
   transfer,
   type SendOperation,
 } from './comment-images.helpers';
+import { expectNotFoundWithRedirect } from '../src/functional-e2e/helpers/not-found.helper';
 
 const PNG = image('a.png');
 const BITMAP = image('image.png');
@@ -120,8 +121,8 @@ test.describe('Comment images — US3 P1 access and validation walk', { tag: ['@
     for (const url of [seed.calloutUrl, seed.postUrl]) {
       await page.goto(url);
       // Phoenix: a private space's content reads as NOT_FOUND to a non-member, so the client shows "Page not found"
-      // (legacy: a "We are redirecting you..." page).
-      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+      // behind the "We are redirecting you..." dialog, as the legacy client did.
+      await expectNotFoundWithRedirect(page);
       await expect(page.getByRole('textbox', { name: 'Add a comment...' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Add image' })).toHaveCount(0);
     }

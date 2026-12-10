@@ -19,31 +19,31 @@
 
 import { test } from '@playwright/test';
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+const NOT_PORTED =
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 test.describe('US3-AS1 — Invitations tab always present, empty state when none', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('an org admin with zero pending invitations sees the explanatory empty state', async () => {});
 });
 
 test.describe('US3-AS2 — Gate 0: org admin views and accepts a Member + Lead invitation', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the row shows Space, invited-by, role "Member + Lead" and the message; accepting grants both roles', async () => {});
 });
 
 test.describe('US3-AS3 — declining a pending invitation', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('declining removes the row and the organization never becomes a member', async () => {});
 });
 
 test.describe('US3-AS4 — subspace invitation enumerates every Space that will be joined', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('the row lists the root Space and every intermediate Space; accepting joins exactly that set', async () => {});
 });
 
 test.describe('US3-AS6 — opting out never hides or blocks a pending invitation', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('after switching "Allow Spaces to invite this organisation" off, the pending row stays listed and actionable', async () => {});
 });
 
@@ -52,12 +52,12 @@ test.describe('US3-AS7 — a granted Lead slot fills while the Lead invitation i
   // (with one Lead organization and one open Member + Lead invitation on a top-level Space, a third Lead invitation
   // answered ORGANIZATION_LEAD_ROLE_LIMIT_REACHED; probed 2026-12-07), so a slot cannot fill behind a pending
   // invitation the way the legacy walk arranged it. To be re-read when the Invitations tab loads.
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('accepting after both Lead slots are taken silently downgrades the organization to Member only', async () => {});
 });
 
 test.describe('US3-AS8 — a plain associate cannot see or act on the invitation', () => {
-  test.skip(true, DEFECT_1);
+  test.skip(true, NOT_PORTED);
   test('navigating to the Invitations tab redirects away from Settings entirely', async () => {});
 });
 

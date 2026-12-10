@@ -53,7 +53,7 @@ const HOSTED_GAP =
   'PHOENIX GAP: User.hosted is not served on an actor node (NativePublicProfileHosted → UNAVAILABLE), so every ' +
   'user profile shows an "Other Resources" tab reading "This content is not available yet." and lists no resource';
 const ORG_DEFECT =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
+  'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet';
 
 const CASES = {
   user: [

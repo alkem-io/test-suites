@@ -43,19 +43,12 @@ let baseScenario: { organization: TestOrganization & { nameId: string } };
 let orgAccountId: string;
 
 test.describe('CREATE Space Operations (Organization Account)', () => {
-  // PHOENIX DEFECT (DEFECT-1): every case starts on /organization/<handle>/settings/account (OrganizationAccountPage),
-  // and every organization page and settings tab shows "Oops! Looks like something went wrong: unavailable":
-  // NativeOrganizationProfile selects `can.invite`, which Phoenix answers UNAVAILABLE for an organization (walked on
-  // the local stack 2026-12-07 as an admin of a fresh organization, Phoenix 78226a9, client 60a2f211f).
-  //
-  // What is behind the defect (probed over the API, same day): organizations can be created now, and a new
-  // organization gets its own account, but that account has no Space entitlement ("Hosted Spaces 0/0"):
-  // `createSpace(account: <organization account>)` as the organization's admin answered ENTITLEMENT until a plan is
-  // assigned. The set-up below therefore gives the account the harness plan. The set-up's calls are the ones the
-  // other organization suites run today; the ten walks themselves have NOT been run on Phoenix (the Account tab
-  // cannot be opened), and `expectCreatedSpaceRecord` / `expectSpaceGone` (space-create.helpers.ts) still read the
-  // platform admin's own hosted Spaces, which must become the organization's when the walks are switched on.
-  test.skip(true, 'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE');
+  // Every case starts on /organization/<handle>/settings/account (OrganizationAccountPage). The page opens again
+  // since server-go 802cf14 (2026-12-10): `Organization.can` is served, which the client's NativeOrganizationProfile
+  // selects (DEFECT-1, fixed). A new organization's account has no Space entitlement ("Hosted Spaces 0/0") until a
+  // plan is assigned, so the set-up below gives the account the harness plan.
+  const HOSTED_CHECK_NOT_PORTED =
+    "TEST NOT PORTED: the Space is created on the organization's account (read over the API 2026-12-10), but expectCreatedSpaceRecord / expectSpaceGone (space-create.helpers.ts) still read the platform admin's own hosted Spaces";
 
   test.beforeAll(async ({ browser }) => {
     // Server-side set-up can approach the default 30s hook budget;
@@ -141,6 +134,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   test('1.4 Create Space from Organization - With Tutorials Enabled', async ({
     page,
   }) => {
+    test.skip(true, HOSTED_CHECK_NOT_PORTED);
     const orgAccountPage = new OrganizationAccountPage(page, baseUrl);
     const createSpaceDialog = new CreateSpaceDialog(page);
     const spacePage = new SpacePage(page, baseUrl);
@@ -408,6 +402,7 @@ test.describe('CREATE Space Operations (Organization Account)', () => {
   test('1.14 Create Space from Organization - Successfully Creates New Space', async ({
     page,
   }) => {
+    test.skip(true, HOSTED_CHECK_NOT_PORTED);
     const orgAccountPage = new OrganizationAccountPage(page, baseUrl);
     const createSpaceDialog = new CreateSpaceDialog(page);
     const spacePage = new SpacePage(page, baseUrl);

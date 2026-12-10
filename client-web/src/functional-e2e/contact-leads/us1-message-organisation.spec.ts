@@ -56,9 +56,6 @@ import {
 const id = uid();
 const text = `W2 J10 hello organisation ${id}`;
 
-const DEFECT_1 =
-  'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE';
-
 let org: MessageOrganisation | undefined;
 let sender: DisposableUser | undefined;
 let adminA: DisposableUser | undefined;
@@ -70,10 +67,6 @@ let senderPage: PersonaPage | undefined;
 test.describe.configure({ mode: 'serial' });
 
 test.describe('W2 journey 10 — message an organisation', () => {
-  // Both cases need the organisation's public page (DEFECT-1). The skip sits at the describe so the set-up (five
-  // registrations and an organisation that cannot be deleted while it is skipped) is not paid for nothing.
-  test.skip(true, DEFECT_1);
-
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(180_000);
     await TestUserManager.ensure();

@@ -25,7 +25,7 @@ import { test } from '@playwright/test';
 test.describe('us3-as1-two-rows', () => {
   test.skip(
     true,
-    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+    'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet'
   );
   test('US3-AS1: Resend A then B back-to-back dispatches both; a second Resend on A is an error toast', async () => {});
 });

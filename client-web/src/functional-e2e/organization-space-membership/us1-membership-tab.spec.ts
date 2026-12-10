@@ -18,7 +18,7 @@ import { test } from '@playwright/test';
 test.describe('Organization Membership tab — list, search, filter @forge-acceptance', () => {
   test.skip(
     true,
-    'PHOENIX DEFECT (DEFECT-1): organization pages show the error page — Organization.can.invite is answered UNAVAILABLE'
+    'TEST NOT PORTED: organization pages open again since server-go 802cf14 (2026-12-10; DEFECT-1, Organization.can.invite, is fixed), but the body of this case has not been ported to Phoenix yet'
   );
   test('US1-AS1 tab lists the Space and Subspace memberships', async () => {});
   test('US1-AS2 search narrows by name and the filter splits Spaces from Subspaces', async () => {});
