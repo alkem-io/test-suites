@@ -103,16 +103,26 @@ async function openCollection(page: Page, title = TITLE) {
 
 const joined = (iso: string) => `Joined this space ${monthYearLabel(iso)}`;
 
-/** A fresh context of the signed-in non-member, on a device in `timezoneId`. */
-const viewerContext = async (browser: Browser, timezoneId = 'UTC') =>
+/** A fresh context of a signed-in non-member (the shared non-member persona by default), on a device in `timezoneId`. */
+const viewerContext = async (
+  browser: Browser,
+  timezoneId = 'UTC',
+  email = TestUserManager.users.nonSpaceMember.email
+) =>
   browser.newContext({
-    storageState: await ensurePersonaState(
-      browser,
-      TestUserManager.users.nonSpaceMember.email
-    ),
+    storageState: await ensurePersonaState(browser, email),
     timezoneId,
     locale: 'en-US',
   });
+
+/**
+ * The viewer of the language walk (US4-AS4). The language choice is stored on the account, so for the seconds the
+ * walk spends in Dutch every other page of the same user renders in Dutch too. The shared non-member persona is the
+ * viewer of us1 and us2, which run beside this file on the other worker and read English labels (seen twice on
+ * 2026-12-10: "Page 1 of 2" and the segment names were not found). No other suite signs in as this persona, and the
+ * scenario gives it no role in the Space, so it is a non-member here as well.
+ */
+const languageWalkViewer = () => TestUserManager.users.subsubspaceAdmin.email;
 
 test.describe.serial('US4 — See when a person joined this space', () => {
   test.beforeAll(async () => {
@@ -242,7 +252,7 @@ test.describe.serial('US4 — See when a person joined this space', () => {
   test('US4-AS4 / FR-012 — in Dutch the line reads "Lid van deze Space sinds <maand> <jaar>" for the same month, and switching back to English without a reload re-labels every card', async ({
     browser,
   }) => {
-    const context = await viewerContext(browser);
+    const context = await viewerContext(browser, 'UTC', languageWalkViewer());
     const page = await context.newPage();
     const col = await openCollection(page);
     await page.evaluate(() => {
