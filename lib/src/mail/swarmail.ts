@@ -185,10 +185,18 @@ export const waitForLink = async (
   throw new Error(`no mail to ${email} with a link containing ${fragment}`);
 };
 
+/**
+ * How long a set-up step waits for a Kratos mail. Measured on a full platform-roles run (10 December 2026): with
+ * every role file registering users at once, a verification mail reached Swarmail up to 41 s after Kratos queued
+ * it, because Swarmail was saturated; the 30 s default failed 25 to 50 set-up steps per run. This is a set-up wait,
+ * not an assertion on delivery time.
+ */
+const IDENTITY_MAIL_TIMEOUT_MS = 120_000;
+
 /** The Kratos verification link mailed to `email`. */
 export const waitForVerificationLink = (email: string, since?: number): Promise<string> =>
-  waitForLink(email, '/self-service/verification', { since });
+  waitForLink(email, '/self-service/verification', { since, timeoutMs: IDENTITY_MAIL_TIMEOUT_MS });
 
 /** The Kratos recovery link mailed to `email`. */
 export const waitForRecoveryLink = (email: string, since?: number): Promise<string> =>
-  waitForLink(email, '/self-service/recovery', { since });
+  waitForLink(email, '/self-service/recovery', { since, timeoutMs: IDENTITY_MAIL_TIMEOUT_MS });
