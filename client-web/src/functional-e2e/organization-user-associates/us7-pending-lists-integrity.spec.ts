@@ -369,17 +369,10 @@ baseTest.describe('US7-AS5 — account deletion and organization deletion both c
   );
 });
 
-baseTest.describe('US7-AS6 — the eligibility signal reflects the reset-loop window', () => {
-  // The legacy walk strips the organization's stored APPLY credential rule by SQL (to imitate an organization
-  // older than the feature), reads `myAssociateEligibility` as APPLY_NOT_GRANTED, runs
-  // `authorizationPolicyResetOnOrganization`, and reads ELIGIBLE_TO_APPLY. Phoenix stores no per-organization
-  // authorization policy: whether a user may apply is evaluated on each read from the type's role rules and the
-  // `allow_applications` setting (`Organization.can.apply`; phoenix internal/adapter/postgres/queries/
-  // membership_request.sql), and its schema has no authorization-reset mutation. There is no window to observe,
-  // and a walk may not write SQL on the shared stack.
-  baseTest.skip(
-    true,
-    'PHOENIX GAP: no stored per-organization APPLY rule and no authorization-reset mutation — eligibility (Organization.can.apply) is evaluated on each read, so there is no reset-loop window'
-  );
-  baseTest('APPLY_NOT_GRANTED before the per-organization reset loop; ELIGIBLE_TO_APPLY after', async () => {});
-});
+// US7-AS6 — "the eligibility signal reflects the reset-loop window" — is DROPPED (test-suites#799, plan: U7-AS6).
+// The legacy walk stripped the organization's stored APPLY credential rule by SQL, read `myAssociateEligibility` as
+// APPLY_NOT_GRANTED, ran `authorizationPolicyResetOnOrganization` and read ELIGIBLE_TO_APPLY. server-go stores no
+// per-organization rule and has no authorization-reset mutation: whether a user may apply is evaluated on each read
+// from the type's role rules and the `allow_applications` setting (`Organization.can.apply`,
+// internal/adapter/postgres/queries/membership_request.sql:143), so there is no reset-loop window to observe, and a walk
+// may not write SQL on the shared stack.

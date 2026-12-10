@@ -116,3 +116,12 @@ Techniques: **UC** use-case walk · **EP** recipient partition (admin+associate 
 **Digest windows on this stack.** On 2026-11-12 the local server first ran with the production digest windows (direct email quiet 300 s; the digests arrived about five minutes after the send). The final runs had the server and the harness on the test values (quiet 4 s, max delay 15 s).
 
 **Mail reader.** develop's `getMailsData` reads only the newest 50 mails (MailSlurper page 1); on the shared stack a run's mail fell to page 15 within minutes, which turned C3-2's 30-minute re-read red. The area now reads through the lib's `markMailbox` / `getMailsToSince` (every page), so it depends on PR #734.
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| C3-1 | `contact-leads/us3-contact-space-leads.spec.ts` › C3-1 the member sends from "Contact Leads"; each lead holds exactly one 1:1 conversation… (`@local-stack`) | passes live |
+| C3-2 | `contact-leads/us3-contact-space-leads.spec.ts` › C3-2 each lead gets exactly one direct-message digest mail… (`@local-stack`) | passes live: one run of 35.9 min (the 300 s / 1800 s digest windows), not repeated |

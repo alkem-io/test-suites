@@ -98,3 +98,14 @@ Searched `origin/develop` @ `6a59a74a` (server-api, client-web, lib) by `GLOBAL_
 | `buildForActor` collateral (notifications, VC, MCP actor keys) | Exploratory: not in spec, no oracle agreed | charter E-2 |
 
 Proven once these cases land: every reachable Support-path write is admitted, takes effect as it would for an org admin, and leaves exactly one correct, address-free row. Every exclusion (direct add, form, profile, settings, invitation lifecycle, self-target) is refused. No other platform role gains a privilege. The stored policy carries exactly the two rules and survives a reset. **Not proven by automation:** that a pre-deploy organisation (TU Delft TBM) is repaired after the canary reset (SC-007, manual M1); that reset-all ran on a matching worker image; and fail-open under a real audit outage. Email-invitation audit rows are proven on the local stack only (A-04, the A-11 add-on and S-07 skip themselves where Postgres is not loopback, so the nightly reports them as skipped, never green).
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| W-01a / b / c | `support-org-community-admin/us1-support-repairs-orphan.spec.ts` › W-01a, W-01b, W-01c (orphan repair) | kept skipped — SUPPORT_REPAIR: DEFECT-2 and Support cannot promote |
+| W-02 | `support-org-community-admin/us3-community-only-shell.spec.ts` › W-02 every other settings path redirects to Community… (9 paths) | passes live |
+| W-02c | `support-org-community-admin/us3-community-only-shell.spec.ts` › W-02c an unknown settings path lands on Profile with all six tabs | passes live |
+| W-03 | `support-org-community-admin/us3-community-only-shell.spec.ts` › W-03 promoting oneself to Admin from the row editor shows the dedicated message once… | kept skipped — PHOENIX GAP: no PLATFORM_SUPPORT_SELF_TARGET code |

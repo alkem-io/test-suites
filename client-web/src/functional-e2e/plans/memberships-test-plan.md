@@ -1737,3 +1737,14 @@ Based on the comprehensive test plan above, the following scenarios are **P1 pri
 - **Category 11**: 3 scenarios (0 implemented)
 - **Category 12**: 22 scenarios (0 implemented)
 - **Category 13**: 4 scenarios (0 implemented)
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| MB-AS | `memberships/view-organization-account-settings-as-admin.spec.ts` › View Organization Account Settings - As Admin | passes live |
+| MB-PA | `memberships/view-organization-profile-as-admin.spec.ts` › View Organization Profile - As Admin | passes live |
+| MB-PubA | `memberships/view-organization-profile-public.spec.ts` › View Organization Profile - Public (Authenticated Non-Admin) | passes live |
+| MB-PubU | `memberships/view-organization-profile-public.spec.ts` › View Organization Profile - Unauthenticated | kept skipped — client-web#10433 (existing in-test skip, unchanged) |

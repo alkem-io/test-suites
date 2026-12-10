@@ -5,6 +5,27 @@ absent. Date each row and name the branch searched. Update in place rather
 than appending duplicate rows for the same area — correct a stale row if
 reality contradicts it.
 
+## Organisation e2e on server-go — what runs, what is a placeholder (test-suites#799)
+
+_Inventoried 2026-12-10 on `qa/799-org-port` (test-suites `origin/develop` `27f5430`), against server-go `8483734` and client-web `65fec90`. Plan: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`. The rows in the older organisation sections below (081, 090, 062, 083, …) describe legacy-server runs._
+
+| Area / file | State on server-go | Notes |
+|---|---|---|
+| `organization-user-associates/` us1–us3, us5, us7 | **Partial.** API walks run (us1 AS4/AS6/AS8-API, us2 AS4, us3 AS6, us7 AS1–AS3). 30 browser cases were empty placeholders before #799 | DEFECT-2 holds U1-AS2/AS3, U2-AS2/AS5. U3-AS9, U5-AS2 and U7-AS6 are proven obsolete (see plan) |
+| `organization-email-invitations/` us1–us3 | **Partial.** us1 AS3 runs; us3-resend runs on the Space row. Organisation rows: placeholders → kept-skipped bodies | DEFECT-11 (no mail) and DEFECT-2 hold most of it; CLIENT GAP on the throttle toast |
+| `organization-space-invitations/` us3 | **None running** before #799 (8 placeholders). us1, and us2 bar AS2, run | A platform admin's accept for an organisation is refused on server-go by design; the API pins it |
+| `organization-space-membership/` us1, us2 | **None running** before #799 (17 placeholders). Server rules: **full (API)**, server-api `roleset/organization/organization-self-removal.it-spec.ts` | Leave = `V2Leave` with `actor: <org>` |
+| `support-org-community-admin/` us1, us3 | **None running** before #799. Support's API scope: **full (API)**, `roleset/associates/support-org-community-scope.it-spec.ts` (incl. no self-role, and today's promote refusal) | Orphan repair is unreachable (DEFECT-2 plus the Support promote refusal) |
+| `contributors-crud/organization-crud.spec.ts` | 2.1 runs; 2.2–2.6 placeholders before #799 | The row editor overlaps with `authz-admin-guard/org-associates-authorization.spec.ts` 2.1–2.3 (running) |
+| `user-profile/profile-resource-tabs.spec.ts` | **None running.** Organisation and tier cases are loop-generated placeholders; user cases are on HOSTED_GAP | `hosted` is on the actor face since server-go `f0379f3`: re-probe |
+| `memberships/view-organization-*` | The pages open; bodies exist; skipped because the scenario does not host the Space on the organisation | Needs the organisation-hosted scenario (H-1) |
+| `space/organization-space-create.spec.ts` 1.4 / 1.14 | Skipped: `space-create.helpers.ts` reads the admin's hosted Spaces | `readHostedOnAccount(org)` exists in lib |
+| server-api organisation it-specs | **Running:** `organization-associate-{invitation,application,invitation-external}`, `support-org-community-*`, `invitation-organization(-subspace)`, `organization-self-removal`, `notifications/space/community/organization-invitations`. **Placeholders (~19):** `organization-associate-join` (6), `organization-settings` (5), `mention-organization` (6), `user-to-organization` (2) | The placeholders are out of #799 |
+
+**After the port (2026-12-10, test-suites#799):** every row above now has real bodies. What runs on server-go `8483734` + client-web `65fec90`: the Contributors-CRUD organisation cases (2.1-2.3, 2.5, 2.6), E1-AS1, Space invitation answers (SI-AS1-AS4, AS6, AS7, AS8a), the Membership tab and leave (OSM-AS1-AS9, OSM-U2-AS1-AS5, AS7), invite/apply (U1-AS1, AS5, AS7inv, AS8UI; U3-AS1, AS2, AS4a, AS5, AS7, AS8), the editor split (U5-AS1, AS4), Support confinement (W-02, W-02c), the organisation profile tiers (PT-4..PT-13), the hosted-organisation memberships (MB-AS, MB-PA, MB-PubA), SC-1.4/1.14 and the Space Contact Leads chat (C3-1). **Not covered by a running test**, with the reason in `deferred.md`: an email invitation reaching anyone, an invitation offering Admin/Owner, repairing an orphaned organisation, the readable resend toast; and, found by the port, deciding an application or revoking an invitation from the Associates tab, answering an invitation from the profile, the readable role-limit and stale-leave messages, the removal toast. The user-profile HOSTED_GAP cases (PT-1-3, PT-12) were not touched.
+
+**Search again with:** `rg -U '=> \{\s*\}\)' client-web/src/functional-e2e server-api/src`, `rg -n 'NOT_PORTED|for \(const .* of .*\) test\.skip' client-web/src`, then open each hit and compare with `git show d0a79b7:<path>`.
+
 ## Space conversion / promotion (L1↔L0↔L2)
 
 _Searched 2026-09-03, branch `qa/9528-promotion-keeps-flow-states` off

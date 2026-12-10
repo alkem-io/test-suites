@@ -3,10 +3,10 @@
 import { expect } from '@playwright/test';
 import { TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { createAuthenticatedSessionFixture } from '../fixtures/authenticated-session.fixture';
-import { seedScenarioOrganization } from '../helpers/organization-seed.helper';
+import { seedOrganizationHostedScenario } from '../helpers/organization-seed.helper';
 import { baseUrl, teardownScenario } from '../helpers/space-access.helper';
 import { uniqueName } from './memberships.helpers';
-import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { CommunityMembershipPolicy, SpacePrivacyMode, type TestScenarioConfig, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 const { test, setupAuthentication, teardownAuthentication } =
   createAuthenticatedSessionFixture({
@@ -18,12 +18,6 @@ let baseScenario: OrganizationWithSpaceModel;
 
 const scenarioConfig: TestScenarioConfig = {
   name: 'memberships',
-  organization: {
-    community: {
-      addMembers: true,
-      addAdmin: true,
-    },
-  },
   space: {
     about: {
       profile: {
@@ -53,9 +47,9 @@ const scenarioConfig: TestScenarioConfig = {
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(60_000);
-  baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
-  // The lib's scenario adapter still returns an empty organization placeholder; Phoenix can create one now.
-  baseScenario.organization = await seedScenarioOrganization(scenarioConfig.name);
+  // server-go has no host organization: the organization is seeded first, the Space is created on its account and the
+  // organization is made a Member + Lead of it (test-suites#799, H-1).
+  baseScenario = await seedOrganizationHostedScenario(scenarioConfig);
   // Login as NON_SPACE_MEMBER who is not an org member
   await setupAuthentication(
     browser,
@@ -73,14 +67,6 @@ test.afterAll(async () => {
 });
 
 test.describe('Organization Profile Access', () => {
-  // Until server-go 802cf14 (2026-12-10) every organization page crashed to the error page (DEFECT-1:
-  // `Organization.can.invite` answered UNAVAILABLE). That is fixed and the page opens; what keeps this walk skipped
-  // is the scenario, which has not been ported (see the reason below).
-  test.skip(
-    true,
-    'TEST NOT PORTED: the profile opens again (server-go 802cf14, 2026-12-10) but shows only "All Memberships", empty: the walk expects a "Lead Spaces" tab, and the Phoenix scenario does not make the organisation a lead or member of its Space (alkem-io/test-suites#799)'
-  );
-
   test(
     'View Organization Profile - Public (Authenticated Non-Admin)',
     {
