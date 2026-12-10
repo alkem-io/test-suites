@@ -38,7 +38,7 @@ on:
 #
 # So the order is: serial, then every parallel job, then the report.
 #
-# The test environment runs the Phoenix stack (alkem-io/phoenix). The suites
+# The test environment runs the Phoenix stack, built from alkem-io/server-go. The suites
 # reach Kratos admin, PostgreSQL and Swarmail directly, and only on loopback
 # (lib/src/config/loopback-guard.ts), so each test job port-forwards them.
 #
