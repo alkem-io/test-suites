@@ -61,7 +61,7 @@ const { test, setupAuthentication, teardownAuthentication } = createAuthenticate
 const runSuffix = UniqueIDGenerator.getID();
 
 const CLIENT_CONTRACT_STALE_LEAVE =
-  'CLIENT/SERVER CONTRACT GAP: leaving a Space the organization was removed from meanwhile is answered VALIDATION by server-go (leave -> "invalid"); the Membership tab does not map it to its own refusal copy (org.membership.leave.error / .forbidden) and the global handler shows "Input validation error. Contact Support" instead';
+  'CLIENT/SERVER CONTRACT GAP (client-web#10802): leaving a Space the organization was removed from meanwhile is answered VALIDATION by server-go (leave -> "invalid"); the Membership tab does not map it to its own refusal copy (org.membership.leave.error / .forbidden) and the global handler shows "Input validation error. Contact Support" instead';
 
 let org: OrganizationModel | undefined;
 let baseScenario: OrganizationWithSpaceModel | undefined;

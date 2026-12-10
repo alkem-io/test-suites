@@ -58,7 +58,7 @@ import {
 const RUN = runId();
 
 const CLIENT_DEFECT_REMOVE_TOAST =
-  'CLIENT DEFECT: the Associates row editor\'s "Remove from organisation" success toast shows the unresolved template "{{name}} removed from the organisation" (client-web useOrgAssociatesTabData.ts:234 calls t(\'org.associates.editor.removeSuccess\') without { name }); the role and the row are removed correctly';
+  'CLIENT DEFECT (client-web#10803): the Associates row editor\'s "Remove from organisation" success toast shows the unresolved template "{{name}} removed from the organisation" (client-web useOrgAssociatesTabData.ts:234 calls t(\'org.associates.editor.removeSuccess\') without { name }); the role and the row are removed correctly';
 
 let org: OrganizationModel | undefined;
 let leaving: DisposableUser | undefined;

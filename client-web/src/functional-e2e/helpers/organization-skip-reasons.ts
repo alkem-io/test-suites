@@ -18,7 +18,7 @@ export const SUPPORT_REPAIR = `${DEFECT_2}; and Platform Support cannot promote 
 export const SELF_TARGET_GAP =
   'PHOENIX GAP: server-go emits no PLATFORM_SUPPORT_SELF_TARGET error code (none under internal/ @8483734), and the client shows the dedicated message only for that code (client-web selfTargetRefusal.ts). The refusal itself is pinned by server-api support-org-community-scope.it-spec.ts › "it cannot give itself a role"';
 export const CLIENT_GAP_REVOKE =
-  'CLIENT GAP: the pending organisation row in Space settings › Member Organisations offers no Revoke (client-web useCommunityTabData.ts:273 needs nextEvents to include "CANCEL"; server-go lists "cancel")';
+  'CLIENT GAP (client-web#10799): the pending organisation row in Space settings › Member Organisations offers no Revoke (client-web useCommunityTabData.ts:273 needs nextEvents to include "CANCEL"; server-go lists "cancel")';
 
 /**
  * Found while porting U1-AS7 and U3-AS2/AS3/AS4/AS8 (test-suites#799, reproduced 2026-12-10, probed through the DOM):
@@ -28,7 +28,7 @@ export const CLIENT_GAP_REVOKE =
  * "approve", "reject"). The same mismatch as CLIENT_GAP_REVOKE, on the organization's own tab.
  */
 export const CLIENT_GAP_PENDING_ACTIONS =
-  'CLIENT GAP: the pending-requests table of the organisation Associates tab offers View only, no Approve / Reject / Revoke: they need nextEvents to include "APPROVE" / "REJECT" / "CANCEL" (client-web useOrgAssociatesTabData.ts:273-274,300,321) and server-go availableEvents are lowercase ("approve", "reject", "cancel")';
+  'CLIENT GAP (client-web#10799): the pending-requests table of the organisation Associates tab offers View only, no Approve / Reject / Revoke: they need nextEvents to include "APPROVE" / "REJECT" / "CANCEL" (client-web useOrgAssociatesTabData.ts:273-274,300,321) and server-go availableEvents are lowercase ("approve", "reject", "cancel")';
 
 /**
  * Found while porting U2-AS3 (test-suites#799, reproduced 2026-12-10, probed through the API): the organization
@@ -37,7 +37,7 @@ export const CLIENT_GAP_PENDING_ACTIONS =
  * server-go reports an invitation as OUTBOUND (an application is INBOUND), so the invitation never resolves.
  */
 export const CLIENT_DEFECT_RESPOND_DISABLED =
-  'CLIENT DEFECT: the organisation profile hero\'s "Respond to invitation" stays disabled for an invitee: the client resolves the pending invitation only for direction INBOUND (client-web CrdOrganizationProfilePage.tsx:132) while server-go reports an invitation as OUTBOUND (Organization.membership.request), so the invitation never resolves';
+  'CLIENT DEFECT (client-web#10800): the organisation profile hero\'s "Respond to invitation" stays disabled for an invitee: the client resolves the pending invitation only for direction INBOUND (client-web CrdOrganizationProfilePage.tsx:132) while server-go reports an invitation as OUTBOUND (Organization.membership.request), so the invitation never resolves';
 
 /**
  * Found while porting U3-AS2 (probe P-5, reproduced 2026-12-10): the mail every organization admin gets for a new
@@ -46,7 +46,7 @@ export const CLIENT_DEFECT_RESPOND_DISABLED =
  * template is drawn up in server-go internal/kind/notification_membership.go (purpose organization_associate_application).
  */
 export const DEFECT_APPLICATION_NOTE_NOT_MAILED =
-  'PHOENIX DEFECT (found by test-suites#799 probe P-5, not yet numbered): the application mail to the organization admins ("<applicant> applied to associate with <organisation>", server-go internal/kind/notification_membership.go purpose organization_associate_application) does not carry the applicant\'s note in its body';
+  'PHOENIX DEFECT (server-go#29, found by test-suites#799 probe P-5): the application mail to the organization admins ("<applicant> applied to associate with <organisation>", server-go internal/kind/notification_membership.go purpose organization_associate_application) does not carry the applicant\'s note in its body';
 
 /**
  * Found while porting U5-AS3 (test-suites#799, reproduced 3 of 3 on 2026-12-10, each case run on its own): the row
@@ -58,7 +58,7 @@ export const DEFECT_APPLICATION_NOTE_NOT_MAILED =
  * The server does refuse correctly: nothing is granted or removed.
  */
 export const CLIENT_SERVER_CONTRACT_ROLE_LIMITS =
-  'CLIENT/SERVER CONTRACT GAP: the row editor maps a refused role change to its readable copy from the error message text (client-web orgAssociatesMapper.ts:90-104) while server-go answers CONFLICT "conflict" (seventh Admin, fourth Owner) and VALIDATION "invalid" (last Owner) with a code only, so the generic "Operation not allowed" toast is shown instead of org.associates.errors.limitAdmin / limitOwner / minOwner; the refusal itself is correct (nothing is granted or removed)';
+  'CLIENT/SERVER CONTRACT GAP (client-web#10801): the row editor maps a refused role change to its readable copy from the error message text (client-web orgAssociatesMapper.ts:90-104) while server-go answers CONFLICT "conflict" (seventh Admin, fourth Owner) and VALIDATION "invalid" (last Owner) with a code only, so the generic "Operation not allowed" toast is shown instead of org.associates.errors.limitAdmin / limitOwner / minOwner; the refusal itself is correct (nothing is granted or removed)';
 
 /** A case blocked by two reasons names both. */
 export const alsoBlockedBy = (first: string, second: string): string => `${first}; also ${second}`;
