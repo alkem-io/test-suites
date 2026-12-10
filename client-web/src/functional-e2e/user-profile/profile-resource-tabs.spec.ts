@@ -641,6 +641,10 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
       await openProfile(page, orgEPath, org.profile.displayName);
       await expectGuestNotice(page, org.profile.displayName, orgEPath);
       await expect(text(page, PACK_PUBLIC)).toHaveCount(0);
+      // Nothing nonpublic is rendered inline either, outside the absent tab.
+      await expect(text(page, PACK_ACCOUNT)).toHaveCount(0);
+      await expect(text(page, PACK_HIDDEN)).toHaveCount(0);
+      await expect(text(page, VC_ACCOUNT)).toHaveCount(0);
       // Positive control for the recorder that PT-7 and PT-11 assert stays silent.
       expect(await noticeEverShown(), 'the recorder sees the guest notice').toBe(true);
 
