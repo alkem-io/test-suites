@@ -176,7 +176,7 @@ const PARK_ACTOR = `mutation ParkActor($id: UUID!, $mode: ParkMode!) {
  * the platform, while its data is kept. SCRUB, which also removed the profile and the data, answers
  * SCRUB_NOT_AVAILABLE ("Data removal is not available yet") until data removal is built. Allowed for the user
  * itself, an organization owner, or a platform admin. An actor that still hosts resources (a Space, …) is refused
- * with CONFLICT; `readDeletePreflight` (domain/spaces.ts) lists the blockers.
+ * with ACCOUNT_DELETION_BLOCKED (CONFLICT before Wave 5); `readDeletePreflight` (domain/spaces.ts) lists the blockers.
  */
 export const parkActor = (id: string, actor: GraphqlActor, mode: ParkMode = ParkMode.KEPT) =>
   execute<{ parkActor: { id: string; mode: ParkMode } }, { id: string; mode: ParkMode }>(PARK_ACTOR, { id, mode }, actor);
