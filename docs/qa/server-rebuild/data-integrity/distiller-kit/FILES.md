@@ -125,7 +125,7 @@ Generated from the first comment line of each file. The header of a file is the 
 | `155-space-without-collaboration-delete.sql` | SQL | repair | a subspace that has no collaboration is removed from the copy with everything it owns (register A3). |
 | `156-subspace-role-without-top-space-remove.sql` | SQL | repair | a user who holds member, lead or admin of a subspace and is not member of the L0 space loses these roles there (product ruling 2026-12-04). Run after 154. |
 | `repairs-production.list` | list | repair | the repair files of a production run, in the order they run, and why 99, 120, 125 and 130 are not in it. |
-| `phoenix/phoenix-full-run.sh` | shell | run | the whole distiller on a cluster as one command: copy, repairs, dump, guards, optional compare. Ends before the authorization reset. See `phoenix/README.md`. |
+| `phoenix/phoenix-full-run.sh` | shell | run | the whole distiller on a cluster as one command, the same on phoenix and on acceptance (`ENV`): copy, repairs, dump, guards, optional compare. Ends before the authorization reset. See `phoenix/README.md`. |
 | `phoenix/phoenix-copy-run.sh` | shell | run | the copy step on a cluster, with its dump. `--redo` drops a failed attempt after the name is typed. |
 | `phoenix/69-server-side.py` | Python | copy | the copy of file 69 in the form that moves all data inside the database pod. |
 | `phoenix/common.sh` | shell |  | reads `phoenix.env` and refuses wrong names. Sourced by the two phoenix scripts. |

@@ -9,18 +9,18 @@
 #   5 checks on the copy that every kept file without a bucket has its policy and tag set
 #   6 takes the dump of the copied state (the undo point) and proves it
 # With --redo it first drops the database of a failed attempt and its staging folder in the pod. It asks you to type
-# the database name before it drops anything, and it only accepts a name that starts with distill_prod_.
-# usage: NEW=distill_prod_YYYYMMDD LABEL=prod-YYYYMMDD phoenix-copy-run.sh [--redo]
+# the database name before it drops anything, and it only accepts a name with the prefix of the settings file.
+# usage: [ENV=acceptance] NEW=<prefix>YYYYMMDD LABEL=<name>-YYYYMMDD phoenix-copy-run.sh [--redo]
 #   env: PAIRS  the pairs file of 41-inline-body-scan.py on the source (default: <private folder>/body-pairs.txt).
 #               Without it the files that live whiteboards show are not kept (rule K3).
 #        <private folder>/reject-seeds.txt  optional: rows a person ruled out, one per line: table|id|rule
-# Environment facts come from phoenix.env beside this file (see phoenix.env.example).
+# Environment facts come from <ENV>.env beside this file (see phoenix.env.example).
 set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
 S="$P/69-server-side.py"; PAIRS=${PAIRS:-$P/body-pairs.txt}; SEEDS="$P/reject-seeds.txt"
 log="$P/runs/$LABEL/flow/69-copy.out"; mkdir -p "$(dirname "$log")"
 stop() { echo; echo "STOPPED: $*"; echo "Paste everything from the line '=== copy run' down to here."; exit 1; }
-echo "=== copy run, $(date '+%Y-%m-%d %H:%M'), new database $NEW"
+echo "=== copy run on $ENV, $(date '+%Y-%m-%d %H:%M'), new database $NEW"
 
 if [ "${1:-}" = "--redo" ]; then
   echo "--- 0 redo: drop the database of the failed attempt and its staging folder in the pod"

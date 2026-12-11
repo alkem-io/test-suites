@@ -4,6 +4,9 @@ This folder runs the distiller on a database that lives in a cluster, for exampl
 It ends **before the authorization reset**. Its result is a cleaned and repaired database and a dump of it.
 What comes after (a reset, a migration to a new server, a switch of an environment) is not part of it.
 
+**One flow for every environment.** The same two scripts run on phoenix and on acceptance. Only the settings file
+differs: `phoenix.env` or `acceptance.env`, picked with `ENV`. The steps, the repair list and the guards are the same.
+
 It was first run on a production backup in December 2026. The scripts here are the ones of that run, with
 every environment name taken out. They were not run again after that edit: the first run on a cluster with
 the files of this folder is also their test. They refuse to start on a wrong name or a missing setting.
@@ -21,7 +24,7 @@ the files of this folder is also their test. They refuse to start on a wrong nam
 Rules it keeps:
 
 - The source database is only read.
-- It only writes to a database whose name starts with `distill_prod_`.
+- It only writes to a database whose name starts with the prefix of the settings file: `distill_prod_` on phoenix, `distill_acc_` on acceptance. A name of the other environment is refused.
 - It drops nothing. A database of a failed attempt is dropped only with `--redo` on the copy script, after you type its name.
 - It points no server at anything.
 - It stops at the first thing that is wrong and says where.
@@ -38,11 +41,17 @@ Rules it keeps:
 
 ## Set up, once
 
+One settings file per environment. Both are in `.gitignore` and are never committed.
+
 ```bash
 cp phoenix.env.example phoenix.env
 ```
 
-Fill in `phoenix.env`. It is in `.gitignore` and is never committed.
+```bash
+cp phoenix.env.example acceptance.env
+```
+
+Fill in each file with the values of its cluster.
 
 | Setting | Meaning |
 |---|---|
@@ -53,7 +62,8 @@ Fill in `phoenix.env`. It is in `.gitignore` and is never committed.
 | `PHX_PGUSER` | Database user |
 | `PHX_SOURCE_DB` | Name of the source database. It is only read |
 | `PHX_DUMP_DIR` | Folder in the pod, on the data volume, for the two dumps |
-| `PHX_PRIVATE_DIR` | Private folder on your machine. Must be outside the kit |
+| `PHX_PRIVATE_DIR` | Private folder on your machine. Must be outside the kit. Use one folder per environment |
+| `PHX_DB_PREFIX` | Every database the run makes must start with this: `distill_prod_` on phoenix, `distill_acc_` on acceptance |
 
 ## Before the run: guards on the source, and the pairs file
 
@@ -88,26 +98,52 @@ Optional: `<private folder>/reject-seeds.txt` names rows that a person ruled out
 
 ## The run
 
+On phoenix:
+
 ```bash
 NEW=distill_prod_20270115 LABEL=prod-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
 ```
 
+On acceptance, the same flow:
+
+```bash
+ENV=acceptance NEW=distill_acc_20270115 LABEL=acc-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
+```
+
 | Variable | Meaning | Needed |
 |---|---|---|
-| `NEW` | Name of the new database. Must start with `distill_prod_` and must not exist | yes |
+| `ENV` | `phoenix` or `acceptance`: which settings file is read | no, default `phoenix` |
+| `NEW` | Name of the new database. Must start with the prefix of the settings file and must not exist | yes |
 | `LABEL` | Name of this run. Names the output folders | yes |
 | `SRC_RUN` | Label of the guard run on the source | no, but without it some guards report NO BASELINE |
 | `FIRST` | An earlier cleaned copy of the same source, to compare with | no, step 5 is skipped without it |
 | `FROM` | `repairs`, `guards` or `compare`: go on from that step after a stop | no |
+| `REPAIRS_LIST` | Another repair list file | no, default `repairs-production.list` on every environment |
+
+### Acceptance: what differs from the run of November 2026
+
+The first acceptance run used the acceptance flow (`../87-distill-flow.sh`) with the repairs ruled at that time.
+This run uses the list ruled for production, so that both environments get the same result by the same steps.
+
+| Then on acceptance | Now, on both |
+|---|---|
+| Repair 99 removed some subspace roles and kept the doubtful ones | 154 completes, 156 removes |
+| Repair 120 removed lead or admin from a non-member | 144, 145 and 146 give the member role |
+| Repair 130 gave a new handle to packs that share one | 143 deletes the empty twin |
+| Repair 125 gave the free plan to spaces with no plan | not in the list until product has answered for production |
+| The flow went on into the authorization reset | the run ends before it |
+
+The source must be a database as the environment produced it, not one that was cleaned before. On an already
+cleaned database the copy rejects little and most repairs find nothing to do.
 
 ## What a good run prints
 
 The numbers differ per data set. `<n>` stands for a count.
 
 ```text
-=== full run, 2027-01-15 09:00, new database distill_prod_20270115, label prod-20270115
+=== full run on phoenix, 2027-01-15 09:00, new database distill_prod_20270115, label prod-20270115
 ##### 1 the copy
-=== copy run, 2027-01-15 09:00, new database distill_prod_20270115
+=== copy run on phoenix, 2027-01-15 09:00, new database distill_prod_20270115
 --- 1 the new database must not exist
 ok: not there
 --- 2 the copy script goes into the private folder
@@ -193,5 +229,5 @@ private folder without a decision of a person.
 | `phoenix-full-run.sh` | The one command: copy, repairs, dump, guards, compare |
 | `phoenix-copy-run.sh` | Step 1 alone. Called by the full run. Also the way to redo a failed copy |
 | `69-server-side.py` | The copy itself, in the form that moves all data inside the pod. The local form is `../69-distill-copy.py` |
-| `common.sh` | Reads `phoenix.env` and refuses wrong names. Sourced by the two scripts |
-| `phoenix.env.example` | The settings to fill in |
+| `common.sh` | Reads the settings file of `ENV` and refuses wrong names. Sourced by the two scripts |
+| `phoenix.env.example` | The settings to fill in, for `phoenix.env` and for `acceptance.env` |

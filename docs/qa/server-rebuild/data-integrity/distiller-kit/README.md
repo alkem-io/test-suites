@@ -149,6 +149,8 @@ guards. It ends before the authorization reset: what follows (a reset, a migrati
 NEW=distill_prod_YYYYMMDD LABEL=prod-YYYYMMDD SRC_RUN=<label of the guard run on the source> ./phoenix/phoenix-full-run.sh
 ```
 
+The same command runs on acceptance with `ENV=acceptance` and a name that starts with `distill_acc_`: one flow, two settings files.
+
 Set-up, what the run prints, what to do when it stops and where the results are: [`phoenix/README.md`](phoenix/README.md).
 
 ## Known limits

@@ -9,3 +9,4 @@ blobs/
 66-baselines/
 phoenix.env
 __pycache__/
+phoenix/*.env
