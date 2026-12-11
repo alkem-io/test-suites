@@ -365,12 +365,13 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
   });
 
   test('US4-AS7 MULTIPLE mode: three submissions -> three admin emails', async () => {
+    // One row per response. Each row points at the Form, so they cannot be told apart: the count is read after
+    // every submission, which rules out three rows for one response and none for the others.
     for (let i = 0; i < 3; i++) {
       await submit('m1', multi, `US4-MULTI-SECRET-${RUN}-${i}`);
+      await expect.poll(async () => (await formInApp('a2', multi)).length, { timeout: 30_000 }).toBe(i + 1);
     }
     await expect.poll(async () => (await adminMailsTo('a2', multi)).length, { timeout: MAIL_WAIT_MS }).toBe(3);
-    // One row per response: each points at the Form, so they are counted, not told apart.
-    await expect.poll(async () => (await formInApp('a2', multi)).length, { timeout: 30_000 }).toBe(3);
     // No fourth (duplicate) delivery lands late on either channel.
     await Promise.all([
       staysAt(async () => (await adminMailsTo('a2', multi)).length, 3),

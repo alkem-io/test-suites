@@ -358,7 +358,7 @@ test.describe(
       const mailboxes = await markMailboxes({ a: userAEmail, b: userBEmail });
       const marker = `HOSTILE${UniqueIDGenerator.getID()}`;
       const messageBox = aPage.getByRole('textbox', {
-        name: 'Add a comment...',
+        name: 'Write a message…',
       });
       await messageBox.fill(`${marker} Quote" test <script>alert(1)</script>`);
       await messageBox.press('Shift+Enter');
