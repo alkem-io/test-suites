@@ -2,9 +2,9 @@
 // W2 journey 7 (docs/qa/server-rebuild/plan.md § W2), an organisation created
 // by a non-admin user: who is offered "Create Organisation" (H1-1), the create
 // dialog (H1-2), editing what the creator then owns (H2-1), and two fields
-// the legacy dialog lost: the description (H1-2b, client defect R-7, which
-// the Phoenix client still has: DEFECT-10) and a reference (H1-3, legacy
-// server defect R-3, which Phoenix does not have).
+// the legacy dialog lost: the description (H1-2b, client defect R-7 /
+// DEFECT-10, kept since 2026-12-11) and a reference (H1-3, legacy server
+// defect R-3, which server-go does not have).
 //
 // The creator is a disposable user, granted Feature Organization Creator over
 // the API (the seeded `feature.orgcreator` persona would gain and lose an
@@ -12,11 +12,9 @@
 // H2-1 (edit the created organisation). H1-2b and H1-3 need only H1-1, and
 // each creates its own organisation after H1-2 has counted.
 //
-// Phoenix (2026-12-07): organisations can be created (createOrganization) and
-// the Organisations tab of User Settings is native, so H1-1 and H1-3 run.
-// H1-2 and H2-1 stay skipped: both walk the organisation's own pages, which
-// show the error page (DEFECT-1). H1-2b stays skipped for DEFECT-10. The
-// skips sit inside the test bodies so each report row carries its reason.
+// All five cases run (2026-12-11, server-go ccd5b48 / client-web d44a8b193):
+// the organisation's own pages open again (DEFECT-1, fixed 2026-12-10) and
+// the create dialog keeps the description (DEFECT-10).
 // Organisations the dialog creates are left in place (run-unique names).
 
 import { test, expect, type Locator, type Page } from '@playwright/test';

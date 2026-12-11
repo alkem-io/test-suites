@@ -467,7 +467,7 @@ cards; Identity open by default, the others opened by clicking their heading):
 
 #### 5.3 Create New Organization
 
-> **Automated:** `profile-editing/us3-organisation-create-edit.spec.ts` › H1-1 (who is offered the section), H1-2 (the create dialog), H2-1 (editing it). A description typed in the dialog: H1-2b (un-skipped 2026-12-11; it was skipped on a reproduced client defect, R-7). A reference typed in the dialog: H1-3, skipped on a reproduced server defect.
+> **Automated:** `profile-editing/us3-organisation-create-edit.spec.ts` › H1-1 (who is offered the section), H1-2 (the create dialog), H2-1 (editing it). A description typed in the dialog: H1-2b (un-skipped 2026-12-11; it was skipped on a reproduced client defect, R-7). A reference typed in the dialog: H1-3 (runs on the server-go stack, which keeps the reference; it was skipped on the legacy server's reproduced defect).
 
 **Steps:**
 

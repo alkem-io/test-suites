@@ -61,7 +61,7 @@ import {
   setOrganizationRoles,
   type TestOrganization,
 } from '../helpers/organization.helper';
-import { CLIENT_GAP_PENDING_ACTIONS, DEFECT_APPLICATION_NOTE_NOT_MAILED } from '../helpers/organization-skip-reasons';
+import { DEFECT_APPLICATION_NOTE_NOT_MAILED } from '../helpers/organization-skip-reasons';
 import { fillUpSignInPageElements, pressSignInButtonSignInPage } from '../identity-flows/signin-page-objects';
 import { baseUrl, openPersonaPage } from '../helpers/space-access.helper';
 import {
@@ -278,11 +278,11 @@ test.describe('U3-AS3 — approving makes the applicant an associate; only the O
   test('the row leaves the table; the applicant is told approved; adminOther (not the approver) hears joined', async ({
     browser,
   }) => {
-    // The approve is made from the row, which offered View only on 2026-12-10 (CLIENT_GAP_PENDING_ACTIONS). The row
-    // actions are back since 2026-12-11, but this case has not passed since: with every skip lifted that day it did
-    // not find its row. Kept skipped until it passes in file order.
-    // The body is complete; the notification oracles below were recorded by probe P-5 (see the PR).
-    test.skip(true, CLIENT_GAP_PENDING_ACTIONS);
+    // The approve is made from the row, which offers Approve again since 2026-12-11 (client-web#10799; it offered
+    // View only on 2026-12-10). Runs again on server-go ccd5b48 / client-web d44a8b193: green in three runs of this
+    // file in order that day. (With every skip lifted and the file's serial mode off it had not found its row: the
+    // row is U3-AS1's application, which a restarted worker does not have.)
+    // The notification oracles below were recorded by probe P-5 (see test-suites#799).
     test.setTimeout(180_000);
     await withUi(browser, adminA, async page => {
       await openAssociatesTab(page, orgO.nameID);
