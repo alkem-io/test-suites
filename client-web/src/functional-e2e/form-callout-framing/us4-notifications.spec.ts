@@ -244,11 +244,12 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
       ),
     ]);
 
-    // In-app is reachable in the UI: the bell panel lists one row attributed to the submitter. What the row says
-    // and where it leads is US4-AS1b.
+    // In-app is reachable in the UI: the bell panel lists one Form-response row attributed to the submitter. Other
+    // rows name the same person ("<name> joined <subspace>" since rows became sentences, client-web#10778), so the
+    // count is of the response row only. Which Form the row names and where it leads is US4-AS1b.
     const page = await signIn(browser, 'a2');
     const panel = await openNotifications(page);
-    await expect(panel.getByText(submitterName)).toHaveCount(1);
+    await expect(panel.getByText(`${submitterName} responded to the form`)).toHaveCount(1);
     await page.context().close();
   });
 
