@@ -1,0 +1,142 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - generic: l0-w2-join-0573b-11585
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 1 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: NS
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=1]: l0-w2-join-0573b-11585
+                      - generic:
+                        - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - tablist:
+                          - tab [selected]: Dashboard
+                          - tab: Community
+                          - tab: Subspaces
+                          - tab: Knowledge Base
+                        - generic:
+                          - generic:
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "l0-w2-join-0573b-11585" [active] [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e4]:
+        - img "You don't have access to this space." [ref=e6]:
+          - img [ref=e7]
+        - generic [ref=e10]:
+          - heading "l0-w2-join-0573b-11585" [level=2] [ref=e11]
+          - paragraph [ref=e12]: A home to go from here to there, together!
+          - paragraph [ref=e13]: About This Space
+      - button "Close" [ref=e14] [cursor=pointer]:
+        - img
+    - generic [ref=e16]:
+      - generic [ref=e19]:
+        - heading "Leads" [level=3] [ref=e20]
+        - list [ref=e21]:
+          - listitem [ref=e22]:
+            - link "a admin alkemio" [ref=e23] [cursor=pointer]:
+              - /url: /user/admin-alkemio
+              - generic [ref=e25]: a
+              - generic [ref=e26]: admin alkemio
+      - button "Join" [ref=e29] [cursor=pointer]:
+        - img
+        - text: Join
+      - generic [ref=e30]:
+        - heading "Hosted by" [level=2] [ref=e31]
+        - generic [ref=e32]:
+          - link "a admin alkemio" [ref=e33] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+            - generic [ref=e35]: a
+            - generic [ref=e37]: admin alkemio
+          - link "Contact host" [ref=e39] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+            - img [ref=e40]
+            - text: Contact host
+    - button [ref=e43] [cursor=pointer]:
+      - img
+```

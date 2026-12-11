@@ -1,0 +1,353 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 8 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: AS
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - generic:
+                          - button:
+                            - img
+                            - generic: Invitations
+                          - button:
+                            - img
+                            - generic: Tips & Tricks
+                          - link:
+                            - /url: /user/ada-subadmin0c7d8/settings/account
+                            - img
+                            - generic: My Account
+                          - button:
+                            - img
+                            - generic: Create my own Space
+                        - generic:
+                          - switch [checked]
+                          - generic: Activity View
+                    - generic:
+                      - generic:
+                        - generic:
+                          - heading [level=2]: Recent Spaces
+                          - button:
+                            - text: Explore all your Spaces
+                            - img
+                        - list:
+                          - listitem:
+                            - link:
+                              - /url: /user/ada-subadmin0c7d8/settings/membership
+                              - img
+                              - paragraph: Set your Home Space
+                              - paragraph: Pin your favourite space to the dashboard
+                          - listitem:
+                            - link:
+                              - /url: /us4-0c7d8-18db4/challenges/us4-0c7d8-228e4
+                              - generic:
+                                - generic: L
+                                - paragraph: l1-us4-0c7d8
+                          - listitem:
+                            - link:
+                              - /url: /us4-0c7d8-18db4
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-us4-0c7d8-18db4
+                      - generic:
+                        - generic:
+                          - generic:
+                            - heading [level=3]: Latest Activity in my Spaces
+                          - generic:
+                            - generic:
+                              - generic: Space
+                              - combobox:
+                                - generic: All Spaces
+                                - img
+                            - generic:
+                              - generic: My role
+                              - combobox:
+                                - generic: All roles
+                                - img
+                          - generic:
+                            - generic:
+                              - link:
+                                - /url: /user/mia-member0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AA
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Mia Member0c7d8 joined
+                                    - time: 14s
+                                  - generic: l1-us4-0c7d8
+                              - link:
+                                - /url: /user/abe-othersubadmin0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AA
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Abe Othersubadmin0c7d8 joined
+                                    - time: 14s
+                                  - generic: l1-us4-0c7d8
+                              - link:
+                                - /url: /user/ada-subadmin0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AA
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Ada Subadmin0c7d8 joined
+                                    - time: 14s
+                                  - generic: l1-us4-0c7d8
+                              - link:
+                                - /url: /user/mia-member0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: MM
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Mia Member0c7d8 joined
+                                    - time: 14s
+                                  - generic: l0-us4-0c7d8-18db4
+                              - link:
+                                - /url: /user/abe-othersubadmin0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AO
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Abe Othersubadmin0c7d8 joined
+                                    - time: 15s
+                                  - generic: l0-us4-0c7d8-18db4
+                              - link:
+                                - /url: /user/sam-spaceadmin0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: SS
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Sam Spaceadmin0c7d8 joined
+                                    - time: 17s
+                                  - generic: l0-us4-0c7d8-18db4
+                              - link:
+                                - /url: /us4-0c7d8-18db4/challenges/us4-0c7d8-228e4
+                                - generic:
+                                  - generic:
+                                    - generic: AA
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: l1-us4-0c7d8
+                                    - time: 25s
+                                  - generic: l0-us4-0c7d8-18db4
+                        - generic:
+                          - generic:
+                            - heading [level=3]: My Latest Activity
+                          - generic:
+                            - generic:
+                              - generic: Space
+                              - combobox:
+                                - generic: All Spaces
+                                - img
+                          - generic:
+                            - generic:
+                              - link:
+                                - /url: /us4-0c7d8-18db4/challenges/us4-0c7d8-228e4/collaboration/us4-form-multi-0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AS
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: US4 Form Multi 0c7d8
+                                    - time: 14s
+                                  - generic: l1-us4-0c7d8
+                              - link:
+                                - /url: /us4-0c7d8-18db4/challenges/us4-0c7d8-228e4/collaboration/us4-form-one-0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AS
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: US4 Form One 0c7d8
+                                    - time: 14s
+                                  - generic: l1-us4-0c7d8
+                              - link:
+                                - /url: /user/ada-subadmin0c7d8
+                                - generic:
+                                  - generic:
+                                    - generic: AS
+                                  - img:
+                                    - img
+                                - generic:
+                                  - generic:
+                                    - generic: Ada Subadmin0c7d8 joined
+                                    - time: 16s
+                                  - generic: l0-us4-0c7d8-18db4
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Notifications" [ref=e2]:
+    - generic [ref=e3]:
+      - heading "Notifications" [level=2] [ref=e4]
+      - generic [ref=e5]:
+        - button "Mark all as read" [active] [ref=e6] [cursor=pointer]:
+          - img
+        - link "Settings" [ref=e7] [cursor=pointer]:
+          - /url: /user/me/settings/notifications
+          - img
+        - button "Close" [ref=e8] [cursor=pointer]:
+          - img
+    - generic [ref=e9]:
+      - button "All" [ref=e10] [cursor=pointer]: All
+      - button "Messages & Replies" [ref=e12] [cursor=pointer]
+      - button "Space notifications" [ref=e13] [cursor=pointer]: Space notifications
+      - button "Platform notifications" [ref=e15] [cursor=pointer]: Platform notifications
+    - generic [ref=e17]:
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - button "Mia Member0c7d8 responded to the form \"Response\"" [ref=e20] [cursor=pointer]
+          - generic [ref=e23]: MM
+          - generic [ref=e25]: Mia Member0c7d8 responded to the form "Response"
+        - generic [ref=e27]:
+          - button "Actions" [ref=e28] [cursor=pointer]:
+            - img
+          - generic [ref=e29]: 14s
+      - generic [ref=e30]:
+        - generic [ref=e31]:
+          - button "\"Mia Member0c7d8\" joined l1-us4-0c7d8" [ref=e32] [cursor=pointer]
+          - generic [ref=e35]: MM
+          - generic [ref=e37]: "\"Mia Member0c7d8\" joined l1-us4-0c7d8"
+        - generic [ref=e39]:
+          - button "Actions" [ref=e40] [cursor=pointer]:
+            - img
+          - generic [ref=e41]: 14s
+      - generic [ref=e42]:
+        - generic [ref=e43]:
+          - button "\"Abe Othersubadmin0c7d8\" joined l1-us4-0c7d8" [ref=e44] [cursor=pointer]
+          - generic [ref=e47]: AO
+          - generic [ref=e49]: "\"Abe Othersubadmin0c7d8\" joined l1-us4-0c7d8"
+        - generic [ref=e51]:
+          - button "Actions" [ref=e52] [cursor=pointer]:
+            - img
+          - generic [ref=e53]: 14s
+      - generic [ref=e54]:
+        - generic [ref=e55]:
+          - button "\"Ada Subadmin0c7d8\" joined l1-us4-0c7d8" [ref=e56] [cursor=pointer]
+          - generic [ref=e59]: AS
+          - generic [ref=e61]: "\"Ada Subadmin0c7d8\" joined l1-us4-0c7d8"
+        - generic [ref=e63]:
+          - button "Actions" [ref=e64] [cursor=pointer]:
+            - img
+          - generic [ref=e65]: 14s
+      - generic [ref=e66]:
+        - generic [ref=e67]:
+          - button "l1-us4-0c7d8 - Welcome to the community!" [ref=e68] [cursor=pointer]
+          - generic [ref=e71]: AA
+          - generic [ref=e73]: l1-us4-0c7d8 - Welcome to the community!
+        - generic [ref=e75]:
+          - button "Actions" [ref=e76] [cursor=pointer]:
+            - img
+          - generic [ref=e77]: 14s
+      - generic [ref=e78]:
+        - generic [ref=e79]:
+          - button "l0-us4-0c7d8-18db4 - Welcome to the community!" [ref=e80] [cursor=pointer]
+          - generic [ref=e83]: AS
+          - generic [ref=e85]: l0-us4-0c7d8-18db4 - Welcome to the community!
+        - generic [ref=e87]:
+          - button "Actions" [ref=e88] [cursor=pointer]:
+            - img
+          - generic [ref=e89]: 16s
+      - generic [ref=e90]:
+        - generic [ref=e91]:
+          - button "admin alkemio invited you to join l0-us4-0c7d8-18db4" [ref=e92] [cursor=pointer]
+          - generic [ref=e95]: AA
+          - generic [ref=e97]: admin alkemio invited you to join l0-us4-0c7d8-18db4
+        - generic [ref=e99]:
+          - button "Actions" [ref=e100] [cursor=pointer]:
+            - img
+          - generic [ref=e101]: 17s
+      - generic [ref=e102]:
+        - generic [ref=e103]:
+          - button "Welcome to Alkemio! 🎉" [ref=e104] [cursor=pointer]
+          - generic [ref=e107]: AS
+          - generic [ref=e109]: Welcome to Alkemio! 🎉
+        - generic [ref=e111]:
+          - button "Actions" [ref=e112] [cursor=pointer]:
+            - img
+          - generic [ref=e113]: 25s
+```
