@@ -52,7 +52,7 @@ CREATE INDEX ON rp_role (id); CREATE INDEX ON rp_cred (id); CREATE INDEX ON rp_c
 -- the wrong definitions and their spaces
 CREATE TEMP TABLE rp_def AS
 SELECT s.id AS space_id, s.level, s."parentSpaceId" AS parent_id, c."roleSetId" AS role_set_id, r.id AS role_id, r.name::text AS role_name,
-       r.credential->>'type' AS cred_type, r.credential->>'resourceID' AS named_id
+       r.credential->>'type' AS cred_type, coalesce(r.credential->>'resourceID','') AS named_id
   FROM space s JOIN community c ON c.id=s."communityId" JOIN role r ON r."roleSetId"=c."roleSetId"
  WHERE r.credential->>'resourceID' IS DISTINCT FROM s.id::text;
 CREATE TEMP TABLE rp_sp AS
@@ -86,10 +86,18 @@ SELECT r.id AS role_id, ch.id AS space_id, x.ord, x.e->>'resourceID' AS old_id, 
   JOIN rp_sp w ON w.named_id=x.e->>'resourceID' AND w.space_id IN (ch."parentSpaceId", p."parentSpaceId")
  WHERE x.e->>'resourceID' IS DISTINCT FROM ch."parentSpaceId"::text AND x.e->>'resourceID' IS DISTINCT FROM p."parentSpaceId"::text;
 
+\echo === before: wrong-scope spaces, and how many of them name nothing (acceptance: 54 and 0; production copy of 2026-12-01: 15 and 2)
+SELECT count(*) AS wrong_scope_spaces, count(*) FILTER (WHERE named_id='') AS of_which_name_nothing FROM rp_sp;
 \echo === R0: stop when a case needs a person (expected: no error)
 DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM rp_sp WHERE ids_named<>1 OR definitions<>3 OR named_id IS NULL OR named_id='') THEN
+  IF EXISTS (SELECT 1 FROM rp_sp WHERE ids_named<>1 OR definitions<>3) THEN
     RAISE EXCEPTION 'a wrong-scope space whose three definitions do not name one and the same id'; END IF;
+  -- 2026-12-01, production: definitions that name NOTHING (empty id). Clear when nobody holds a space role credential on
+  -- the empty id: then the server reads no holder there today, R2 to R4 find nobody, and R1 gives the definitions their
+  -- own id without anybody gaining or losing a role (check 4 shows it). With such a credential a person looks.
+  IF EXISTS (SELECT 1 FROM rp_sp WHERE named_id='')
+     AND EXISTS (SELECT 1 FROM rp_cred c WHERE coalesce(c."resourceID",'')='' AND c.type IN ('space-member','space-lead','space-admin','space-subspace-admin','space-invitee')) THEN
+    RAISE EXCEPTION 'a wrong-scope space whose definitions name nothing, and a space role credential on the empty id exists'; END IF;
   IF EXISTS (SELECT 1 FROM rp_def WHERE cred_type IS DISTINCT FROM 'space-'||role_name) THEN
     RAISE EXCEPTION 'a wrong-scope definition whose credential type does not fit its role'; END IF;
   IF EXISTS (SELECT 1 FROM rp_def d JOIN rp_cred c ON c.type=d.cred_type AND c."resourceID"=d.space_id::text

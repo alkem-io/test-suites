@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 92-compare-runs.sh: do two distiller runs give the same result? (asked by the CTO and the CEO, 2026-11-18)
 #
-#   92-compare-runs.sh in-pod <db_a> <db_b>     inside the runner pod: compare two distilled databases table by table.
+#   92-compare-runs.sh in-pod <db_a> <db_b>     inside the runner pod (or from the workstation with PSQL="kubectl ... psql -U <user>"): compare two distilled databases table by table.
 #                                               Used by "90-acc-switch.sh <run> again": the SAME source distilled twice.
 #   92-compare-runs.sh runs <run_a> <run_b>     on the workstation: compare the collected reports of two runs
 #                                               (runs/<run>/result, written by "90-acc-switch.sh <run> collect").
@@ -17,7 +17,7 @@ mode=${1:?usage: 92-compare-runs.sh in-pod <db_a> <db_b> | runs <run_a> <run_b>}
 here=$(cd "$(dirname "$0")" && pwd)
 
 if [ "$mode" = in-pod ]; then
-  a=${2:?db a}; b=${3:?db b}; q() { psql -X -q -AtF'|' -v ON_ERROR_STOP=1 -d "$1" -c "set timezone to 'UTC'" -c "$2"; }
+  a=${2:?db a}; b=${3:?db b}; q() { ${PSQL:-psql} -X -q -AtF'|' -v ON_ERROR_STOP=1 -d "$1" -c "set timezone to 'UTC'" -c "$2"; }
   tables=$(q "$a" "select tablename from pg_tables where schemaname='public' order by 1"); tb=$(q "$b" "select tablename from pg_tables where schemaname='public' order by 1")
   [ "$tables" = "$tb" ] || { echo "VERDICT: FAIL, the two databases do not have the same tables"; exit 1; }
   fp() { # db table level -> count|md5

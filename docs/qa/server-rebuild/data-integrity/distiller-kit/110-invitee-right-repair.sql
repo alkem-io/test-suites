@@ -9,6 +9,9 @@
 -- R1 deletes every "space-invitee" credential whose actor has NO invitation on that space that is still open.
 --    Open = pending (no lifecycle state yet), "invited", or "accepting" (an acceptance that did not finish: kept, a
 --    person looks at those; 5 on acceptance, made in 2025).
+-- KEPT ON DOUBT (QA lead, 2026-12-03): a right whose holder has an EXTERNAL invitation (by e-mail, table
+--    platform_invitation) on that same space counts as open and is KEPT, also when the normal invitation is over.
+--    Production copy of 2026-12-01: 1 such right. Guard 111 G1 does not know this rule and reads that 1.
 -- Effect (walks 112 and 113): on a PUBLIC SUBSPACE of a PRIVATE top-level space the invitee right gives a user who is not
 --    in the top-level space the full read of the subspace: space, community, collaboration, posts. A sibling subspace
 --    where the user holds nothing is refused completely. That read goes away for the holders left behind (1 user on
@@ -29,12 +32,17 @@ SELECT c.id, c."actorId" AS actor, c."resourceID" AS space_id, a.type::text AS a
        (SELECT z.settings->'privacy'->>'mode' FROM space z WHERE z.id=s."levelZeroSpaceID") AS top_privacy,
        EXISTS (SELECT 1 FROM credential m WHERE m."actorId"=c."actorId" AND m.type='space-member' AND m."resourceID"=s."levelZeroSpaceID"::text) AS member_of_top,
        EXISTS (SELECT 1 FROM credential m WHERE m."actorId"=c."actorId" AND m.type='space-member' AND m."resourceID"=c."resourceID") AS member,
-       EXISTS (SELECT 1 FROM ir_inv v WHERE v.actor=c."actorId" AND v."roleSetId"=cm."roleSetId" AND v.st IN ('pending','invited','accepting')) AS open_invitation,
+       (EXISTS (SELECT 1 FROM ir_inv v WHERE v.actor=c."actorId" AND v."roleSetId"=cm."roleSetId" AND v.st IN ('pending','invited','accepting'))
+        OR EXISTS (SELECT 1 FROM platform_invitation p JOIN "user" pu ON lower(pu.email)=lower(p.email) WHERE pu.id=c."actorId" AND p."roleSetId"=cm."roleSetId")) AS open_invitation,
+       EXISTS (SELECT 1 FROM platform_invitation p JOIN "user" pu ON lower(pu.email)=lower(p.email) WHERE pu.id=c."actorId" AND p."roleSetId"=cm."roleSetId")
+        AND NOT EXISTS (SELECT 1 FROM ir_inv v WHERE v.actor=c."actorId" AND v."roleSetId"=cm."roleSetId" AND v.st IN ('pending','invited','accepting')) AS kept_for_external,
        coalesce((SELECT string_agg(DISTINCT v.st, ',' ORDER BY v.st) FROM ir_inv v WHERE v.actor=c."actorId" AND v."roleSetId"=cm."roleSetId"), 'no invitation row') AS invitations
   FROM credential c JOIN actor a ON a.id=c."actorId" LEFT JOIN space s ON s.id::text=c."resourceID" LEFT JOIN community cm ON cm.id=s."communityId"
  WHERE c.type='space-invitee';
 \echo === before: invitee rights, with and without an open invitation
 SELECT count(*) AS invitee_rights, count(*) FILTER (WHERE open_invitation) AS with_an_open_invitation, count(*) FILTER (WHERE NOT open_invitation) AS left_behind FROM ir_fix;
+\echo === kept on doubt: rights with no open normal invitation whose holder has an external invitation on that space (counted in with_an_open_invitation)
+SELECT count(*) AS kept_for_an_external_invitation FROM ir_fix WHERE kept_for_external;
 \echo === before: the ones left behind, by holder, privacy of the space, member, and what invitations the pair has
 SELECT atype, privacy, member, invitations, count(*) FROM ir_fix WHERE NOT open_invitation GROUP BY 1,2,3,4 ORDER BY 1,2,3,4;
 \echo === R0: stop when a case needs a person (expected: no error)

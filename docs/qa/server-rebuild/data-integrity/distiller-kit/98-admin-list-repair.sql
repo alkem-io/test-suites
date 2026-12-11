@@ -60,7 +60,11 @@ SELECT level, count(*) FILTER (WHERE miss_parent) AS miss_the_parent, count(*) F
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM al_anc WHERE missing AND NOT (above_cred->>'type'='space-admin' AND above_cred->>'resourceID'=above::text)) THEN
     RAISE EXCEPTION 'the admin definition of a space above does not name its own space: run 58-c8-repair.sql first'; END IF;
-  IF EXISTS (SELECT 1 FROM space s JOIN community cm ON cm.id=s."communityId" JOIN role r ON r."roleSetId"=cm."roleSetId" AND r.name::text='admin', jsonb_array_elements(r."parentCredentials") e WHERE e->>'type'<>'space-admin') THEN
+  IF EXISTS (SELECT 1 FROM space s JOIN community cm ON cm.id=s."communityId" JOIN role r ON r."roleSetId"=cm."roleSetId" AND r.name::text='admin', jsonb_array_elements(r."parentCredentials") e
+              WHERE e->>'type'<>'space-admin'
+                -- 2026-12-01: only an entry that names a space ABOVE stops; an entry of another type that names a space
+                -- not above (kept by repair 94 on purpose) is removed by R3 below like every entry of that kind
+                AND EXISTS (SELECT 1 FROM al_anc a WHERE a.role_id=r.id AND a.above::text=e->>'resourceID')) THEN
     RAISE EXCEPTION 'an admin list holds an entry of another type: run 94-a1-repair.sql first'; END IF;
 END $$;
 
@@ -71,7 +75,7 @@ UPDATE role r SET "parentCredentials" = r."parentCredentials" || f.add_last FROM
 
 \echo === R3: entries of an admin list that name a space not above the subspace are removed (expected on acceptance: UPDATE 4, that is 5 entries)
 CREATE TEMP TABLE al_old AS
-SELECT s.id AS space_id, r.id AS role_id, x.e->>'resourceID' AS named
+SELECT s.id AS space_id, r.id AS role_id, x.e->>'type' AS typ, x.e->>'resourceID' AS named
   FROM space s JOIN community cm ON cm.id=s."communityId" JOIN role r ON r."roleSetId"=cm."roleSetId" AND r.name::text='admin'
   CROSS JOIN LATERAL jsonb_array_elements(r."parentCredentials") x(e)
  WHERE NOT EXISTS (SELECT 1 FROM al_anc a WHERE a.space_id=s.id AND a.above::text=x.e->>'resourceID');
@@ -138,13 +142,15 @@ SELECT s.level,
  WHERE s.level>0 GROUP BY 1,2 ORDER BY 1,3 DESC,4 DESC;
 
 \echo === check 4: who passes as admin of a space through its definition, before against after
-\echo ===     Expected: 0 changes on a space not repaired, every gain is an admin of a space above, every loss is an admin of a removed old place and not admin of the subspace itself or of a space above it
+\echo ===     Expected: 0 changes on a space not repaired, every gain is an admin of a space above, every loss is a holder of the credential a removed entry named (the admin of an old place; a MEMBER of it where repair 94 kept a member entry, 2026-12-01) and not admin of the subspace itself or of a space above it
 WITH l AS (SELECT * FROM al_eff EXCEPT SELECT * FROM al_eff_after), g AS (SELECT * FROM al_eff_after EXCEPT SELECT * FROM al_eff),
      rep AS (SELECT space_id FROM al_fix WHERE miss_parent OR miss_higher UNION SELECT space_id FROM al_old)
 SELECT (SELECT count(*) FROM g) AS pairs_gained, (SELECT count(DISTINCT actor) FROM g) AS actors_who_gain,
        (SELECT count(*) FROM l) AS pairs_lost, (SELECT count(DISTINCT actor) FROM l) AS actors_who_lose, (SELECT count(DISTINCT space_id) FROM l) AS subspaces_with_a_loss,
        (SELECT count(*) FROM g WHERE space_id NOT IN (SELECT space_id FROM rep)) + (SELECT count(*) FROM l WHERE space_id NOT IN (SELECT space_id FROM rep)) AS changes_on_a_space_not_repaired,
        (SELECT count(*) FROM g WHERE NOT EXISTS (SELECT 1 FROM al_anc f JOIN credential c ON c.type::text='space-admin' AND c."resourceID"=f.above::text AND c."actorId"=g.actor WHERE f.space_id=g.space_id)) AS gains_not_explained_by_an_admin_above,
-       (SELECT count(*) FROM l WHERE NOT EXISTS (SELECT 1 FROM al_old d JOIN credential c ON c.type::text='space-admin' AND c."resourceID"=d.named AND c."actorId"=l.actor WHERE d.space_id=l.space_id)) AS losses_not_explained_by_an_old_place,
+       (SELECT count(*) FROM l WHERE NOT EXISTS (SELECT 1 FROM al_old d JOIN credential c ON c.type::text=d.typ AND c."resourceID"=d.named AND c."actorId"=l.actor WHERE d.space_id=l.space_id)) AS losses_not_explained_by_an_old_place,
+       (SELECT count(*) FROM l WHERE EXISTS (SELECT 1 FROM al_old d JOIN credential c ON c.type::text=d.typ AND c."resourceID"=d.named AND c."actorId"=l.actor WHERE d.space_id=l.space_id AND d.typ='space-member')
+                               AND NOT EXISTS (SELECT 1 FROM al_old d JOIN credential c ON c.type::text=d.typ AND c."resourceID"=d.named AND c."actorId"=l.actor WHERE d.space_id=l.space_id AND d.typ='space-admin')) AS of_the_losses_through_a_member_entry_of_an_old_place,
        (SELECT count(*) FROM l JOIN credential c ON c."actorId"=l.actor AND c.type::text='space-admin' AND c."resourceID"=l.space_id::text) AS losses_of_an_own_admin_of_the_subspace;
 \echo === admin list repair done. The stored authorization policies change only with an authorization reset.

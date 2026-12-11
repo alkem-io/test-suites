@@ -34,6 +34,8 @@ SELECT s.id AS space_id, s.level, s."parentSpaceId" AS parent_id, p."parentSpace
   LEFT JOIN space p ON p.id=s."parentSpaceId"
   CROSS JOIN LATERAL jsonb_array_elements(r."parentCredentials") WITH ORDINALITY AS x(e, ord);
 CREATE TEMP TABLE a1_bad AS SELECT * FROM a1_e WHERE etype='space-member';
+-- the entries the repair rewrites: a member entry that names a space above the subspace (the parent, or the space above it)
+CREATE TEMP TABLE a1_fix AS SELECT * FROM a1_bad b WHERE b.rid IS NOT DISTINCT FROM b.parent_id::text OR b.rid IS NOT DISTINCT FROM b.grand_id::text;
 -- who passes as admin of each space through the stored definition (own credential or an entry of the list), before
 CREATE TEMP TABLE a1_eff AS
 SELECT DISTINCT s.id AS space_id, c."actorId" AS actor
@@ -44,21 +46,25 @@ SELECT DISTINCT s.id AS space_id, c."actorId" AS actor
 \echo === before: wrong admin definitions and entries, by level (acceptance: level 1 88 and 88, level 2 59 and 110, all 147 and 198)
 SELECT level, count(DISTINCT role_id) AS admin_definitions, count(*) AS member_entries FROM a1_bad GROUP BY ROLLUP (1) ORDER BY 1;
 
+\echo === KEPT as they are, for repair 98 step R3: member entries that name a space NOT above the subspace (acceptance: 0 and 0; production copy of 2026-12-01: 9 and 9)
+SELECT count(*) AS member_entries_naming_a_space_not_above, count(DISTINCT role_id) AS admin_definitions FROM a1_bad b WHERE NOT EXISTS (SELECT 1 FROM a1_fix f WHERE f.role_id=b.role_id AND f.ord=b.ord);
 \echo === R0: stop when a case needs a person (expected: no error)
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM a1_e e WHERE e.role_id IN (SELECT role_id FROM a1_bad) AND e.etype NOT IN ('space-member','space-admin')) THEN
     RAISE EXCEPTION 'a wrong admin definition holds an entry that is neither space-member nor space-admin'; END IF;
-  IF EXISTS (SELECT 1 FROM a1_bad b WHERE b.rid IS DISTINCT FROM b.parent_id::text AND b.rid IS DISTINCT FROM b.grand_id::text) THEN
-    RAISE EXCEPTION 'a member entry names a space that is not above the subspace'; END IF;
-  IF EXISTS (SELECT 1 FROM a1_e e WHERE e.role_id IN (SELECT role_id FROM a1_bad) GROUP BY e.role_id, e.rid HAVING count(*)>1) THEN
+  -- 2026-12-01, production: a member entry that names a space which is NOT above the subspace (the old place after a
+  -- move) no longer stops the repair. It is not rewritten: turning it into an admin entry would give the admins of a
+  -- space the subspace is not under a right they do not have today. It is left as it is and counted below; repair 98,
+  -- step R3 removes every admin list entry that names a space not above (QA lead, 2026-11-19: "Yes, remove them").
+  IF EXISTS (SELECT 1 FROM a1_e e WHERE e.role_id IN (SELECT role_id FROM a1_fix) GROUP BY e.role_id, e.rid HAVING count(*)>1) THEN
     RAISE EXCEPTION 'the rewrite would give the same entry twice in one list'; END IF;
 END $$;
 
 \echo === R1: every space-member entry of an admin definition of a space takes the type space-admin (expected on acceptance: UPDATE 147)
 UPDATE role r SET "parentCredentials" =
-       (SELECT jsonb_agg(CASE WHEN x.e->>'type'='space-member' THEN jsonb_set(x.e, '{type}', '"space-admin"') ELSE x.e END ORDER BY x.ord)
+       (SELECT jsonb_agg(CASE WHEN x.e->>'type'='space-member' AND EXISTS (SELECT 1 FROM a1_fix f WHERE f.role_id=r.id AND f.ord=x.ord) THEN jsonb_set(x.e, '{type}', '"space-admin"') ELSE x.e END ORDER BY x.ord)
           FROM jsonb_array_elements(r."parentCredentials") WITH ORDINALITY AS x(e, ord))
- WHERE r.id IN (SELECT role_id FROM a1_bad);
+ WHERE r.id IN (SELECT role_id FROM a1_fix);
 
 CREATE TEMP TABLE a1_eff_after AS
 SELECT DISTINCT s.id AS space_id, c."actorId" AS actor
@@ -66,7 +72,7 @@ SELECT DISTINCT s.id AS space_id, c."actorId" AS actor
   CROSS JOIN LATERAL (SELECT r.credential AS e UNION ALL SELECT jsonb_array_elements(r."parentCredentials")) d
   JOIN credential c ON c.type::text=d.e->>'type' AND c."resourceID"=d.e->>'resourceID' WHERE c."actorId" IS NOT NULL;
 
-\echo === check 1: the rule on the repaired state. Expected: 0, 0, 0
+\echo === check 1: the rule on the repaired state. Expected: 0, 0, 0 (the first two read the number of KEPT entries above instead of 0 until repair 98 has run)
 \echo ===     (admin definitions of spaces with a member entry; role rows of ANY role set, also outside spaces, with an entry of another role; entries with other keys than type and resourceID)
 SELECT (SELECT count(DISTINCT r.id) FROM space s JOIN community c ON c.id=s."communityId" JOIN role r ON r."roleSetId"=c."roleSetId" AND r.name::text='admin'
          CROSS JOIN LATERAL jsonb_array_elements(r."parentCredentials") e WHERE e->>'type'='space-member') AS space_admin_definitions_with_a_member_entry,

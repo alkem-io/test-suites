@@ -11,7 +11,9 @@
 #   FROM=<stage>      start at this stage (source, copy, repairs, reset, guards, access, walk); earlier ones are skipped
 #   ONLY=<stage>      run this stage alone
 #   REPAIRS="..."     repair files, in order (default: the eight accepted ones and 94, 98, 99, 100: the rulings of the QA lead of 2026-11-19)
+#   REPAIRS_LIST=<file>   repair files from a list file, in its order (production: repairs-production.list); goes before REPAIRS
 #   FREE_PLAN_RULED=yes   also run 125-space-free-plan-repair.sql (acceptance: ruled 2026-11-20; production: only after product has answered, see guard 126)
+#   PACK_HANDLES_CHECKED=yes   also run 130-pack-handle-repair.sql (acceptance: ruled 2026-11-23; production: only after a person has looked at the packs, see guard 131)
 #   AGREED=<label>    whose agreed readings the summary compares with (default: this label; a new dataset has none
 #                     and reports NO BASELINE until a person has read the run and saved it with --save-baseline)
 #   WALK_USERS="id .." user ids for the application walk (file 78). Without it the walk stage is skipped
@@ -33,7 +35,11 @@ label=${1:?usage: 87-distill-flow.sh <label> <source_db> <new distill_db> <krato
 case "$new" in distill_*) ;; *) echo "refused: $new is not a distill_ database"; exit 2;; esac
 REPAIRS=${REPAIRS:-45-b3-repair.sql 48-b4-repair.sql 52-c3-repair.sql 54-c4-repair.sql 57-c7-repair.sql 58-c8-repair.sql 60-b1-repair.sql 61-b2-repair.sql 94-a1-repair.sql 98-admin-list-repair.sql 99-a4-membership-repair.sql 100-a6-associate-repair.sql 105-member-lead-list-repair.sql 110-invitee-right-repair.sql 117-open-request-of-member-repair.sql 120-lead-without-member-repair.sql 122-subspace-visibility-repair.sql}
 # 125 gives the free plan to top-level spaces with no plan. QA lead 2026-11-20: on PRODUCTION only after product has been asked (read guard 126 first). Off unless the run says so.
+# REPAIRS_LIST=<file>: take the repair files from a list file instead (one per line, # = note). For production: repairs-production.list
+if [ -n "${REPAIRS_LIST:-}" ]; then [ -r "$REPAIRS_LIST" ] || { echo "refused: $REPAIRS_LIST cannot be read"; exit 2; }; REPAIRS=$(grep -v '^[[:space:]]*#' "$REPAIRS_LIST" | tr '\n' ' '); fi
 [ "${FREE_PLAN_RULED:-}" = yes ] && REPAIRS="$REPAIRS 125-space-free-plan-repair.sql"
+# 130 gives a new handle to innovation packs that share one. QA lead 2026-11-23: on PRODUCTION a person looks at the packs first (read guard 131: G3 and the second number of G4 must be 0). Off unless the run says so.
+[ "${PACK_HANDLES_CHECKED:-}" = yes ] && REPAIRS="$REPAIRS 130-pack-handle-repair.sql"
 run="$here/runs/$label"; out="$run/flow"; mkdir -p "$out"; log="$out/87-flow.out"   # flow outputs in flow/: the run folder itself holds guard outputs only; STAGES=(source copy repairs reset guards access walk)
 started=0; rc_all=0
 post=$new; [ -n "${SWITCH_GATE:-}" ] && [ -n "${AFTER_RESET_DB:-}" ] && post=$AFTER_RESET_DB   # after a switch the checks read the backup taken after the reset

@@ -115,7 +115,7 @@ case "$step" in
     [ -n "${PRINT:-}" ] || kit sh -c 'ls -la /volumes/work/incoming | awk "{print \"   \", \$5, \$9}"';;
   distil)
     say "IN THE POD: seal the source, restore it, source checks, copy, repairs, stop at the gate. Acceptance is not touched."; confirm
-    do_ kit bash -c "cd /kit && ./88-cluster-volumes.sh load-source /volumes/work/incoming && rm -rf /volumes/work/incoming && ./88-cluster-volumes.sh restore-source src_ && { FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} SWITCH_GATE=1 ALK_DB=none ./87-distill-flow.sh $run src_alkemio $DIST src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi; echo \"flow exit \$? (11 = stopped at the gate, as it should)\"; }";;
+    do_ kit bash -c "cd /kit && ./88-cluster-volumes.sh load-source /volumes/work/incoming && rm -rf /volumes/work/incoming && ./88-cluster-volumes.sh restore-source src_ && { FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} PACK_HANDLES_CHECKED=${PACK_HANDLES_CHECKED:-no} SWITCH_GATE=1 ALK_DB=none ./87-distill-flow.sh $run src_alkemio $DIST src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi; echo \"flow exit \$? (11 = stopped at the gate, as it should)\"; }";;
   request) kit bash -c "cat /kit/runs/$run/flow/89-switch-request.md";;
   approve) if [ "${UNATTENDED_RUN:-}" = "$run" ]; then record approve; else k exec -it "$POD" -c kit -- bash -c "cd /kit && ./89-switch-gate.sh approve $run"; fi;;
   advance) [ "${UNATTENDED_RUN:-}" = "$run" ] && [ -n "${UNATTENDED_BY:-}" ] || { echo "refused: advance is used by file 91 only"; exit 4; }
@@ -213,7 +213,7 @@ T
     say "IN THE POD: distil the same source a second time and compare. Acceptance is not touched."; confirm
     [ -z "${PRINT:-}" ] || { echo "   would run in the pod, detached: 87-distill-flow.sh ${run}-again ... ${DIST}_again, then 92-compare-runs.sh in-pod $DIST ${DIST}_again"; exit 0; }
     # started detached and then asked for its result: a dropped connection (seen 2026-11-18) must not lose the outcome
-    kit bash -c "cd /kit && rm -f /volumes/reports/92-again.out && nohup bash -c 'FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} SWITCH_GATE=1 ALK_DB=none ./87-distill-flow.sh ${run}-again src_alkemio ${DIST}_again src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi > /volumes/reports/again.log 2>&1; ./92-compare-runs.sh in-pod $DIST ${DIST}_again > /volumes/reports/92-again.tmp 2>&1; mv /volumes/reports/92-again.tmp /volumes/reports/92-again.out' > /dev/null 2>&1 &"
+    kit bash -c "cd /kit && rm -f /volumes/reports/92-again.out && nohup bash -c 'FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} PACK_HANDLES_CHECKED=${PACK_HANDLES_CHECKED:-no} SWITCH_GATE=1 ALK_DB=none ./87-distill-flow.sh ${run}-again src_alkemio ${DIST}_again src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi > /volumes/reports/again.log 2>&1; ./92-compare-runs.sh in-pod $DIST ${DIST}_again > /volumes/reports/92-again.tmp 2>&1; mv /volumes/reports/92-again.tmp /volumes/reports/92-again.out' > /dev/null 2>&1 &"
     ok=0; for i in $(seq 1 120); do sleep 15; kit test -f /volumes/reports/92-again.out 2>/dev/null && { ok=1; break; }; done
     [ $ok -eq 1 ] || { echo "STOP: the second distil did not finish in 30 minutes"; exit 1; }
     kit bash -c "grep -E '^(source|copy|repairs) ' /volumes/reports/again.log | cut -c1-120; cat /volumes/reports/92-again.out"; kit grep -q '^VERDICT: PASS' /volumes/reports/92-again.out;;
@@ -235,7 +235,7 @@ T
     [ -n "${PRINT:-}" ] || { [ -f "$state/worker.log" ] && kit_in bash -c "cat > /volumes/reports/worker.log" < "$state/worker.log"; echo "   done"; };;
   checks)
     say "IN THE POD: guards and access checks on the state after the reset. Acceptance is not touched."; confirm
-    do_ kit bash -c "cd /kit && FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} SWITCH_GATE=1 AFTER_RESET_DB=${DIST}_after ALK_DB=none FROM=reset ./87-distill-flow.sh $run src_alkemio $DIST src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi; echo \"flow exit \$?\"";;
+    do_ kit bash -c "cd /kit && FREE_PLAN_RULED=${FREE_PLAN_RULED:-no} PACK_HANDLES_CHECKED=${PACK_HANDLES_CHECKED:-no} SWITCH_GATE=1 AFTER_RESET_DB=${DIST}_after ALK_DB=none FROM=reset ./87-distill-flow.sh $run src_alkemio $DIST src_kratos src_synapse src_kratos src_hydra src_assistant src_filebackup src_wopi; echo \"flow exit \$?\"";;
   back)
     say "WAY BACK: stop writers, rename $LIVE -> ${NEW}_set_aside and $OLD -> $LIVE, start again."; echo "   Whatever users did since the switch stays in ${NEW}_set_aside only."; confirm
     if [ -z "${PRINT:-}" ]; then

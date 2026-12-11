@@ -107,6 +107,7 @@
 30-38	A6 G6	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the copy and the repairs to a value that depends on the data
 30-38	A6 G7	baseline	empty	no expectation in the heading | new database, ruled 2026-11-17: reads nothing after the copy
 30-38	A6 G8	cells:present=t,policy_kept=t,under_platform=t,rejected_rows=0	cells:present=t,policy_kept=t,under_platform=t,rejected_rows=0	stated in the heading
+30-38	A0 G1 reject seeds given by the run	info	info	seeds are handed in per data set (REJECT_SEEDS_FILE); 0 given on a run without seeds
 30-38	A6 G9	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the copy to a value that depends on the data
 30-38	=== A7 guards	section	section	section marker, must be present
 30-38	A7 G1	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
@@ -194,7 +195,7 @@
 30-38	=== B1 guards	section	section	section marker, must be present
 30-38	B1 G1 duplicate callout names	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
 30-38	B1 G2 callout with an empty name	baseline	empty	no expectation in the heading | new database, ruled 2026-11-17: reads nothing after the repairs
-30-38	B1 G3 duplicate innovation packs, templates and whiteboards	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
+30-38	B1 G3 duplicate innovation packs, templates and whiteboards	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs | 2026-11-23: moved by 130-pack-handle-repair.sql when the run sets PACK_HANDLES_CHECKED=yes (the pack lines go; templates, whiteboards and tag sets stay)
 30-38	B1 G4 duplicate direct conversations	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
 30-38	B1 G5 duplicate tag sets on one profile	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
 30-38	B1 G6 phase tags matching no phase	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the repairs to a value that depends on the data
@@ -202,7 +203,7 @@
 30-38	B1 G8	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the copy and the repairs to a value that depends on the data
 30-38	B1 G9	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the copy to a value that depends on the data
 30-38	B1 G10	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
-30-38	B1 G11	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
+30-38	B1 G11	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs | 2026-11-23: moved by 130-pack-handle-repair.sql when the run sets PACK_HANDLES_CHECKED=yes (the pack lines go; templates, whiteboards and tag sets stay)
 30-38	B1 G12	baseline	as-source	no expectation in the heading | new database, ruled 2026-11-17: not moved by the copy or the repairs
 30-38	B1 G13	baseline	agreed	no expectation in the heading | new database, ruled 2026-11-17: moved by the copy and the repairs to a value that depends on the data
 30-38	=== B2 guards	section	section	section marker, must be present
@@ -614,3 +615,10 @@
 128	L128 C1 chats with fewer than 2 members, by who is left and the kind of chat	info	info	context: the other side was deleted or left; kept
 128	L128 P1 platform invitations of a registered person that were NOT marked as used	baseline	zero	a used platform invitation must be marked used, or it still shows as pending
 128	L128 P2 platform invitations in all, used, still pending, and used ones whose e-mail match	info	info	context; used rows whose e-mail matches no user are for a person
+131	L131 G1 innovation packs that share a handle with another pack	baseline	zero	QA lead 2026-11-23: 0 after 130-pack-handle-repair.sql, which runs only with PACK_HANDLES_CHECKED=yes. PRODUCTION: a number means a person looks at the packs of every group before the repair runs
+131	L131 G2 the groups, by whether their packs sit in one account or in several	info	info	the breakdown of G1: reads nothing after repair 130
+131	L131 G3 groups where more than one pack holds templates	zero	zero	the ruling (templates first, then the older pack) does not decide such a group: repair 130 stops and a person decides
+131	L131 G4 what repair 130 would do	info	info	the second number (renamed packs that hold templates) must be 0: read it before the repair runs on production
+131	L131 G5 is it still being made	info	info	later packs of a group by month: the server checks a free handle since 2025-02-13, a later month means the check was passed by
+132	L132 G1 polls with options of identical text	info	info	QA lead 2026-11-23: allowed by the polls spec of the server (038-community-polls: warn but allow), so never a fault and no repair. Counted because the schema of the new server asked for unique texts and its copy stopped on these rows
+132	L132 G2 is it still being made	info	info	such polls by month made: the server only warns, so new ones can appear at any time

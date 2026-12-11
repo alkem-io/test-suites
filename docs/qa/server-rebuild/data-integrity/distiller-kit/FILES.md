@@ -105,9 +105,28 @@ Generated from the first comment line of each file. The header of a file is the 
 | `127-unmanaged-spaces-list.sh` | shell |  | the list behind 127-unmanaged-spaces-guard.sql, for product (2026-11-20). |
 | `128-leftover-checks.sql` | SQL |  | three readings that were "not checked" in the open rows pass, explained 2026-11-20. |
 | `129-space-content-compare.sql` | SQL |  | what a space shows, as one digest per item, to compare two databases (2026-11-20). |
+| `130-pack-handle-repair.sql` | SQL | repair | innovation packs that share one handle (finding B1, the CTO's HUB01), ruled 2026-11-23. Off unless `PACK_HANDLES_CHECKED=yes`. |
+| `131-pack-handle-guard.sql` | SQL | guard | innovation packs that share one handle: read it on production before repair 130 runs there. |
+| `132-poll-option-text-guard.sql` | SQL | guard | polls with options of identical text: information only, the polls spec allows it. Never fails a run. |
 | `access_model.py` | Python |  | """access_model.py: THE ONE place where the kit computes "who may do what" from stored rows. Imported by files 72, 73, |
 | `lib-snapshot.mjs` | Node |  | every kit script that can write through the application calls needSnapshot(tag) first. |
 | `lib-who.sh` | shell |  | source it. Resolves people for the walk scripts WITHOUT printing them. |
 | `rehearse-repair.sh` | shell |  | try one repair on a dataset and keep nothing of it. |
 | `run-guards-extra.sh` | shell | guard | the guard files that used to be run by hand (49, 50, 51, 53, 56, 63, 67, 68) and, since 2026-11-19, 95 (register A1), now run for |
 | `run-guards.sh` | shell | guard | run the per-finding guards, the owner split, the reject closure scan, the inline body scan |
+| `139-user-self-repair.sql` | SQL | repair | users who hold no `user-self` credential get it (register A8). Finds the users by rule, holds no names. |
+| `143-empty-pack-twin-delete.sql` | SQL | repair | innovation packs that share one handle and hold no templates are deleted (product ruling 2026-12-03). Replaces 130 on production. |
+| `144-organization-lead-complete.sql` | SQL | repair | an organization that is lead of a space and not member of it gets the member role (product ruling 2026-12-03). |
+| `145-top-space-admin-lead-complete.sql` | SQL | repair | a user who is admin or lead of an L0 space and not member of it gets the member role (product ruling 2026-12-03). |
+| `146-user-lead-complete.sql` | SQL | repair | a user who is lead of a subspace and not member of it gets the member role (ruling 2026-12-03). With 144 and 145 it replaces 120. |
+| `150-user-start-credential-complete.sql` | SQL | repair | users who miss the `global-registered` credential or the `account-admin` credential of their own account get it (register A8). |
+| `152-tagset-empty-twin-delete.sql` | SQL | repair | a profile that holds a tag set name twice, with tags in exactly one of the two, loses the empty twin (register C9). |
+| `154-subspace-member-complete.sql` | SQL | repair | a user with a role in an L2 subsubspace who is member of the L0 space but not of the L1 subspace above gets member of that L1 (product ruling 2026-12-04). |
+| `155-space-without-collaboration-delete.sql` | SQL | repair | a subspace that has no collaboration is removed from the copy with everything it owns (register A3). |
+| `156-subspace-role-without-top-space-remove.sql` | SQL | repair | a user who holds member, lead or admin of a subspace and is not member of the L0 space loses these roles there (product ruling 2026-12-04). Run after 154. |
+| `repairs-production.list` | list | repair | the repair files of a production run, in the order they run, and why 99, 120, 125 and 130 are not in it. |
+| `phoenix/phoenix-full-run.sh` | shell | run | the whole distiller on a cluster as one command: copy, repairs, dump, guards, optional compare. Ends before the authorization reset. See `phoenix/README.md`. |
+| `phoenix/phoenix-copy-run.sh` | shell | run | the copy step on a cluster, with its dump. `--redo` drops a failed attempt after the name is typed. |
+| `phoenix/69-server-side.py` | Python | copy | the copy of file 69 in the form that moves all data inside the database pod. |
+| `phoenix/common.sh` | shell |  | reads `phoenix.env` and refuses wrong names. Sourced by the two phoenix scripts. |
+| `phoenix/phoenix.env.example` | env |  | the settings of a cluster run. Copy to `phoenix.env`, which is never committed. |

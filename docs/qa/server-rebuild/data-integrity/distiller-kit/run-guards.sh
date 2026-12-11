@@ -11,6 +11,9 @@
 #   PSQL      psql command prefix, without -d
 #             default: docker exec -i alkemio_dev_postgres psql -U synapse
 #   SCOPE     comma-separated orphan tables for the closure scan; default all
+#   REJECT_SEEDS_FILE  file of rows a person ruled out of the copy, one per line: table|id|rule
+#             (rule optional). It holds ids of ONE data set: keep it outside the kit, never commit it.
+#             Lines starting with # and empty lines are skipped. Without it the run has no seeds.
 #   BLOB_DIR  folder of blobs fetched with 43-fetch-blobs.sh; when set, the
 #             bodies held in file storage are read too (script 43)
 #
@@ -24,8 +27,14 @@ shift; [ $# -gt 0 ] && shift
 PSQL=${PSQL:-docker exec -i alkemio_dev_postgres psql -U synapse}
 out="$here/runs/$label"; mkdir -p "$out"
 main="$out/30-38-$db.out"
+seeds=""
+if [ -n "${REJECT_SEEDS_FILE:-}" ]; then
+  [ -r "$REJECT_SEEDS_FILE" ] || { echo "run-guards: REJECT_SEEDS_FILE is set and cannot be read: $REJECT_SEEDS_FILE" >&2; exit 2; }
+  seeds=$(grep -v -E '^[[:space:]]*(#|$)' "$REJECT_SEEDS_FILE" | paste -sd';' -)
+  echo "reject seeds given: $(grep -c -v -E '^[[:space:]]*(#|$)' "$REJECT_SEEDS_FILE")"
+fi
 cat "$here/30-architect-classifier-reconstruction.sql" "$here/40-owner-split.sql" "$here/38-reject-closure-scan.sql" \
-  | $PSQL -d "$db" -X ${SCOPE:+-v scope="$SCOPE"} > "$main" 2>&1
+  | $PSQL -d "$db" -X ${SCOPE:+-v scope="$SCOPE"} ${seeds:+-v reject_seeds="$seeds"} > "$main" 2>&1
 echo "$db: rc=$? lines=$(wc -l < "$main") done=$(grep -c '^=== closure scan done' "$main")"
 grep -A3 'closure scan VERDICT' "$main" | sed -n '2,4p'
 grep -A3 'owner split VERDICT' "$main" | sed -n '2,4p'

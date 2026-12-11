@@ -26,7 +26,7 @@ Everything here reads counts. No file in this folder holds data, names, ids of r
 3. **Users are never deleted.**
 4. **Every repair has a ruling by a person**, a rehearsal with roll back (`rehearse-repair.sh`) and a guard that fails on unrepaired data.
 5. **An environment is switched by a person.** The switch is asked, approved and made by a person at a terminal (`89-switch-gate.sh`, `91-acc-timed-run.sh`). No script and no agent switches an environment.
-6. **Production data is read only on an explicit word of the QA lead.** The free plan repair (125) runs on production only after product has answered (guard 126 shows whether the question exists).
+6. **Production data is read only on an explicit word of the QA lead.** The free plan repair (125) runs on production only after product has answered (guard 126 shows whether the question exists). The pack handle repair (130) runs on production only after a person has looked at the packs of every group (guard 131 shows the groups; its G3 and the second number of G4 must read 0).
 7. **Nothing with personal data is committed.** Run folders, dumps, CSV lists and baselines are in `.gitignore`. Reports and issues carry counts only.
 
 ## What you need
@@ -78,7 +78,9 @@ FREE_PLAN_RULED=yes ./87-distill-flow.sh <label> <source_db> distill_<name> <kra
 
 The flow stops once, before the authorization reset, and tells you to point the local server at the new database
 (`DATABASE_NAME` in the server `.env`, your file). Then continue with `FROM=reset`. Leave `FREE_PLAN_RULED` out when
-the free plan question is not ruled for the dataset. `stack/distill-stack-on.sh` and `distill-stack-off.sh` move the
+the free plan question is not ruled for the dataset. Add `PACK_HANDLES_CHECKED=yes` only when a person has looked at
+the packs that share a handle on that dataset (guard 131). Without it the repair stays off and guard 131 G1 reads FAIL:
+that line is the reminder. `stack/distill-stack-on.sh` and `distill-stack-off.sh` move the
 local services to the experiment databases and back.
 
 The default repair list, in order:
@@ -102,6 +104,7 @@ The default repair list, in order:
 | `120-lead-without-member-repair.sql` | Leads that are not members |
 | `122-subspace-visibility-repair.sql` | A subspace gets the visibility of its top-level space |
 | `125-space-free-plan-repair.sql` | Only with `FREE_PLAN_RULED=yes`: top-level spaces with no plan get the free plan |
+| `130-pack-handle-repair.sql` | Only with `PACK_HANDLES_CHECKED=yes`: innovation packs that share one handle. One pack keeps it (a pack with templates first, then the older one), the others get the handle plus `-1`, `-2`. Stops by itself when more than one pack of a group holds templates |
 
 Each repair file states in its header what it repairs, the ruling, the tables it touches and its own checks. Older headers say "run it only through rehearse-repair.sh": that was true before `74-apply-repairs.sh` existed. The flow applies them with file 74.
 
@@ -135,6 +138,18 @@ dropped only by a person. Check the free space of the source volume before a run
 
 Afterwards a person walks the environment in a browser: an admin of a top-level space on a subspace below, a user who
 lost a leftover role, the storage page, a whiteboard, a chat.
+
+## Task 5: a run on a cluster from scratch, ending before the authorization reset
+
+For a database that lives in a cluster, for example a copy of production. One command copies the valid rows into a
+new database, applies the repairs of [`repairs-production.list`](repairs-production.list), takes a dump and runs the
+guards. It ends before the authorization reset: what follows (a reset, a migration, a switch) is not part of it.
+
+```bash
+NEW=distill_prod_YYYYMMDD LABEL=prod-YYYYMMDD SRC_RUN=<label of the guard run on the source> ./phoenix/phoenix-full-run.sh
+```
+
+Set-up, what the run prints, what to do when it stops and where the results are: [`phoenix/README.md`](phoenix/README.md).
 
 ## Known limits
 

@@ -411,6 +411,36 @@ INSERT INTO edge VALUES
 INSERT INTO edge SELECT 'ptr','authorization_policy','authorizationId',table_name FROM information_schema.columns
  WHERE table_schema='public' AND column_name='authorizationId' AND table_name NOT LIKE '\_%';
 
+-- Reject seeds given by the run (2026-12-01). A ruling of a person can take a row out of the copy although no
+-- rule above finds it: an unused leftover its owner wants gone. Such a row is specific to ONE data set, so its id
+-- never stands in this file. The run hands the seeds in through the psql variable reject_seeds:
+--     table|id|rule;table|id|rule        (rule is optional, default platform-decision)
+-- run-guards.sh builds it from the file named in REJECT_SEEDS_FILE (one seed per line, kept outside the kit).
+-- A seed is inserted here, BEFORE the propagation below, so the one loop takes everything under it along.
+-- A seed whose row is not in this database does nothing: the same kit runs on any data set.
+\if :{?reject_seeds}
+\else
+\set reject_seeds ''
+\endif
+DROP TABLE IF EXISTS reject_seed;
+CREATE TEMP TABLE reject_seed AS
+SELECT trim(split_part(x,'|',1)) AS tbl, lower(trim(split_part(x,'|',2))) AS id,
+       coalesce(nullif(trim(split_part(x,'|',3)),''),'platform-decision') AS rule
+  FROM unnest(string_to_array(:'reject_seeds', ';')) x WHERE trim(x) <> '';
+DO $$
+DECLARE s record;
+BEGIN
+  FOR s IN SELECT * FROM reject_seed LOOP
+    IF s.rule NOT LIKE 'platform-decision%' THEN RAISE EXCEPTION 'reject seed: the rule must start with platform-decision, got %', s.rule; END IF;
+    IF to_regclass('public.'||quote_ident(s.tbl)) IS NULL THEN RAISE EXCEPTION 'reject seed names a table that does not exist: %', s.tbl; END IF;
+    EXECUTE format('INSERT INTO orphan SELECT %L, c.id::text, %L, 0 FROM %I c WHERE c.id::text = %L ON CONFLICT DO NOTHING', s.tbl, s.rule, s.tbl, s.id);
+  END LOOP;
+END $$;
+\echo --- A0 G1 reject seeds given by the run: how many were given, how many name a row of this database, how many of those rows are in the reject set (info; given 0 on a run without seeds; in_this_database below given means a seed for another data set or a typing error, read it)
+SELECT (SELECT count(*) FROM reject_seed) AS seeds_given,
+       (SELECT count(*) FROM reject_seed s WHERE EXISTS (SELECT 1 FROM orphan o WHERE o.tbl=s.tbl AND o.id=s.id)) AS in_this_database_and_rejected,
+       (SELECT count(*) FROM orphan WHERE rule LIKE 'platform-decision%') AS rows_rejected_by_a_seed_directly;
+
 DO $$
 DECLARE e record; n bigint; total bigint; rnd int := 0;
 BEGIN
@@ -1403,10 +1433,15 @@ SELECT CASE WHEN EXISTS (SELECT 1 FROM whiteboard w WHERE w."contentPointer"=f.i
        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM orphan o WHERE o.tbl='file' AND o.id=f.id::text)) AS already_orphaned,
        count(*) FILTER (WHERE f."createdBy" IS NOT NULL) AS with_creator, min(f."createdDate")::date AS oldest, max(f."createdDate")::date AS newest
   FROM file f WHERE f."authorizationId" IS NULL GROUP BY 1 ORDER BY 1;
+-- Compare a text column with file.id as uuid, so the primary key index of file is used.
+-- Text that is not a uuid gives NULL and so matches nothing. (2026-12-01: the text compare
+-- cost minutes on a database with a million file rows.)
+CREATE OR REPLACE FUNCTION pg_temp.uuid_or_null(t text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+$f$ SELECT CASE WHEN t ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN t::uuid END $f$;
 \echo --- A9 G4c soundness: every whiteboard and memo has exactly one body file (expect the two counts equal on each row, and 0 without)
-SELECT 'whiteboard' AS tbl, count(*) AS rows, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM file f WHERE f.id::text=w."contentPointer")) AS with_body_file,
+SELECT 'whiteboard' AS tbl, count(*) AS rows, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM file f WHERE f.id=pg_temp.uuid_or_null(w."contentPointer"))) AS with_body_file,
        count(*) FILTER (WHERE "contentPointer" IS NULL OR "contentPointer"='') AS without_pointer FROM whiteboard w
-UNION ALL SELECT 'memo', count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM file f WHERE f.id::text=m."contentPointer")),
+UNION ALL SELECT 'memo', count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM file f WHERE f.id=pg_temp.uuid_or_null(m."contentPointer"))),
        count(*) FILTER (WHERE "contentPointer" IS NULL OR "contentPointer"='') FROM memo m;
 
 \echo --- A9 G4d soundness: file rows classed as orphaned that are the body of a LIVE whiteboard or memo (expect 0; rejecting such a row empties a live board)
@@ -2665,12 +2700,12 @@ SELECT md5(f.id::text) AS framing_ref, c."isTemplate" AS is_template, c.settings
        (c.settings->'contribution'->'allowedTypes')::text AS allowed_response_types,
        (SELECT count(*) FROM template t WHERE t."calloutId"=c.id) AS templates, fi.size AS stored_body_bytes, (fi.size>61) AS body_holds_a_drawing, fi."updatedDate"::date AS body_last_written,
        (SELECT count(*) FROM callout_contribution cc WHERE cc."calloutId"=c.id) AS responses
-  FROM callout_framing f JOIN callout c ON c."framingId"=f.id JOIN whiteboard w ON w.id=f."whiteboardId" LEFT JOIN file fi ON fi.id::text=w."contentPointer"
+  FROM callout_framing f JOIN callout c ON c."framingId"=f.id JOIN whiteboard w ON w.id=f."whiteboardId" LEFT JOIN file fi ON fi.id=pg_temp.uuid_or_null(w."contentPointer")
  WHERE f.type::text='none';
 \echo --- B3 G9b comparison: stored body size of the whiteboards whose content column holds the commonest content, the empty board (info)
 WITH e AS (SELECT md5(content) AS m FROM whiteboard GROUP BY 1 ORDER BY count(*) DESC LIMIT 1)
 SELECT count(*) AS whiteboards, count(fi.id) AS with_stored_body, min(fi.size) AS smallest_bytes, max(fi.size) AS largest_bytes
-  FROM whiteboard w LEFT JOIN file fi ON fi.id::text=w."contentPointer" WHERE md5(w.content)=(SELECT m FROM e);
+  FROM whiteboard w LEFT JOIN file fi ON fi.id=pg_temp.uuid_or_null(w."contentPointer") WHERE md5(w.content)=(SELECT m FROM e);
 \echo --- B3 G9c rows that hang under those whiteboards (info; they stay, because the whiteboard is kept)
 WITH wb AS (SELECT w.id, w."profileId" FROM callout_framing f JOIN whiteboard w ON w.id=f."whiteboardId" WHERE f.type::text='none'),
      pb AS (SELECT p.id, p."storageBucketId" FROM profile p WHERE p.id IN (SELECT "profileId" FROM wb))
@@ -3125,9 +3160,9 @@ UNION ALL SELECT 'notifications: distinct deleted actors', count(DISTINCT "trigg
 -- arch: 1,500 file rows / 729 distinct blobs missing; 5 present files differ from declared size.
 SELECT count(*) AS file_rows, count(DISTINCT "externalID") AS distinct_blobs, count(*) FILTER (WHERE "externalID" IS NULL OR "externalID"='') AS no_key FROM file;
 -- links pointing at files that do not exist (arch: visual 4, reference 10, link 1, profile descriptions 10)
-SELECT 'visual.uri -> missing file' AS chk, count(*) FROM visual v WHERE v.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id::text = substring(v.uri from '/document/([0-9a-f-]{36})'))
-UNION ALL SELECT 'reference.uri -> missing file', count(*) FROM reference r WHERE r.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id::text = substring(r.uri from '/document/([0-9a-f-]{36})'))
-UNION ALL SELECT 'link.uri -> missing file', count(*) FROM link l WHERE l.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id::text = substring(l.uri from '/document/([0-9a-f-]{36})'))
+SELECT 'visual.uri -> missing file' AS chk, count(*) FROM visual v WHERE v.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id = pg_temp.uuid_or_null(substring(v.uri from '/document/([0-9a-f-]{36})')))
+UNION ALL SELECT 'reference.uri -> missing file', count(*) FROM reference r WHERE r.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id = pg_temp.uuid_or_null(substring(r.uri from '/document/([0-9a-f-]{36})')))
+UNION ALL SELECT 'link.uri -> missing file', count(*) FROM link l WHERE l.uri ~ '/api/private/rest/storage/document/' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id = pg_temp.uuid_or_null(substring(l.uri from '/document/([0-9a-f-]{36})')))
 UNION ALL SELECT 'profile.description -> missing file', count(*) FROM (SELECT DISTINCT p.id, m[1] AS fid FROM profile p, regexp_matches(p.description, '/document/([0-9a-f-]{36})', 'g') m) d WHERE NOT EXISTS (SELECT 1 FROM file f WHERE f.id::text=d.fid);
 
 \echo === C7 URL handles (arch: 67 invalid; 10 proposed-reserved + 2 reserved; dup groups L0 3/6, subspaces 2/4, callouts 34/68, packs 9/20, pack templates 3/6; 22 cross-kind; 303 subspace/callout; 91 groups old-URL)
@@ -3820,7 +3855,7 @@ SELECT x.place, CASE WHEN x.h IS NULL THEN 'no host, a relative link' WHEN x.h ~
         UNION ALL SELECT 'reference', substring(r.uri from '^https?://([^/]+)'), substring(r.uri from '/document/([0-9a-f-]{36})') FROM reference r WHERE r.uri ~ '/api/private/rest/storage/document/'
         UNION ALL SELECT 'link', substring(l.uri from '^https?://([^/]+)'), substring(l.uri from '/document/([0-9a-f-]{36})') FROM link l WHERE l.uri ~ '/api/private/rest/storage/document/'
         UNION ALL SELECT 'profile description', m.m[1], m.m[2] FROM profile p, regexp_matches(p.description, '(?:https?://([a-z0-9.:-]+))?/api/private/rest/storage/document/([0-9a-f-]{36})', 'g') AS m(m)) x
- WHERE NOT EXISTS (SELECT 1 FROM file f WHERE f.id::text = x.fid) GROUP BY 1,2 ORDER BY 1,2;
+ WHERE NOT EXISTS (SELECT 1 FROM file f WHERE f.id = pg_temp.uuid_or_null(x.fid)) GROUP BY 1,2 ORDER BY 1,2;
 
 \echo --- C7 G1 stored text that holds platform URLs: the population a rename can break
 SELECT 'reference.uri' AS place, count(*) AS rows_with_platform_url FROM reference WHERE uri ~* 'alkem\.io/'

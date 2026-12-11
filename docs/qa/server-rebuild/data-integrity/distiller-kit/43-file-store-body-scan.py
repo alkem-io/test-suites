@@ -62,6 +62,7 @@ if p.returncode != 0:
 csv.field_size_limit(1 << 30)
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 NAMES = {"W": "whiteboard", "M": "memo", "O": "office doc"}
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
 rejected, bodies = {}, []
 for row in csv.reader(io.StringIO(p.stdout.decode("utf-8", "replace"))):
     if len(row) != 6:
@@ -171,8 +172,13 @@ for kind, id_, ext, size, inline, content in bodies:
     st["blob read"] += 1
     if gap:
         st["  read, only in file storage"] += 1
-    if hashlib.sha256(blob).hexdigest() != ext:
-        st["HASH DIFFERS FROM FILE ROW"] += 1
+    # The file service names a blob by the SHA3-256 of its content. Older blobs carry
+    # a legacy IPFS name, which cannot be recomputed here: counted, not judged.
+    if HEX64.match(ext):
+        if hashlib.sha3_256(blob).hexdigest() != ext:
+            st["HASH DIFFERS FROM FILE ROW"] += 1
+    else:
+        st["  legacy blob name, hash not checked"] += 1
     ids, link = ids_in(blob)
     if link:
         st["bodies with a file link"] += 1
@@ -199,7 +205,7 @@ for kind, id_, ext, size, inline, content in bodies:
 
 ORDER = ("live rows", "  inline copy still current", "  body only in file storage", "no body file row (not read)",
          "blob not in folder (not read)", "  of those, only in file storage", "blob read", "  read, only in file storage",
-         "HASH DIFFERS FROM FILE ROW", "bodies naming any id", "bodies with a file link", "BODIES NAMING A REJECTED ID",
+         "HASH DIFFERS FROM FILE ROW", "  legacy blob name, hash not checked", "bodies naming any id", "bodies with a file link", "BODIES NAMING A REJECTED ID",
          "  NAMING A REJECTED ID, only in file storage", "compared with the inline copy",
          "STORED AND INLINE NAME DIFFERENT REJECTED IDS", "  inline names one the stored body does not",
          "  stored body names one the inline does not")

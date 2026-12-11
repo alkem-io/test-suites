@@ -26,6 +26,8 @@ run 123 $PSQL -d "$db" -X -f - < "$here/123-subspace-visibility-guard.sql"
 run 126 $PSQL -d "$db" -X -f - < "$here/126-space-plan-guard.sql"
 run 127 $PSQL -d "$db" -X -f - < "$here/127-unmanaged-spaces-guard.sql"
 run 128 $PSQL -d "$db" -X -f - < "$here/128-leftover-checks.sql"
+run 131 $PSQL -d "$db" -X -f - < "$here/131-pack-handle-guard.sql"
+run 132 $PSQL -d "$db" -X -f - < "$here/132-poll-option-text-guard.sql"
 for s in "$@"; do case "$s" in
   *kratos*)     run 51 "$here/51-login-binding-xcheck.sh" "$db" "$s";;
   *synapse*)    run 53 "$here/53-vc-binding-threads-xcheck.sh" "$db" "$s"; run 63 "$here/63-b2-chat-tree-xcheck.sh" "$db" "$s";;
