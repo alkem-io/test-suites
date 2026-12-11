@@ -397,8 +397,11 @@ export class CollaborationPage {
   async fillCalloutDetails(displayName: string, description?: string) {
     await this.displayNameInput.fill(displayName);
     if (description) {
-      // TipTap editor - use fill() which works with contenteditable divs
-      await this.descriptionInput.first().fill(description);
+      // TipTap editor - use fill() which works with contenteditable divs. The editor is read-only until its
+      // content converter has loaded (client-web#10838) and fill() does not wait for that, so wait here.
+      const editor = this.descriptionInput.first();
+      await expect(editor).toHaveAttribute('contenteditable', 'true');
+      await editor.fill(description);
     }
   }
 

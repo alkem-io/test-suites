@@ -186,8 +186,9 @@ adminFixture.test.describe(
         const memberName = TestUserManager.users.spaceMember.displayName;
         // The chat panel is a dialog named after the conversation partner.
         const panelHeading = page.getByRole('dialog', { name: memberName });
+        // The chat composer has its own placeholder since client-web#10838 (was the comment box's "Add a comment...").
         const composer = page.getByRole('textbox', {
-          name: 'Add a comment...',
+          name: 'Write a message…',
         });
         // The panel's own close control — the floating chat launcher in the
         // page corner carries the same "Close chat" name while a panel is open.

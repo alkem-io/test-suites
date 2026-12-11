@@ -105,14 +105,14 @@ test.describe(
       otherDevice = await sessionActor(otherDeviceContext);
     });
 
-    test('US1-AS1: the Delete-account card states that deletion is immediate and permanent', async () => {
+    test('US1-AS1: the Delete-account card states that credentials and personal data are permanently removed', async () => {
       await openDeleteAccountSection(cleanPage);
 
       await expect(
-        // client-web #10757 (Wave 5): the card no longer claims the profile and files are removed, and ends with a
-        // notice that data removal is temporarily disabled; only the lasting part is pinned.
+        // client-web#10810: data removal is back, so the card states what is removed and what stays.
         cleanPage.getByText(
-          /^Deleting your account is immediate and permanent\. Your sign-in credentials are removed, and this cannot be undone\./
+          'Your sign-in credentials and personal data will be permanently removed. Your account ID will remain in historical records.',
+          { exact: true }
         )
       ).toBeVisible();
       await expect(deleteAccountTriggerButton(cleanPage)).toBeEnabled();
