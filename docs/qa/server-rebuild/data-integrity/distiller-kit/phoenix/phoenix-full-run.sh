@@ -23,7 +23,7 @@ SRC_RUN=${SRC_RUN:-}; FIRST=${FIRST:-}; LIST=${REPAIRS_LIST:-$KIT/repairs-produc
 stop() { echo; echo "STOPPED: $*"; echo "Paste everything from the line '=== full run' down to here."; exit 1; }
 step() { case "${FROM:-copy}" in copy) return 0;; repairs) [ "$1" != copy ];; guards) [ "$1" = guards ] || [ "$1" = compare ];; compare) [ "$1" = compare ];; *) return 1;; esac; }
 t0=$(date +%s); el() { echo "    (minute $(( ($(date +%s)-t0)/60 )))"; }
-echo "=== full run on $ENV, $(date '+%Y-%m-%d %H:%M'), new database $NEW, label $LABEL${FIRST:+, compared with $FIRST}"
+echo "=== full run on $ENV, $(date '+%Y-%m-%d %H:%M'), source $SRC (read only), new database $NEW, label $LABEL${FIRST:+, compared with $FIRST}"
 [ "$NEW" != "$FIRST" ] || stop "refused: the new database is the first copy"
 [ -r "$LIST" ] || stop "the repair list $LIST is missing"
 REPAIRS=$(grep -v '^[[:space:]]*#' "$LIST" | tr '\n' ' '); n=$(echo $REPAIRS | wc -w)

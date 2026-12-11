@@ -9,7 +9,7 @@ PREFIX=${PHX_DB_PREFIX:?set PHX_DB_PREFIX in $ENV.env, for example distill_prod_
 case "$PREFIX" in distill_?*_) ;; *) echo "refused: PHX_DB_PREFIX must look like distill_<name>_"; exit 2;; esac
 CTX=${PHX_CONTEXT:?set PHX_CONTEXT in $ENV.env}; NS=${PHX_NAMESPACE:-default}
 PGW=${PHX_PG_WORKLOAD:?set PHX_PG_WORKLOAD in $ENV.env}; U=${PHX_PGUSER:?set PHX_PGUSER in $ENV.env}
-SRC=${PHX_SOURCE_DB:-alkemio}; DUMPS=${PHX_DUMP_DIR:?set PHX_DUMP_DIR in $ENV.env}; P=${PHX_PRIVATE_DIR:?set PHX_PRIVATE_DIR in $ENV.env}
+SRC=${PHX_SOURCE_DB:?set PHX_SOURCE_DB in $ENV.env: the database the copy reads}; DUMPS=${PHX_DUMP_DIR:?set PHX_DUMP_DIR in $ENV.env}; P=${PHX_PRIVATE_DIR:?set PHX_PRIVATE_DIR in $ENV.env}
 case "$P" in "$KIT"*) echo "refused: PHX_PRIVATE_DIR is inside the kit. It must be outside every repository."; exit 2;; esac
 KC="kubectl ${PHX_KUBECONFIG:+--kubeconfig $PHX_KUBECONFIG} --context $CTX -n $NS"
 PS="$KC exec -i $PGW -- psql -U $U"

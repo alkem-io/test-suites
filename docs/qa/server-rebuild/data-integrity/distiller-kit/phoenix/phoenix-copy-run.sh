@@ -20,7 +20,7 @@ set -uo pipefail
 S="$P/69-server-side.py"; PAIRS=${PAIRS:-$P/body-pairs.txt}; SEEDS="$P/reject-seeds.txt"
 log="$P/runs/$LABEL/flow/69-copy.out"; mkdir -p "$(dirname "$log")"
 stop() { echo; echo "STOPPED: $*"; echo "Paste everything from the line '=== copy run' down to here."; exit 1; }
-echo "=== copy run on $ENV, $(date '+%Y-%m-%d %H:%M'), new database $NEW"
+echo "=== copy run on $ENV, $(date '+%Y-%m-%d %H:%M'), source $SRC (read only), new database $NEW"
 
 if [ "${1:-}" = "--redo" ]; then
   echo "--- 0 redo: drop the database of the failed attempt and its staging folder in the pod"

@@ -60,7 +60,7 @@ Fill in each file with the values of its cluster.
 | `PHX_NAMESPACE` | Namespace of the database workload |
 | `PHX_PG_WORKLOAD` | The database workload as kubectl names it, for example `deploy/<name>` |
 | `PHX_PGUSER` | Database user |
-| `PHX_SOURCE_DB` | Name of the source database. It is only read |
+| `PHX_SOURCE_DB` | Name of the source database, the one the copy reads. It is only read. No default: empty is refused. The run prints it in its first line |
 | `PHX_DUMP_DIR` | Folder in the pod, on the data volume, for the two dumps |
 | `PHX_PRIVATE_DIR` | Private folder on your machine. Must be outside the kit. Use one folder per environment |
 | `PHX_DB_PREFIX` | Every database the run makes must start with this: `distill_prod_` on phoenix, `distill_acc_` on acceptance |
@@ -104,11 +104,14 @@ On phoenix:
 NEW=distill_prod_20270115 LABEL=prod-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
 ```
 
-On acceptance, the same flow:
+On acceptance, the same flow, through its own command:
 
 ```bash
-ENV=acceptance NEW=distill_acc_20270115 LABEL=acc-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
+NEW=distill_acc_20270115 LABEL=acc-20270115 SRC_RUN=<source-label> ./acceptance-full-run.sh
 ```
+
+`acceptance-full-run.sh` holds no steps of its own. It sets `ENV=acceptance` and starts `phoenix-full-run.sh`, so
+the two environments cannot drift apart.
 
 | Variable | Meaning | Needed |
 |---|---|---|
@@ -141,9 +144,9 @@ cleaned database the copy rejects little and most repairs find nothing to do.
 The numbers differ per data set. `<n>` stands for a count.
 
 ```text
-=== full run on phoenix, 2027-01-15 09:00, new database distill_prod_20270115, label prod-20270115
+=== full run on phoenix, 2027-01-15 09:00, source <source database> (read only), new database distill_prod_20270115, label prod-20270115
 ##### 1 the copy
-=== copy run on phoenix, 2027-01-15 09:00, new database distill_prod_20270115
+=== copy run on phoenix, 2027-01-15 09:00, source <source database> (read only), new database distill_prod_20270115
 --- 1 the new database must not exist
 ok: not there
 --- 2 the copy script goes into the private folder
@@ -227,6 +230,7 @@ private folder without a decision of a person.
 | File | What it is |
 |---|---|
 | `phoenix-full-run.sh` | The one command: copy, repairs, dump, guards, compare |
+| `acceptance-full-run.sh` | The one command for acceptance. Sets `ENV=acceptance` and starts `phoenix-full-run.sh` |
 | `phoenix-copy-run.sh` | Step 1 alone. Called by the full run. Also the way to redo a failed copy |
 | `69-server-side.py` | The copy itself, in the form that moves all data inside the pod. The local form is `../69-distill-copy.py` |
 | `common.sh` | Reads the settings file of `ENV` and refuses wrong names. Sourced by the two scripts |
