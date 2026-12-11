@@ -162,10 +162,9 @@ test.describe('@forge-acceptance US1 — default sidebar rendering (per-tab widg
     }
   });
 
-  // PHOENIX DEFECT (reproduced 2026-12-07): a tab added through Settings > Layout stores no sidebar. The client
-  // sends `upsertStage` without one and Phoenix seeds no default: the 'Extra' stage reads back `settings.sidebar`
-  // = [] instead of [intent, createPost, applicationButton, search, index], so the new tab shows an empty sidebar.
-  test.skip('US4-AS2 — a tab added through Settings > Layout stores the generic default (PHOENIX DEFECT: a new tab stores no sidebar)', async () => {
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): a tab added through Settings > Layout stores the
+  // generic default sidebar (on 2026-12-07 the new stage read back `settings.sidebar` = []).
+  test('US4-AS2 — a tab added through Settings > Layout stores the generic default', async () => {
     const states = await readStates(fixture!.scenario.space.id);
     const extra = states.find(state => state.displayName === EXTRA_TAB);
     expect(extra?.settings.sidebar).toEqual(GENERIC_DEFAULT_SIDEBAR);

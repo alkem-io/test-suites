@@ -11,10 +11,9 @@
 // registration (never a shared persona): AS5 mutes its admin, and each walk reads one user's own mailbox and inbox.
 //
 // What cannot run today, with the evidence beside each skip:
-// - AS1/AS2: an organization admin who cannot read the inviting Space is not notified at all (DEFECT-13);
-// - AS2's bell click-through ends on an organization page (DEFECT-1);
+// - AS2's bell click-through finds no "Your organisation …" item in the bell (run of 2026-12-11);
 // - AS6's settings row is not rendered for an organization admin (DEFECT-9).
-// AS3, AS4, AS5 and AS7 run.
+// AS1/AS2, AS3, AS4, AS5 and AS7 run (AS1/AS2 since 2026-12-11: DEFECT-13 is fixed).
 
 import { expect, Page, test as baseTest } from '@playwright/test';
 import {
@@ -174,9 +173,9 @@ baseTest.beforeAll(async () => {
   // AS7: a plain ASSOCIATE — never admin/owner.
   await addOrganizationAssociate(orgAS7.id, asMember(plainAssociate));
 
-  // Admin B and the two users whose walks assert "nothing arrives" are also made Members of the inviting Space. On
-  // Phoenix an organization admin who cannot read the Space gets no notification whatever their settings or role
-  // (DEFECT-13, see US2-AS1). That is US2-AS1's subject, not AS3's — whose point is that an admin WITHOUT the
+  // Admin B and the two users whose walks assert "nothing arrives" are also made Members of the inviting Space.
+  // Until 2026-12-11 an organization admin who could not read the Space got no notification whatever their settings
+  // or role (DEFECT-13, fixed; see US2-AS1). That is US2-AS1's subject, not AS3's — whose point is that an admin WITHOUT the
   // Associate role is notified like one with it — and it would make both negatives pass for the wrong reason; a
   // Space member who administers the invited organization IS notified by default (probed 2026-12-07), so what is
   // left to silence the other two is exactly the mute (AS5) and the missing Admin role (AS7).
@@ -235,19 +234,12 @@ async function inviteOrganizationViaDialog(page: Page, org: OrgFixture, message:
 // ─── US2-AS1 / US2-AS2: default-settings admin A — email, in-app ──────────
 
 spaceAdminTest.describe('US2-AS1/AS2 — org admin A (default settings) is notified on every channel', () => {
-  // PHOENIX DEFECT (DEFECT-13): an organization admin who cannot read the inviting Space is not notified that the
-  // organization was invited. A is Associate + Admin of the organization with the default settings of a fresh
-  // account (organization_invited_to_space: email, inapp and push on) and — like the legacy walk's admin — is not a
-  // member of the inviting Space, which is RESTRICTED (the default of a new Space, as PRIVATE was on the legacy
-  // server). Run with the skip lifted (2026-12-07) the dialog reads "Invitation sent" and the walk stops at the
-  // email: the only mail "Invitation for <organisation> to join <Space>" went to admin@alkem.io (the organization's
-  // creator, a platform admin who can read every Space); A got no mail and no in-app notification, although the
-  // invitation is in A's `viewer.pendingInvitations` with accept / reject. Narrowed by probes the same day: the
-  // same admin IS notified (mail + in-app) once a Member of the Space, or when the Space is PUBLIC; an organization
-  // whose only admin cannot read the Space gets no mail to anyone (no support fallback either). The ported walk is
-  // kept below.
-  spaceAdminTest.skip(
-    'US2-AS1/AS2: A receives an email (inviter/org/Space/role/message, CTA to Invitations tab), an in-app notification with the same facts, and a push is emitted (PHOENIX DEFECT (DEFECT-13): an organization admin who cannot read the inviting Space gets no email and no in-app notification)',
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): an organization admin who cannot read the inviting
+  // Space is notified (mail + in-app) that the organization was invited (DEFECT-13, fixed). A is Associate + Admin of
+  // the organization with the default settings of a fresh account and is not a member of the inviting Space, which
+  // is RESTRICTED (the default of a new Space).
+  spaceAdminTest(
+    'US2-AS1/AS2: A receives an email (inviter/org/Space/role/message, CTA to Invitations tab), an in-app notification with the same facts, and a push is emitted',
     async ({ page }) => {
       spaceAdminTest.setTimeout(120_000);
       const message = `US2-AS1 message ${runSuffix} <b>bold</b> "quoted"`;
@@ -291,11 +283,12 @@ spaceAdminTest.describe('US2-AS1/AS2 — org admin A (default settings) is notif
   );
 });
 
-// PHOENIX DEFECT (DEFECT-13, above): admin A, who is not a member of the inviting Space, gets no bell item to click.
-// The page the walk ends on, /organization/<nameID>/settings/invitations, opens again since server-go 802cf14
-// (2026-12-10; DEFECT-1 is fixed).
+// Still skipped. DEFECT-13 is fixed (US2-AS1/AS2 above: admin A gets the mail and the in-app notification), but with
+// the skip lifted on 2026-12-11 (server-go ccd5b48 / client-web d44a8b193) the walk stops at the bell: no item
+// reading "Your organisation <name>" is visible in it. Not examined further that day. The page the walk ends on,
+// /organization/<nameID>/settings/invitations, opens again since server-go 802cf14 (2026-12-10; DEFECT-1 is fixed).
 baseTest.skip(
-  'US2-AS2: clicking the bell then the invitation item navigates to /organization/<nameID>/settings/invitations (PHOENIX DEFECT (DEFECT-13): an organization admin who cannot read the inviting Space gets no notification to click)',
+  'US2-AS2: clicking the bell then the invitation item navigates to /organization/<nameID>/settings/invitations (the bell shows no "Your organisation …" item, run of 2026-12-11)',
   async ({ browser }) => {
     const spaceAdminState = await ensurePersonaState(browser, 'space.admin@alkem.io');
     const spaceAdminContext = await browser.newContext({ storageState: spaceAdminState });

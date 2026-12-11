@@ -170,22 +170,17 @@ test.describe(
       expect(uploads, 'staging must not upload').toHaveLength(0);
     });
 
-    // CLIENT DEFECT (AS2/3/4/8/9/11 here, US2-AS1/2/3; re-measured 2026-12-07, phoenix 78226a9, client-web
-    // 60a2f211f). The client still sends the image comment as
-    // `{"msgtype":"m.image","url":"mxc://…","filename":"x.png","body":""}` with no `info.mimetype`
-    // (useCrdRoomComments.tsx), and its renderer picks inline vs file chip by mimeType (MessageAttachments.tsx
-    // `isImage(attachment.mimeType)`). Measured in two sends on an open thread: the sender's row shows the file
-    // name chip and no `img "Attached image: x.png"` at +0 s, +2 s, +7 s and +17 s; at +37 s the row has turned into
-    // the inline picture (the server's copy of the event carries `info`, and replaces the client's own copy when
-    // the room history is read again). A second member with the same thread open shows nothing for that comment
-    // at +17 s and the inline picture at +37 s. Upload, send and download all succeed. These cases expect the
-    // picture inline when the send completes (15 s), so they fail today; in the 2026-12-07 trial AS3 passed once
-    // only because the swap happened to land inside its wait.
-    test.skip('US1-AS2: text + staged image → one comment with the text and the inline picture beneath it; click opens it in the media viewer (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)', async () => {
+    // History (AS2/3/4/8/9/11 here, US2-AS1/2/3): on 2026-12-07 a sent picture showed as a download chip for 20 to
+    // 35 s before it turned inline, and a second reader got it only then. Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11):
+    // the picture is inline when the send completes, and AS3, AS4, AS9, AS11 and US2-AS1/2/3 run.
+    // AS2 and AS8 stay skipped for another reason: they open the media viewer and expect the picture's address to
+    // hold "/storage/file/by-reference"; today's client shows a `blob:` address (run of 2026-12-11). The walk needs
+    // porting to that, not a product fix.
+    test.skip('US1-AS2: text + staged image → one comment with the text and the inline picture beneath it; click opens it in the media viewer (TEST NOT PORTED: the media viewer shows a blob: address, the walk expects /storage/file/by-reference)', async () => {
       await sendCaptionedAndOpen(seed.calloutUrl, 'as2');
     });
 
-    test.skip('US1-AS3: image + text → exactly one new comment row, carrying the text and the picture (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)', async () => {
+    test('US1-AS3: image + text → exactly one new comment row, carrying the text and the picture', async () => {
       const name = `as3-${RUN}.png`;
       const text = `as3 text ${RUN}`;
       const c = await openComposer(m, seed.calloutUrl);
@@ -200,7 +195,7 @@ test.describe(
       await expectOneCaptionedRow(c.dlg, text, name);
     });
 
-    test.skip('US1-AS4: a staged image with no text posts an image-only comment rendered inline (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)', async () => {
+    test('US1-AS4: a staged image with no text posts an image-only comment rendered inline', async () => {
       const name = `as4-${RUN}.png`;
       const c = await openComposer(m, seed.calloutUrl);
       const sends = trackSends(m);
@@ -291,11 +286,11 @@ test.describe(
       await expectOnlySentinelSent(c, sends, `as7 sentinel ${RUN}`);
     });
 
-    test.skip("US1-AS8: the same flow behaves identically in a post's own comments (contribution dialog) (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)", async () => {
+    test.skip("US1-AS8: the same flow behaves identically in a post's own comments (contribution dialog) (TEST NOT PORTED: the media viewer shows a blob: address, the walk expects /storage/file/by-reference)", async () => {
       await sendCaptionedAndOpen(seed.postUrl, 'as8');
     });
 
-    test.skip('US1-AS9: a second member with the thread open sees the inline picture without reload and after reload (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)', async () => {
+    test('US1-AS9: a second member with the thread open sees the inline picture without reload and after reload', async () => {
       const name = `as9-${RUN}.png`;
       const viewer = await openComposer(v, seed.calloutUrl);
       const sender = await openComposer(m, seed.calloutUrl);
@@ -353,7 +348,7 @@ test.describe(
       await expect(c.stagedList).toHaveCount(0);
     });
 
-    test.skip('US1-AS11: a failing upload posts nothing, marks the chip failed and keeps the text; after recovery Send posts one message carrying the text and the image (CLIENT DEFECT: a sent picture shows as a download chip for 20 to 35 s before it turns inline, and a second reader gets it only then)', async () => {
+    test('US1-AS11: a failing upload posts nothing, marks the chip failed and keeps the text; after recovery Send posts one message carrying the text and the image', async () => {
       const name = `as11-${RUN}.png`;
       const text = `as11 text ${RUN}`;
       const c = await openComposer(m, seed.calloutUrl);

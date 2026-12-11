@@ -264,17 +264,8 @@ baseTest.describe('US7-AS3 — the same GRANT gate applies to a public Space (de
 });
 
 baseTest.describe('US7-AS4 — removing an associate deletes their organization in-app rows', () => {
-  // Reproduced 2026-12-07 (an API probe, then this body run on its own): it goes red on its last assertion.
-  //   Sent: as an applicant, apply(target: <orgO>, actor: <self>, answers: []); as the platform admin,
-  //         setRoles(resource: <orgO>, actor: <ex-admin>, roles: []); then, as the ex-admin,
-  //         notifications(categories: [ORGANIZATION]).
-  //   Came back: the row `organization_associate_application` (payload.refs.organizations = [<orgO>],
-  //         payload.refs.actors = [<applicant>]) is still served to the ex-admin 20 s after the removal, although
-  //         `members(<orgO>)` no longer lists them. Legacy deleted the organization rows of a removed associate.
-  baseTest.skip(
-    true,
-    'PHOENIX DEFECT (DEFECT-7): a user removed from an organization keeps its admin in-app notifications — the organization_associate_application row naming the applicant is still served after setRoles(org, user, [])'
-  );
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the `organization_associate_application` row is no
+  // longer served to an admin once they are removed from the organization (DEFECT-7, fixed).
   baseTest('an admin-standing associate loses their org in-app rows once removed from the organization', async () => {
     const exAdmin = await registerWalkUser('US7 ExAdmin');
     const applicant = await registerWalkUser('US7 Applicant');

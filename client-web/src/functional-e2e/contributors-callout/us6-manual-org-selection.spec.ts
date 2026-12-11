@@ -254,13 +254,9 @@ test.describe
     await expect(chip(page, COPY.noLongerAvailable)).toHaveCount(0);
   });
 
-  // PHOENIX GAP (2026-12-07, local stack): a selected contributor that left cannot be told from one never
-  // selected. In custom mode `ContributorsContent.contributors` holds the selected contributors that are
-  // still members, and the stored reference list has no read, so after `leave(resource: space, actor: org)`
-  // the editor is given the person alone: it shows the one chip "MS Person …" and no "No longer available"
-  // chip (run c60: chip not found; the page snapshot has the Manual selection switch checked and a single
-  // "Remove MS Person …" button). The organisation is, as asked, no longer rendered.
-  test.skip('US6-AS2 — an organisation that left the community reads "No longer available" on its chip, not an id, and is no longer rendered (PHOENIX GAP: the post serves only the selected contributors that are still members — no stale id to relabel)', async ({
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the editor shows a "No longer available" chip for a
+  // selected contributor that left (on 2026-12-07 it was given the remaining members alone).
+  test('US6-AS2 — an organisation that left the community reads "No longer available" on its chip, not an id, and is no longer rendered', async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -293,8 +289,8 @@ test.describe
     await expect(col.cardItems).toHaveCount(1);
   });
 
-  // PHOENIX GAP: there is no stale chip to remove — see US6-AS2, whose state this case continues.
-  test.skip('US6-AS3 — removing the stale chip and saving leaves only the person, on the post and on the server (PHOENIX GAP: no stale chip is ever shown, see US6-AS2)', async ({
+  // Continues from US6-AS2's state: the stale chip is there to remove.
+  test('US6-AS3 — removing the stale chip and saving leaves only the person, on the post and on the server', async ({
     page,
   }) => {
     test.setTimeout(120_000);

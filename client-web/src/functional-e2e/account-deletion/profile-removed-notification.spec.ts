@@ -183,18 +183,7 @@ test.describe('Notification centre — profile-removed entry (054 delta)', () =>
   });
 
   test('TC-14 — no PII, no blank row, list stays populated', async ({ page }) => {
-    // CLIENT DEFECT (DEFECT-6), reproduced 2026-12-07 (client 60a2f211f): the entry is delivered and listed, but
-    // its row reads "platform admin user profile removed" — the raw notification type with the underscores
-    // replaced — instead of "A user profile was removed from the platform". The native inbox titles a row with
-    // `t('notifications.purposes.<type>', { defaultValue: type.replaceAll('_', ' ') })`
-    // (src/main/inAppNotifications/native/notificationItem.tsx) and there is no `notifications.purposes` entry for
-    // `platform_admin_user_profile_removed` (nor for `signup_welcome`, listed beside it as "signup welcome"); the
-    // neutral copy still exists in crd/i18n/common/common.en.json under the legacy key. The rest of this walk holds
-    // on Phoenix (the list is populated, nothing reads "undefined", no name or email of the departed user).
-    test.skip(
-      true,
-      'CLIENT DEFECT (DEFECT-6): the profile-removed row is titled with the raw notification type ("platform admin user profile removed"), not "A user profile was removed from the platform" — no notifications.purposes translation for it'
-    );
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the row carries its neutral title again (DEFECT-6, fixed).
     test.setTimeout(90_000);
     await signIn(page, viewer!.email);
     await page.goto(`${baseUrl}/home`);

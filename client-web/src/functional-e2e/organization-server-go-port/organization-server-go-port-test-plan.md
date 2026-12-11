@@ -85,6 +85,8 @@ Implemented on 2026-12-10 (server-go `8483734`, client-web `65fec90`). *Automate
 | HOSTED_GAP user cases PT-1…3, PT-12; VC 3.9 delete | Out of scope; both blockers may have cleared (server-go `f0379f3` serves `hosted` — probe P-3 confirms it for organisations; `6d333e2` parks VCs) | Re-probe in a follow-up |
 | Account-deletion cases that assert SCRUB semantics (`account-deletion/*`, server-api `organization-delete`, `account-deletion-portable`) | H-0 changed only the teardown default; these assert `SCRUB`, which server-go refuses (`SCRUB_NOT_AVAILABLE`) — they need their own story | Own story |
 
+> **Update 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11): finding 1 below is fixed in the client (client-web#10799). SI-AS8b, U1-AS7, U3-AS2c, U3-AS3 and U3-AS8 (decision) run and pass; U3-AS4 (decision) stays skipped as not stable (one red in three runs that day). The rows above describe the state of 2026-12-10.
+
 ## Findings (reproduced on the run; the PR carries the evidence)
 1. **Pending-request actions are missing in the organisation Associates tab** — View only, no Approve / Reject / Revoke. client-web `useOrgAssociatesTabData.ts:273-274,300,321` gate them on `APPROVE` / `REJECT` / `CANCEL`; server-go's `availableEvents` are lowercase. Applications cannot be decided and invitations cannot be revoked from the browser (R4). The same mismatch is the plan's CLIENT_GAP_REVOKE on Space settings.
 2. **"Respond to invitation" is disabled for an invitee** on `/organization/<handle>`: `CrdOrganizationProfilePage.tsx:132` resolves the invitation only for direction `INBOUND`; server-go answers `OUTBOUND` (probed through the API).

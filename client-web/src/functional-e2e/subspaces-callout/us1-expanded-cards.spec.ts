@@ -30,7 +30,7 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   showMoreOf,
-  EXPANDED_EXCERPTS_DEFECT,
+  US1_AS6_OPEN,
   FIXTURE_ADMIN,
 } from './subspaces-callout.helpers';
 import { TestUser, UniqueIDGenerator, type GraphqlActor } from '@alkemio/tests-lib';
@@ -166,8 +166,8 @@ test.describe(
     // fixture's own 240s allowance — the default config's 30s test timeout
     // otherwise applies regardless of a longer hook timeout.
     test.describe.configure({ mode: 'serial', timeout: 240_000 });
-    // Phoenix, 2026-12-07: the post serves its spaces and the cards render, so the cases that need no excerpt run
-    // (AS3, AS5, AS7). The four that read a What / Why / Who excerpt are skipped on EXPANDED_EXCERPTS_DEFECT.
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the expanded cards render their What / Why / Who
+    // excerpts again, so AS1, AS2 and AS4 run beside AS3, AS5 and AS7. AS6 stays skipped (US1_AS6_OPEN).
 
     test.beforeAll(async () => {
       test.setTimeout(240_000);
@@ -281,8 +281,6 @@ test.describe(
     test('US1-AS1: one card per row; identity block left; What, Why and Who (≤5 lines each) right with ellipsis; one label style; leads and the Open subspace cue at the foot of the identity block', async ({
       page,
     }) => {
-      // The one-column layout below holds; Alpha's card has no excerpt panel (`[data-testid^="excerpt-"]` absent).
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       const list = await gotoFixtureSpace(page);
       const alpha = cardNamed(list, 'Alpha');
@@ -389,8 +387,6 @@ test.describe(
     test('US1-AS2: a subspace with only What filled shows only the What section — no Why/Who label, placeholder or gap', async ({
       page,
     }) => {
-      // Beta's card has no What section either: the excerpt panel is absent.
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       const list = await gotoFixtureSpace(page);
       const beta = cardNamed(list, 'Beta');
@@ -477,9 +473,6 @@ test.describe(
     test('US1-AS4: the card is exactly one link named after the subspace; click and Enter navigate; no "Read more"; the tag row +N opens by keyboard without navigating', async ({
       page,
     }) => {
-      // Alpha renders as the compact fallback, which is wrapped BY its link instead of holding one (0 anchors
-      // inside the article, expected 1), and there is no excerpt to click for the pointer leg.
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await page.setViewportSize({ width: 1280, height: 900 });
       let list = await gotoFixtureSpace(page);
       let alpha = cardNamed(list, 'Alpha');
@@ -611,10 +604,10 @@ test.describe(
         expect(set.includes(epsilonId)).toBe(directEps != null);
       }
 
-      // The API parity above runs and holds for all three viewers on Phoenix (2026-12-07). The browser leg below
-      // cannot: Epsilon's card carries no excerpt to compare with its About panel, so the case stops here and
-      // reports the defect.
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
+      // The API parity above runs and holds for all three viewers. The browser leg below is not switched on: with
+      // the skip lifted on 2026-12-11 (server-go ccd5b48 / client-web d44a8b193) it went red on a text expectation
+      // against the page body, twice, although the excerpts render again. Not examined further that day.
+      test.skip(true, US1_AS6_OPEN);
 
       // Anonymous browser: the card shows Epsilon's About text exactly where the
       // About panel shows it, and the compact post lists Epsilon iff the expanded one does.

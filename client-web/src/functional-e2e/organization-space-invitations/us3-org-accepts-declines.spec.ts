@@ -24,7 +24,6 @@
 import { expect, Page, test as baseTest } from '@playwright/test';
 import { readRequests, readRolesOf, readSpace, setRoles, SpaceRole, TestUser } from '@alkemio/tests-lib';
 import { must } from '../helpers/lib-actor.helper';
-import { CLIENT_GAP_REVOKE } from '../helpers/organization-skip-reasons';
 import { addOrganizationAssociate } from '../helpers/organization.helper';
 import {
   SpacePrivacyMode,
@@ -356,7 +355,6 @@ baseTest.describe('SI-AS8b — a platform admin can revoke from Space settings (
     // <organisation> can answer this invitation - platform administrators cannot accept or decline it"), pinned at
     // API level by invitation-organization.it-spec.ts:124, so only the revoke half is kept here. The reversal of the
     // ruling is open question 1 of the plan.
-    baseTest.skip(true, CLIENT_GAP_REVOKE);
     const admin = await openPersonaPage(browser, 'admin@alkem.io');
     try {
       const page = admin.page;

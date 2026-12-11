@@ -1978,7 +1978,7 @@ What a Space admin saves in the collaboration-tool template form must come back 
 | RT-3 | Preview → Edit template: Responses = Documents | red → **client-web#10443** (same mapper) | automated, un-skipped (client-web#10443 fixed) |
 | RT-4 | Edit template → change the description → Save: the new description is read back from the server (the save happened), and `allowedTypes` is unchanged (no write-back loss) | green | automated |
 | MT-1 | Template form → Add to post = Memo → Save; API as the creator: `memo.createdBy` = creator, `myPrivileges` ∋ `UPDATE_CONTENT` | red → **server#6682** (`createdBy` null: the template path creates the callout without a `userID`) | skipped, pinned on server#6682 |
-| MT-2 | Preview → Edit template → Open memo: the creator's editor is `contenteditable="true"` | red → **server#6682** (renders `contenteditable="false"`) | skipped, pinned on server#6682 |
+| MT-2 | Preview → Edit template → Open memo: the creator's editor is `contenteditable="true"` | red → **server#6682** (renders `contenteditable="false"`) | automated, un-skipped 2026-12-11 (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11); was skipped, pinned on server#6682 |
 
 **First passing run with the fix, 2026-11-02 (22:39 UTC):** RT-1, RT-2, RT-3 and RT-4 green, MT-1 and MT-2 skipped as pinned (4 passed, 2 skipped, exit 0). Isolated local stack, Chromium, client-web `dbbce7f22` (`fix/096-collaboration-tool-template-with-documen`, client-web#10543), server `65c4d1292` (`develop`, unchanged), test-suites `a7949c00`. Run reference: `workspace#096-collaboration-tool-template-with-documen` live round `full-1793658438-0`, track `test-suites-roundtrip`.
 

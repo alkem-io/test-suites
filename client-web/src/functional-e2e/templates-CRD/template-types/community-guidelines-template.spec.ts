@@ -179,13 +179,9 @@ test.describe.serial('Community Guidelines Template', () => {
     await verifyCommunityGuidelinesTemplate(page, templateData);
   });
 
-  // CLIENT DEFECT (stale preview after edit, 2026-12-07, client-web 60a2f211f) — the same defect as
-  // post-template.spec.ts 1.2: NativeUpdateManagedTemplate carries the new guidelines section and Phoenix stores it
-  // (read back over the API), but the preview opened right after the save still shows the OLD guidelines title,
-  // body and references; no new InnovationLibraryTemplateSections read is sent (cache-first in
-  // src/main/crdPages/innovationLibrary/innovationLibraryPreview.ts, and the update only drops the cached template
-  // LISTS). The new content shows after a page reload. The body asserts the preview right after the save.
-  test.skip('1.2 Edit Community Guidelines Template (CLIENT DEFECT: the preview shows the old guidelines after an edit until the page is reloaded)', async ({ page }) => {
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the preview opened right after the save shows the
+  // edited guidelines (it showed the old ones until a reload; same as post-template.spec.ts 1.2).
+  test('1.2 Edit Community Guidelines Template', async ({ page }) => {
     const EditedTag = ' Edited-' + randomBytes(3).toString('hex');
 
     // Open the template's preview dialog, then start editing

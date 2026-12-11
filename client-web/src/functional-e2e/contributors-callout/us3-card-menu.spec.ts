@@ -345,15 +345,10 @@ adminFixture.test.describe(
 
     // AS6 — messaging a recipient who has turned off receiving messages
     // shows the friendly refusal toast, and only that toast; no panel opens.
-    // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): the refusal is silent. Quinn's
-    // `core.user_contact` is 'nobody'; Message on her card sends `POST /_matrix/client/v3/createRoom
-    // {"is_direct":true,"invite":["@<quinn>:localhost:3400"]}`, Phoenix answers 403
-    // `{"errcode":"M_FORBIDDEN","error":"forbidden"}`, and the page shows nothing: no "This person cannot be
-    // contacted." toast (FR-022), no other toast, no panel (run c30 and a standalone browser walk). The
-    // handler maps only a GraphQL MESSAGING_NOT_ENABLED error to the friendly text (useSendMessageHandler.ts
-    // `useOpenDirectChatHandler`); the Matrix refusal never reaches it. Record: contributors-port-notes.md, D7.
-    adminFixture.test.skip(
-      'US3-AS6 Messaging a non-contactable recipient shows one friendly toast (CLIENT DEFECT: the refused direct chat — Matrix createRoom 403 — shows no toast at all)',
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the refused direct chat (Matrix createRoom 403) shows
+    // the friendly toast again (contributors-port-notes.md, D7, fixed).
+    adminFixture.test(
+      'US3-AS6 Messaging a non-contactable recipient shows one friendly toast',
       async ({ page }) => {
         adminFixture.test.setTimeout(30_000);
         const cc = new ContributorsCalloutPage(page, baseUrl);

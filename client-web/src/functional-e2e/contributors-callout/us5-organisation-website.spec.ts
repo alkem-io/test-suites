@@ -207,17 +207,10 @@ adminFixture.test.describe.serial(
       }
     );
 
-    // PHOENIX DEFECT (2026-12-07, local stack, phoenix 78226a92): the website reaches the card as stored.
-    // `updateActor(id, fields: { website: "javascript:alert(document.domain)" })` is accepted and
-    // `contributorDetails { actor { ... on Organization { website } } }` serves it back unchanged, where the
-    // contract (graphql-contributor-card-enrichment.md §2) has the server serve null unless the value is
-    // http/https. The card then renders "Visit the website of …" for the hostile and the schemeless
-    // organisation (run c50: expected 0 controls for "US5 Hostile Org", received 1). The hostile anchor's href
-    // is React's own `javascript:throw new Error('React has blocked a javascript: URL…')` — nothing executes,
-    // but only because React refuses it; the schemeless one is `href="www.example.org"`, a path on the app's
-    // own origin. Record: contributors-port-notes.md, D6.
-    adminFixture.test.skip(
-      'US5-AS2 — no website, a javascript: address and a schemeless address never render a control, execute, or leak a javascript: anchor (PHOENIX DEFECT: the stored website is served unnormalised, the card renders a control for it)',
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): a website that is not http/https no longer reaches
+    // the card (it was served as stored; contributors-port-notes.md, D6, fixed).
+    adminFixture.test(
+      'US5-AS2 — no website, a javascript: address and a schemeless address never render a control, execute, or leak a javascript: anchor',
       async ({ page }) => {
         adminFixture.test.setTimeout(60_000);
         const dialogs: string[] = [];
@@ -268,11 +261,9 @@ adminFixture.test.describe.serial(
       }
     );
 
-    // PHOENIX DEFECT (2026-12-07, same as US5-AS2): the stored "  HTTPS://Spacey.example/about  " is served
-    // and rendered untrimmed (run c51: expected href "HTTPS://Spacey.example/about", received the value with
-    // its two leading and two trailing spaces). Record: contributors-port-notes.md, D6.
-    adminFixture.test.skip(
-      'US5-AS3 — a stored address with surrounding whitespace and an upper-case scheme renders the trimmed address (PHOENIX DEFECT: the stored website is served untrimmed)',
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the address is served trimmed (see US5-AS2, D6 fixed).
+    adminFixture.test(
+      'US5-AS3 — a stored address with surrounding whitespace and an upper-case scheme renders the trimmed address',
       async ({ page }) => {
         adminFixture.test.setTimeout(60_000);
         const cc = new ContributorsCalloutPage(page, baseUrl);

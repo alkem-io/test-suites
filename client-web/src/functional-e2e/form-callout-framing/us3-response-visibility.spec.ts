@@ -123,11 +123,9 @@ const MARK = {
   as6Answer: `US3-AS6-ANSWER-${RUN}`,
 };
 
-// PHOENIX DEFECT (re-measured 2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }`
-// answers false for every reader, also for the Form's Subspace admin and the platform admin, who get true for the
-// same Form through `node(id)` and `subtree` and who list and delete every response. The lib's `readPost` and the
-// client's CalloutFormSummary both read through `post(id)`, so the lookups below assert what is listed, not those
-// flags.
+// On 2026-12-07 (phoenix 78226a9) `post(id) { can { readAllResponses moderateResponses } }` answered false for every
+// reader, also for the Form's Subspace admin and the platform admin, so the lookups below assert what is listed,
+// not those flags. By 2026-12-11 (server-go ccd5b48) an admin is offered "View responses" again (US3-AS5).
 test.describe.configure({ mode: 'serial' });
 
 // File level, so it also runs when a failure retires the worker mid-file.
@@ -243,12 +241,9 @@ test.describe('US3 — control who can see responses', { tag: ['@forge-acceptanc
     expect(await lookupAs('m2', widen)).toMatchObject({ total: 0 });
   });
 
-  // PHOENIX DEFECT (see the note above the describe): the client offers "View responses" only when
-  // `post(id).can.readAllResponses` is true (CalloutFramingFormConnector, query CalloutFormSummary). Phoenix answers
-  // false there for the platform admin, so the Form box shows the fill-in and no "View responses" button (observed
-  // 2026-12-07; the Subspace admin sees the same). The walk below passed with that one answer patched to true in the
-  // browser; un-skip it when `post(id)` answers as `node(id)` does.
-  test.skip('US3-AS5 the Space admin reads every response through View responses (PHOENIX DEFECT: post(id).can.readAllResponses is false for admins, so View responses is not offered)', async ({
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the Form box offers "View responses" to an admin again
+  // (the client offers it only when `post(id).can.readAllResponses` is true, which read false on 2026-12-07).
+  test('US3-AS5 the Space admin reads every response through View responses', async ({
     browser,
   }) => {
     await submitName('m2', formAdmins, 'admins', MARK.m2OnAdmins);

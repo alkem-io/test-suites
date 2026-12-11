@@ -29,10 +29,10 @@ import {
  * CalloutFormResponsesTable / CalloutFormResponseDialog) is native today: it pages `post(id).responses` with the
  * query CalloutFormResponsePage and deletes with `deletePost`. It opens from "View responses", which the client offers
  * only when `post(id).can.readAllResponses` is true.
- * PHOENIX DEFECT (re-measured 2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }`
- * answers false for the Form's Subspace admin and the platform admin, who get true for the same Form through
- * `node(id)` and `subtree` and who list and delete every response. So nobody is offered the review, and the server-side
- * half of each case runs through the lib (the response child posts, `deletePost`). The UI steps marked CLIENT GAP below
+ * On 2026-12-07 (phoenix 78226a9) `post(id) { can { readAllResponses moderateResponses } }` answered false for the
+ * Form's Subspace admin and the platform admin, so nobody was offered the review, and the server-side half of each
+ * case runs through the lib (the response child posts, `deletePost`). By 2026-12-11 (server-go ccd5b48 / client-web
+ * d44a8b193) an admin is offered "View responses" again and US4a-AS2 walks the review. The UI steps marked CLIENT GAP below
  * were cut on 3 December, when the review still ran on legacy GraphQL.
  */
 
@@ -142,11 +142,9 @@ test.describe('US4a — review responses', { tag: ['@forge-acceptance'] }, () =>
     // CLIENT GAP: showing the per-response label in the table reads legacy calloutFormResponses.
   });
 
-  // PHOENIX DEFECT (see the file head): `post(id).can.readAllResponses` is false for the Form's Subspace admin, so the
-  // Form box shows no "View responses (120)" button and the review cannot be opened (observed 2026-12-07). The walk
-  // below passed with that one answer patched to true in the browser: three reads of CalloutFormResponsePage, each
-  // `first: 50`, returning 50, 50 and 20 rows. Un-skip it when `post(id)` answers as `node(id)` does.
-  test.skip('US4a-AS2 120 responses load in pages of 50 (PHOENIX DEFECT: post(id).can.readAllResponses is false for admins, so View responses is not offered)', async ({
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the Form box shows "View responses (120)" to the
+  // Subspace admin again and the review pages through the responses.
+  test('US4a-AS2 120 responses load in pages of 50', async ({
     browser,
   }) => {
     const many = await createFormPost(
@@ -209,9 +207,8 @@ test.describe('US4a — review responses', { tag: ['@forge-acceptance'] }, () =>
   test('US4a-AS3 the Form admin deletes a response; no edit (confirmation dialog: CLIENT GAP)', async () => {
     // CLIENT GAP: the delete confirmation and the row removal run on legacy deleteCalloutFormResponse.
     const before = await lookupResponses(one.id, actorOf('a2'));
-    // PHOENIX DEFECT (see the file head): `post(id).can.moderateResponses` / `readAllResponses` read false for the
-    // Form's Subspace admin and the platform admin alike although both list and delete the responses; the flags are
-    // not asserted, the behaviour is.
+    // The flags `post(id).can.moderateResponses` / `readAllResponses` are not asserted, the behaviour is (they read
+    // false for admins on 2026-12-07, see the file head).
     expect(before.ids).toContain(responseIds.m2);
     const deleted = await deletePost(responseIds.m2, actorOf('a2'));
     expect(deleted.error).toBeUndefined();

@@ -329,19 +329,9 @@ test.describe('R25 — Poll and Form Posts in the template library', () => {
   // failure in one does not skip the other.
   test.describe.configure({ mode: 'default' });
   test.setTimeout(240_000);
-  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): "Save as Template" is on Phoenix's native capture now
-  // (createTemplate with `source`), and the dialog opens — but it is prefilled through mapCalloutModelToFormValues
-  // (src/main/crdPages/space/callout/CalloutSettingsConnector.tsx handleSaveAsTemplate), which carries the poll
-  // QUESTION only: the poll's options arrive empty, and a Form's title, description and questions arrive empty (one
-  // blank question). Both walks fail at their first check of the dialog. Worse, with the template name and
-  // description filled in, Save then does nothing — no request is sent and the dialog stays open — because the empty
-  // options / blank question fail the form's own validation: a Poll or Form Post cannot be saved as a template
-  // without retyping its content. The seeds and read-backs below are ported to Phoenix; the steps after the dialog
-  // (library preview, "Find Template", vote / response) have not run on Phoenix yet.
-  test.skip(
-    true,
-    'CLIENT DEFECT: the "Save as Template" dialog of a Poll or Form Post arrives without the poll options / the Form definition, and Save then sends nothing (validation of the empty fields)'
-  );
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the "Save as Template" dialog of a Poll or Form Post
+  // arrives with the poll options / the Form definition and saves (on 2026-12-07 it arrived without them and Save
+  // sent nothing).
 
   let pollPostUrl = '';
   let formPostUrl = '';
