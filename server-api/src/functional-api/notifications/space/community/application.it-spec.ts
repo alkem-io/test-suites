@@ -95,21 +95,17 @@ describe('Notifications - applications', () => {
       await expectMails(a, [t.l0Admin], [l0Lead]);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): a lead who is not admin of the space gets no
-    // `membership_requested` notification, in-app or by e-mail, while the admin of the same space gets both (the two
-    // cases above). Expected by NTF-12: admins and leads. Server: membershipAdmins — recipientsAt(scope, "admin") — in
-    // internal/kind/notification_membership.go. Register: PHX-116 (the same admin-only audience, there seen for
-    // contributions).
-    test.skip('NTF-12: a lead of the space who is not its admin gets the application notification in-app, once', async () => {
-      await toldInApp(t.l0Admin, a.since, PURPOSE, [a.space.id, a.applicant.id, a.requestId]);
-      expect(await toldInApp(l0Lead, a.since, PURPOSE, [a.space.id, a.applicant.id, a.requestId])).toHaveLength(1);
+    // Ruled on 2026-12-11 (CTO verdicts on the notification run): the admin notice about an application goes to the
+    // admins of the space only, as on the old server. A lead who is not an admin is told nothing. The admin's row and
+    // mail are read first, so an empty result for the lead means "left out", not "nothing delivered yet".
+    test('a lead of the space who is not its admin gets no application notification in-app; the admin gets one', async () => {
+      expect(await toldInApp(t.l0Admin, a.since, PURPOSE, [a.space.id, a.applicant.id, a.requestId])).toHaveLength(1);
+      expect(await rowsAbout(l0Lead, a.since, PURPOSE, a.applicant.id), label(l0Lead)).toEqual([]);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): as above — no e-mail to the lead, one to the admin.
-    // Expected by NTF-12: admins and leads. Register: PHX-116.
-    test.skip('NTF-12: a lead of the space who is not its admin gets the application notification by e-mail, once', async () => {
-      await toldByMail(t.l0Admin, a.since, subjectOf(a));
-      expect(await toldByMail(l0Lead, a.since, subjectOf(a))).toHaveLength(1);
+    test('a lead of the space who is not its admin gets no application e-mail; the admin gets one', async () => {
+      expect(await toldByMail(t.l0Admin, a.since, subjectOf(a))).toHaveLength(1);
+      expect(await mailsLike(l0Lead, a.since, subjectOf(a)), label(l0Lead)).toEqual([]);
     });
   });
 

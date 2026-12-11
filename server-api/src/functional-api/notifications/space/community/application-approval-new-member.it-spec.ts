@@ -57,9 +57,10 @@ describe('Notifications - approving an application (R40)', () => {
   });
 
   // Ruling P17: "Nobody is notified about their own action, so the approving admin gets no 'X joined'."
+  // Reported fixed by server-go #46 (PHX-81) (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, and the same on acceptance v0.175.0): the
   // admin who approved gets the "joined" notification about the member they just approved.
-  test.skip('the admin who approved is not told "joined" about their own approval', async () => {
+  test('the admin who approved is not told "joined" about their own approval', async () => {
     // The co-admin's row proves the notification went out before the approver's absence is read.
     expect(await toldInApp(coAdmin, since, 'member_joined', [space.id, applicant.id])).toHaveLength(1);
     expect(await rowsAbout(approver, since, 'member_joined', space.id, applicant.id)).toEqual([]);

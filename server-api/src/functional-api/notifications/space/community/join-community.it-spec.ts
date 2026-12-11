@@ -154,13 +154,14 @@ describe('Notifications - member join community', () => {
     });
 
     // Ruling P17 / NTF-15: "Nobody is notified about their own action".
+    // Reported fixed by server-go #46 (PHX-81) (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
     // PHOENIX DEFECT against the ruling (seen 2026-12-10 on develop 8483734): the admin who added the member gets the
     // `member_joined` notification about the member they just added, in-app and by e-mail, exactly like the other
     // admin of the subspace (whose row and mail are the control read first). Expected: the other admins only.
     // Server: `member_joined` in internal/kind/notification_membership.go takes every admin of the space and leaves
     // nobody out but the new member's push. The same audience as PHX-81 (the admin who approves an application is told
     // "joined" about their own approval); the direct add itself is new, not in the register.
-    test.skip('the admin who added the member is not told "joined" about their own action', async () => {
+    test('the admin who added the member is not told "joined" about their own action', async () => {
       expect(await toldInApp(l1Witness, j.since, JOINED, [j.space.id, j.member.id])).toHaveLength(1);
       expect(await rowsAbout(t.l1Admin, j.since, JOINED, j.space.id, j.member.id)).toEqual([]);
       expect(await toldByMail(l1Witness, j.since, joinedSubject(j))).toHaveLength(1);

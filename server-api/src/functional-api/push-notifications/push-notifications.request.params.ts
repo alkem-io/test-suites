@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   execute,
   readUserSettings,
@@ -52,14 +53,27 @@ export const pushSubscriptionTypeFields = async (actor: GraphqlActor) =>
     actor
   );
 
+/**
+ * Web Push keys in the sizes the server accepts since 2026-12-11 (server-go #46): the browser's public key is 65
+ * bytes (an uncompressed P-256 point, first byte 0x04) and the auth secret is 16 bytes, both base64url without
+ * padding. The bytes are random: nothing is ever pushed to these endpoints.
+ */
+const key = (bytes: number, first?: number) => {
+  const raw = randomBytes(bytes);
+  if (first !== undefined) raw[0] = first;
+  return raw.toString('base64url');
+};
+export const validP256dh = () => key(65, 0x04);
+export const validAuth = () => key(16);
+
 let pushEndpointCounter = 0;
 export const generateFakePushSubscription = (prefix = 'test') => {
   pushEndpointCounter++;
   const uniqueId = `${prefix}-${Date.now()}-${pushEndpointCounter}`;
   return {
     endpoint: `https://fcm.googleapis.com/fcm/send/${uniqueId}`,
-    p256dh: `BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8p8REfXPQ-${uniqueId}`,
-    auth: `tBHItJI5svbpC7htN-${uniqueId.slice(0, 8)}`,
+    p256dh: validP256dh(),
+    auth: validAuth(),
   };
 };
 

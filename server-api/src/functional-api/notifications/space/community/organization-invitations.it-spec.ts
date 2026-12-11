@@ -369,6 +369,7 @@ describe('Organization Space invitations — the inviter learns the outcome (US4
   });
 });
 
+// Reported fixed by server-go #13 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
 // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): when the top-level space is not PUBLIC, the organisation's
 // admins are told nothing — no `organization_invited_to_space` row, e-mail or push for the invitation (whether a space
 // admin or the platform admin invites), and no "has joined" for the other admin after an acceptance — while the space
@@ -376,7 +377,7 @@ describe('Organization Space invitations — the inviter learns the outcome (US4
 // delivered. NTF-38 / NTF-39 do not depend on the space's visibility, and an organisation can only answer an
 // invitation it has been told about. Legacy ran this file on a private space.
 describe('Organization Space invitations — a space that is not public', () => {
-  test.skip('the organisation admins are told the invitation, and the other admin is told when it joined', async () => {
+  test('the organisation admins are told the invitation, and the other admin is told when it joined', async () => {
     const closed = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
     const closedAdmin = await named('Closedadmin');
     await seat(closedAdmin, [closed], ['admin']);

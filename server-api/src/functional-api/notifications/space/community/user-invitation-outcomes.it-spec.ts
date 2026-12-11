@@ -145,22 +145,24 @@ describe('User Space invitations — the invitee is the actor (notifications#356
       expect(await mailsLike(coAdmin, since, invitee.displayName, 'the invitation to')).toEqual([]);
     });
 
+    // Reported fixed by server-go #26 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
     // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): the parent joined on the way in notifies none of its
     // admins — no `member_joined` row or e-mail for the parent (the server's delivery table holds only the outcome
     // for the subspace admin and two welcomes for the invitee). NTF-32: "Parent spaces joined on the way in still
     // get the ordinary joined"; without it the parent's admins never learn of their new member.
-    test.skip('UO-3 — user accepts an L1 invitation via invitedToParent: the L1 admin hears "accepted" (not "joined"), the L0 ancestor admins hear "joined" as normal', async () => {
+    test('UO-3 — user accepts an L1 invitation via invitedToParent: the L1 admin hears "accepted" (not "joined"), the L0 ancestor admins hear "joined" as normal', async () => {
       expect(await toldInApp(subspaceAdmin, since, OUTCOME, [subspace.id, invitee.id, requestId])).toHaveLength(1);
       expect(await toldInApp(coAdmin, since, JOINED, [space.id, invitee.id])).toHaveLength(1);
       expect(await toldByMailLike(coAdmin, since, joinedFragments(invitee, space))).toHaveLength(1);
     });
   });
 
+  // Reported fixed by server-go #26 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
   // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): an invitee who is offered the admin role is an admin of the
   // space once they accept, and is then told their own acceptance in-app and by e-mail ("<name> accepted the
   // invitation to <space>", actors [invitee, invitee]) — the person who answered is left out of the push only.
   // NTF-32 / NTF-15: every admin except the person who answered.
-  test.skip('an invitee who accepts an invitation that makes them an admin is not told their own acceptance', async () => {
+  test('an invitee who accepts an invitation that makes them an admin is not told their own acceptance', async () => {
     const invitee = await named('Newadmin');
     const sent = await invite(space.id, { actors: [invitee.id], roles: ['member', 'admin'] }, inviter.actor);
     const requestId = sent.data!.invite[0].request!.id;

@@ -303,9 +303,9 @@ describe('070 contribution notify switch', () => {
   });
 
   /**
-   * NTF-12: the admin notification goes to the admins AND the leads of the exact space. No legacy case names a lead,
-   * so this one is added: a member who is lead but not admin of L0. The admin's row and mail and the lead's
-   * member notification are control cases: a red lead case means "the lead was left out", not "nothing was delivered".
+   * The admin notification goes to the admins of the exact space only (ruled 2026-12-11; NTF-12 named leads too and
+   * is to be reworded). This block pins it with a member who is lead but not admin of L0. The admin's row and mail
+   * and the lead's member notification are control cases: they show the event was delivered at all.
    */
   describe('HM create space post - a lead of the space who is not its admin', () => {
     let c: Contribution;
@@ -322,22 +322,18 @@ describe('070 contribution notify switch', () => {
       await eventually(async () => (await mailsAbout(t.l0Admin, c, TO_ADMINS)).length, 1, MAIL_WAIT_MS, 2_000);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): a lead who is not admin of the space gets no
-    // `space_admin_collaboration_callout_contribution_created` notification, in-app or by e-mail, while the admin of
-    // the same space gets both and the lead gets the member notification. Expected by NTF-12: admins and leads.
-    // Server: contributionRecipients("admin") in internal/kind/notification_content.go. Register: PHX-116.
-    test.skip('NTF-12: the lead gets the admin notification in-app, once', async () => {
-      const [row] = await toldInApp(lead, c.since, TO_ADMINS, [c.space.id, c.id]);
-      expect(row.payload?.refs?.actors).toEqual([c.by.id]);
+    // Ruled on 2026-12-11 (CTO verdicts on the notification run): the admin notice about a contribution goes to the
+    // admins of the space only, as on the old server. The lead who is not an admin gets the member notice (next case)
+    // and no admin notice. The admin's row and mail are awaited first, so empty means "left out", not "not yet".
+    test('the lead who is not an admin gets no admin notification in-app', async () => {
+      await toldInApp(t.l0Admin, c.since, TO_ADMINS, [c.space.id, c.id]);
+      expect(await rowsAbout(lead, c.since, TO_ADMINS, c.id), label(lead)).toEqual([]);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): a lead who is not admin of the space gets no
-    // `space_admin_collaboration_callout_contribution_created` notification, in-app or by e-mail, while the admin of
-    // the same space gets both and the lead gets the member notification. Expected by NTF-12: admins and leads.
-    // Server: contributionRecipients("admin") in internal/kind/notification_content.go. Register: PHX-116.
-    test.skip('NTF-12: the lead gets the admin notification by e-mail, once', async () => {
-      await eventually(async () => (await mailsAbout(lead, c, TO_ADMINS)).length, 1, MAIL_WAIT_MS, 2_000);
-      expectSubject((await mailsAbout(lead, c, TO_ADMINS))[0].subject, c, TO_ADMINS);
+    test('the lead who is not an admin gets no admin notification by e-mail', async () => {
+      await eventually(async () => (await mailsAbout(t.l0Admin, c, TO_ADMINS)).length, 1, MAIL_WAIT_MS, 2_000);
+      await eventually(async () => (await mailsAbout(lead, c, TO_MEMBERS)).length, 1, MAIL_WAIT_MS, 2_000);
+      expect(await mailsAbout(lead, c, TO_ADMINS), label(lead)).toEqual([]);
     });
 
     test('the lead is told as a member too (control: the lead is reachable on both channels)', async () => {

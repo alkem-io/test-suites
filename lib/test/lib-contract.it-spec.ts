@@ -728,7 +728,7 @@ describe('notifications, activity, admin', () => {
 
   it('subscribes and unsubscribes a push device', async () => {
     const sub = unwrap(
-      await subscribePush({ transport: 'webpush', endpoint: `https://push.example.org/${Date.now()}`, keys: { p256dh: 'x', auth: 'y' } }, { session: throwaway.session }),
+      await subscribePush({ transport: 'webpush', endpoint: `https://push.example.org/${Date.now()}`, keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 7).toString('base64url') } }, { session: throwaway.session }),
       'subscribe',
     ).subscribePush;
     unwrap(await unsubscribePush(sub.id, { session: throwaway.session }), 'unsubscribe');

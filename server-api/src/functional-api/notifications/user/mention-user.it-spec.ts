@@ -188,10 +188,4 @@ describe('Notifications - Mention User', () => {
       expect(seen.get(TestUser.SUBSUBSPACE_ADMIN), 'control').toEqual(once);
     });
   });
-
-  // COULD NOT MAKE WORK: a legacy placeholder (`describe.skip`, "add timeline comments mentions, when implemented")
-  // with no assertion to port.
-  describe.skip('Post comment', () => {
-    test('OA mention HM in Subsubspace post - 1 notification to HM is sent', () => {});
-  });
 });

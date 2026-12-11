@@ -37,6 +37,7 @@ describe('Conversation-message notification settings (US3)', () => {
     });
   });
 
+  // Reported fixed by server-go #26 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
   // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): a settings update that names one row resets every other row.
   // After the write of the direct row alone, the group row went from { email: true, push: false } back to its default
   // { email: false, push: true } and `mention.email` from false back to true. Expected (NTF-04, legacy FR-017): rows
@@ -47,7 +48,7 @@ describe('Conversation-message notification settings (US3)', () => {
   // Not in the register: server-go develop changed this the same evening (commit 6fc9365, "Preserve omitted
   // notification preferences on partial writes"). Run this case against that version and take the skip off if it passes.
   describe('Settings merge field-by-field (FR-017)', () => {
-    test.skip('updating the direct row leaves the group row (and other user-notification rows) untouched', async () => {
+    test('updating the direct row leaves the group row (and other user-notification rows) untouched', async () => {
       const user = await registerTestUser({ prefix: 'msg-merge' });
       const actor = { session: user.session };
       // Two rows away from their defaults: the group chat row and one row that has nothing to do with chat.

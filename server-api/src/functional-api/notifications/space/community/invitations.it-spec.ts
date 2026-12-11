@@ -235,13 +235,14 @@ describe('Notifications - invitations', () => {
   });
 });
 
+// Reported fixed by server-go #13 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
 // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a user invited to a top-level space that is not PUBLIC is
 // told nothing — no in-app row, no e-mail, no push (no row in the server's delivery table either) — while the same
 // invitation to a PUBLIC space is delivered (the cases above). NTF-34 / NTF-14: the invitee is told whatever the
 // space's visibility; an invitation is the only way into a space one cannot see. Legacy ran these cases on a
 // private space.
 describe('Notifications - invitations (a space that is not public)', () => {
-  test.skip('non space user receive invitation for a non-public SPACE community from space admin', async () => {
+  test('non space user receive invitation for a non-public SPACE community from space admin', async () => {
     const account = (await TestUserManager.user(ADMIN)).accountId;
     const closed = await newSpace({ account });
     const admin = await named('Closedadmin');

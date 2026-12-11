@@ -263,20 +263,19 @@ describe('platform-admin notification routing', () => {
       expect(await event.mailsOf(usersOperator)).toHaveLength(1);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): the person who causes a sign-up is left out of the push.
-    // Asked who would be told about the sign-up of a users admin with every channel on, the server names that admin
-    // for e-mail and in-app and not for push, while the other users admin is named on all three (the control).
-    // Expected (NTF-16, NTF-22, legacy 065 FR-012): the person who caused a sign-up is not left out, on any channel.
-    // Server: platformNoticeRecipients(...).exceptPush(actor) in internal/kind/notification_notices.go. The legacy
-    // server had the same push filter — finding F3 of the notifications knowledge, still open with product (remove
-    // the filter, or amend the rule). Register RUL-11.
+    // Ruled on 2026-12-11 (CTO verdicts on the notification run; closes register RUL-11): the acting platform admin
+    // keeps e-mail and in-app and is left out of push only, as on the old server. The other holder of the role is the
+    // control: named on all three channels.
     // No real event can show this: a sign-up is caused by the new user, who holds no platform role at that moment.
     // The preview is asked about a fact that could not occur as such — the sign-up of someone who is a users admin.
-    test.skip('the acting operator is NOT left out, on any channel', async () => {
+    test('the acting operator keeps e-mail and in-app and is left out of push only', async () => {
       const told = await wouldTell(signUpOf(usersOperator.id));
 
       for (const channel of CHANNELS) expect(told[channel], `${channel}: the other users admin`).toContain(holderOf(PlatformRole.USERS_ADMIN).id);
-      for (const channel of CHANNELS) expect(told[channel], `${channel}: the users admin who signed up`).toContain(usersOperator.id);
+      for (const channel of CHANNELS) {
+        if (channel === 'pushRecipients') expect(told[channel], 'push: the users admin who signed up').not.toContain(usersOperator.id);
+        else expect(told[channel], `${channel}: the users admin who signed up`).toContain(usersOperator.id);
+      }
     });
   });
 
@@ -316,28 +315,22 @@ describe('platform-admin notification routing', () => {
       await eventually(async () => (await mailsLike(OPERATOR, since, subject)).length, 1, MAIL_WAIT_MS, 2_000);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-10 on develop 8483734): the person who creates a space is left out of the push.
-    // Asked who would be told about a public space created by a Platform Support holder with every channel on, the
-    // server names that holder for e-mail and in-app and not for push, while the License Manager holder is named on
-    // all three (the control). Expected (NTF-16, NTF-22, legacy 065 FR-012): the person who created the space is not
-    // left out, on any channel. Server: platformNoticeRecipients(...).exceptPush(actor) in
-    // internal/kind/notification_notices.go. The legacy server had the same push filter — finding F3 of the
-    // notifications knowledge, still open with product. Register RUL-11.
+    // Ruled on 2026-12-11 (CTO verdicts on the notification run; closes register RUL-11): the person who creates a
+    // space keeps e-mail and in-app and is left out of push only, as on the old server. The License Manager holder is
+    // the control: named on all three channels.
     // The fact is the creation of the space of the case above, told as if the throwaway Support holder had made it.
-    test.skip('the acting operator is NOT left out, on any channel', async () => {
+    test('the acting operator keeps e-mail and in-app and is left out of push only', async () => {
       const creator = holderOf(PlatformRole.SUPPORT);
       const told = await wouldTell(spaceCreatedBy(publicSpace, creator.id));
 
       for (const channel of CHANNELS) expect(told[channel], `${channel}: the license manager`).toContain(holderOf(PlatformRole.LICENSE_MANAGER).id);
-      for (const channel of CHANNELS) expect(told[channel], `${channel}: the support holder who created the space`).toContain(creator.id);
+      for (const channel of CHANNELS) {
+        if (channel === 'pushRecipients') expect(told[channel], 'push: the support holder who created the space').not.toContain(creator.id);
+        else expect(told[channel], `${channel}: the support holder who created the space`).toContain(creator.id);
+      }
     });
   });
 
-  // The in-app and push columns of the matrix, read from the recipient preview: a push cannot be observed, and one
-  // answer gives the three channels of the same fact, so the e-mail column of that answer is the control of the
-  // other two. Each fact is one that could have happened to `someone`; the operator of an act is the second holder
-  // of its role, so the first holder is who must be named. An e-mail change is announced by e-mail only (NTF-27):
-  // its in-app and push columns must name no role holder at all.
   describe('in-app and push', () => {
     let someone: Named;
     const rows: [string, { routed: string[]; elsewhere?: string[]; asker?: GraphqlActor; fact: () => Fact | Promise<Fact> }][] = [
@@ -406,12 +399,13 @@ describe('platform-admin notification routing', () => {
   });
 });
 
+// Reported fixed by server-go #26 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
 // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): giving or removing a FEATURE role is announced like a platform
 // role change — the roles admins are mailed "Global role change on Alkemio: <name> - added - feature-beta-tester"
 // (the server's delivery table holds one e-mail per roles admin for it). NTF-23 / legacy 065 FR-013: feature grants
 // are routine entitlements and notify nobody. The control is a platform role given to the same user right after.
 describe('platform-admin notification routing — feature roles', () => {
-  test.skip('giving a feature role notifies nobody; giving a platform role to the same user does', async () => {
+  test('giving a feature role notifies nobody; giving a platform role to the same user does', async () => {
     const target = await named('Featured');
     const since = mark();
     const operator = { session: rolesOperator.session };
