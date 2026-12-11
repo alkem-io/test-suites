@@ -1,0 +1,230 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e22]:
+            - list [ref=e23]:
+              - listitem [ref=e24]:
+                - generic [ref=e25]: L
+                - link "l0-086-us6-subspace-f-18550" [ref=e26] [cursor=pointer]:
+                  - /url: /086-us6-subspace-f-18550
+              - listitem [ref=e27]:
+                - img [ref=e28]
+              - listitem [ref=e30]:
+                - generic [ref=e31]: A0
+                - link "Alpha 0e315" [ref=e32] [cursor=pointer]:
+                  - /url: /086-us6-subspace-f-18550/challenges/086-us6-subspace-f-2a6fa
+              - listitem [ref=e33]:
+                - img [ref=e34]
+              - listitem [ref=e36]:
+                - link "Settings" [ref=e37] [cursor=pointer]:
+                  - /url: /086-us6-subspace-f-18550/challenges/086-us6-subspace-f-2a6fa/settings
+              - listitem [ref=e38]:
+                - img [ref=e39]
+              - listitem [ref=e41]:
+                - generic [ref=e42]: Layout
+        - navigation "Menu" [ref=e43]:
+          - button "Search" [ref=e44] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e45] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e46] [cursor=pointer]:
+            - img
+            - generic [ref=e48]: 100 unread notifications
+          - button "Platform navigation" [ref=e49] [cursor=pointer]:
+            - img
+          - button "SA" [ref=e51] [cursor=pointer]:
+            - generic [ref=e54]: SA
+    - main [ref=e55]:
+      - generic [ref=e56]:
+        - generic [ref=e61]:
+          - generic [ref=e62]: A0
+          - generic [ref=e63]:
+            - heading "Alpha 0e315" [level=1] [ref=e64]:
+              - link "Alpha 0e315" [ref=e65] [cursor=pointer]:
+                - /url: /086-us6-subspace-f-18550/challenges/086-us6-subspace-f-2a6fa
+            - paragraph [ref=e66]: Work together in this subspace!
+        - tablist [ref=e72]:
+          - tab "About" [ref=e73] [cursor=pointer]:
+            - img [ref=e74]
+            - generic [ref=e76]: About
+          - tab "Layout" [selected] [ref=e77] [cursor=pointer]:
+            - img [ref=e78]
+            - generic [ref=e83]: Layout
+          - tab "Community" [ref=e84] [cursor=pointer]:
+            - img [ref=e85]
+            - generic [ref=e90]: Community
+          - tab "Updates" [ref=e91] [cursor=pointer]:
+            - img [ref=e92]
+            - generic [ref=e95]: Updates
+          - tab "Subspaces" [ref=e96] [cursor=pointer]:
+            - img [ref=e97]
+            - generic [ref=e101]: Subspaces
+          - tab "Settings" [ref=e102] [cursor=pointer]:
+            - img [ref=e103]
+            - generic [ref=e106]: Settings
+        - main [ref=e107]:
+          - generic [ref=e110]:
+            - generic [ref=e112]:
+              - generic [ref=e113]:
+                - generic [ref=e114]:
+                  - heading "Layout" [level=2] [ref=e115]
+                  - paragraph [ref=e116]: Customise your Subspace's navigation tabs. Rename, reorder, and manage Post assignments.
+                - generic [ref=e117]:
+                  - button "Customize Sidebar" [ref=e118] [cursor=pointer]:
+                    - img
+                    - text: Customize Sidebar
+                  - button "Replace innovation flow" [ref=e119] [cursor=pointer]:
+                    - img
+                    - text: Replace innovation flow
+                  - button "Add phase" [ref=e120] [cursor=pointer]:
+                    - img
+                    - text: Add phase
+              - generic [ref=e121]:
+                - generic [ref=e122]:
+                  - generic [ref=e123]:
+                    - generic [ref=e124]:
+                      - generic [ref=e125]:
+                        - button "Drag to reorder phase" [ref=e126]:
+                          - img [ref=e127]
+                        - generic [ref=e134]:
+                          - generic "Explore" [ref=e135]
+                          - button "Edit Details" [ref=e136] [cursor=pointer]:
+                            - img [ref=e137]
+                        - generic "2 Posts" [ref=e140]: "2"
+                        - button "Column actions" [ref=e141] [cursor=pointer]:
+                          - img
+                      - generic [ref=e143]:
+                        - img
+                        - text: Active phase
+                      - generic [ref=e144]:
+                        - paragraph [ref=e146]: 🔍 A journey of discovery! Gather insights through research and observation.
+                        - button "Edit Details" [ref=e147] [cursor=pointer]:
+                          - img [ref=e148]
+                    - generic [ref=e151]:
+                      - generic [ref=e152]:
+                        - button "Drag to reorder" [ref=e153]:
+                          - img [ref=e154]
+                        - generic [ref=e162]: 👋 Welcome to your subspace!
+                        - button "Post actions" [ref=e163] [cursor=pointer]:
+                          - img
+                      - generic [ref=e164]:
+                        - button "Drag to reorder" [ref=e165]:
+                          - img [ref=e166]
+                        - generic [ref=e174]: 🪇 Write, draw, or link anything with the Collaboration Tools
+                        - button "Post actions" [ref=e175] [cursor=pointer]:
+                          - img
+                  - generic [ref=e176]:
+                    - generic [ref=e177]:
+                      - generic [ref=e178]:
+                        - button "Drag to reorder phase" [ref=e179]:
+                          - img [ref=e180]
+                        - generic [ref=e187]:
+                          - generic "Define" [ref=e188]
+                          - button "Edit Details" [ref=e189] [cursor=pointer]:
+                            - img [ref=e190]
+                        - generic "0 Posts" [ref=e193]: "0"
+                        - button "Column actions" [ref=e194] [cursor=pointer]:
+                          - img
+                      - generic [ref=e195]:
+                        - paragraph [ref=e197]: 🎯 Sharpen your focus. Define the challenge with precision and set a clear direction.
+                        - button "Edit Details" [ref=e198] [cursor=pointer]:
+                          - img [ref=e199]
+                    - generic [ref=e203]: No Posts in this column yet.
+                  - generic [ref=e204]:
+                    - generic [ref=e205]:
+                      - generic [ref=e206]:
+                        - button "Drag to reorder phase" [ref=e207]:
+                          - img [ref=e208]
+                        - generic [ref=e215]:
+                          - generic "Brainstorm" [ref=e216]
+                          - button "Edit Details" [ref=e217] [cursor=pointer]:
+                            - img [ref=e218]
+                        - generic "0 Posts" [ref=e221]: "0"
+                        - button "Column actions" [ref=e222] [cursor=pointer]:
+                          - img
+                      - generic [ref=e223]:
+                        - paragraph [ref=e225]: 🎨 Ignite creativity. Generate a constellation of ideas, using concepts from diverse perspectives to get inspired.
+                        - button "Edit Details" [ref=e226] [cursor=pointer]:
+                          - img [ref=e227]
+                    - generic [ref=e231]: No Posts in this column yet.
+                  - generic [ref=e232]:
+                    - generic [ref=e233]:
+                      - generic [ref=e234]:
+                        - button "Drag to reorder phase" [ref=e235]:
+                          - img [ref=e236]
+                        - generic [ref=e243]:
+                          - generic "Validate" [ref=e244]
+                          - button "Edit Details" [ref=e245] [cursor=pointer]:
+                            - img [ref=e246]
+                        - generic "0 Posts" [ref=e249]: "0"
+                        - button "Column actions" [ref=e250] [cursor=pointer]:
+                          - img
+                      - generic [ref=e251]:
+                        - paragraph [ref=e253]: 🛠️ Test assumptions. Build prototypes, seek feedback, and validate your concepts. Adapt based on real-world insights.
+                        - button "Edit Details" [ref=e254] [cursor=pointer]:
+                          - img [ref=e255]
+                    - generic [ref=e259]: No Posts in this column yet.
+                  - generic [ref=e260]:
+                    - generic [ref=e261]:
+                      - generic [ref=e262]:
+                        - button "Drag to reorder phase" [ref=e263]:
+                          - img [ref=e264]
+                        - generic [ref=e271]:
+                          - generic "Evaluate" [ref=e272]
+                          - button "Edit Details" [ref=e273] [cursor=pointer]:
+                            - img [ref=e274]
+                        - generic "0 Posts" [ref=e277]: "0"
+                        - button "Column actions" [ref=e278] [cursor=pointer]:
+                          - img
+                      - generic [ref=e279]:
+                        - paragraph [ref=e281]: ✅ Assess impact, feasibility, and alignment to make informed choices.
+                        - button "Edit Details" [ref=e282] [cursor=pointer]:
+                          - img [ref=e283]
+                    - generic [ref=e287]: No Posts in this column yet.
+                - status [ref=e288]
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+    - contentinfo [ref=e289]:
+      - generic [ref=e290]:
+        - generic [ref=e291]:
+          - img "Alkemio" [ref=e293]
+          - generic [ref=e299]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e300]:
+          - link "Terms" [ref=e301] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e302] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e303] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e304] [cursor=pointer]
+          - link "About" [ref=e305] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e306] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e307] [cursor=pointer]
+        - button "English" [ref=e309] [cursor=pointer]:
+          - img [ref=e310]
+          - generic [ref=e313]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e314]:
+    - img [ref=e315]
+```
