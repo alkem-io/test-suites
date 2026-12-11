@@ -81,6 +81,8 @@ test.describe("W2 extras — a Space's community guidelines, edited in Space Set
     const dialog = await openEditor(page);
     await expect(titleField(dialog)).toHaveValue(oldTitle);
     await titleField(dialog).fill(newTitle);
+    // The editor is read-only until its content converter has loaded (client-web#10838); fill() does not wait.
+    await expect(bodyEditor(dialog)).toHaveAttribute('contenteditable', 'true');
     await bodyEditor(dialog).fill(newBody);
     await dialog
       .getByRole('button', { name: 'Add another reference', exact: true })

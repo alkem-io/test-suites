@@ -27,6 +27,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createSpace,
   errorCode,
+  ParkMode,
   PlatformRole,
   readDeletePreflight,
   setPlatformRoles,
@@ -145,9 +146,12 @@ test.describe(
       // whatever the client pre-check showed. On Phoenix the deletion is
       // `parkActor` and a blocked one is refused with ACCOUNT_DELETION_BLOCKED
       // (its own code since server-go Wave 5; CONFLICT before).
+      // Sent in SCRUB mode, as the client's own confirm does: a self-sent KEPT is refused with FORBIDDEN whether
+      // or not anything blocks the deletion (server-go#38), so it would not reach the blocker check.
       const bypass = await parkUser(
         blockedSubject!.userId,
-        await sessionActor(blockedPage)
+        await sessionActor(blockedPage),
+        ParkMode.Scrub
       );
       expect(bypass.data).toBeUndefined();
       expect(errorCode(bypass)).toBe(ACCOUNT_DELETION_BLOCKED);

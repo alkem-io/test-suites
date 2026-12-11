@@ -30,6 +30,7 @@ import {
   TestUser,
   UniqueIDGenerator,
   type GraphqlActor,
+  type ParkMode,
 } from '@alkemio/tests-lib';
 import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 // PHOENIX GAP: legacy-only call, stubbed (see legacy-gap.ts); only the `@local-stack` us3 walk reaches it.
@@ -163,11 +164,12 @@ export const userListed = async (
   ).actors.edges.some(edge => edge.node.id === subject.userId);
 
 /**
- * Deletes a user the way Phoenix does it: `parkActor` in SCRUB mode, as
- * `actor` (the user itself, or a platform admin). Returns the raw result so a
- * walk can assert a refusal.
+ * Deletes a user through `parkActor`, as `actor` (the user itself, or a platform admin). Returns the raw result so
+ * a walk can assert a refusal. The mode defaults to the library's (KEPT). A user deleting itself must send SCRUB,
+ * as the client does: the server refuses a self-sent KEPT with FORBIDDEN before it looks at anything else
+ * (server-go#38).
  */
-export const parkUser = (userId: string, actor: GraphqlActor) => parkActor(userId, actor);
+export const parkUser = (userId: string, actor: GraphqlActor, mode?: ParkMode) => parkActor(userId, actor, mode);
 
 /** The code the server gives when a user or an organisation that still hosts resources is deleted (server-go Wave 5). */
 export const ACCOUNT_DELETION_BLOCKED = 'ACCOUNT_DELETION_BLOCKED';

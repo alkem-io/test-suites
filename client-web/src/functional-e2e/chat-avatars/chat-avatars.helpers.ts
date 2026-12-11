@@ -327,8 +327,9 @@ export async function openChatPanel(page: Page): Promise<void> {
   await expect(chatPanel(page)).toBeVisible({ timeout: 20000 });
 }
 
+// The chat composer has its own placeholder since client-web#10838 (was the comment box's "Add a comment...").
 export function composer(page: Page): Locator {
-  return chatPanel(page).getByPlaceholder(/Add a comment/i);
+  return chatPanel(page).getByPlaceholder(/Write a message/i);
 }
 
 /** The panel's own header — where the conversation identity avatar lives. */

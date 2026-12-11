@@ -139,7 +139,8 @@ export async function openConversationByName(page: Page, name: string) {
 export async function sendMessage(page: Page, text: string) {
   if (!matrixReady.has(page)) armMatrixReady(page);
   await matrixReady.get(page);
-  const messageBox = page.getByRole('textbox', { name: 'Add a comment...' });
+  // The chat composer has its own placeholder since client-web#10838 (was the comment box's "Add a comment...").
+  const messageBox = page.getByRole('textbox', { name: 'Write a message…' });
   await messageBox.fill(text);
   await messageBox.press('Enter');
   await expect(page.getByText(text)).toBeVisible();
