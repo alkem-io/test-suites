@@ -167,20 +167,13 @@ export async function readSpacesPostSettings(
 }
 
 /**
- * CLIENT DEFECT (client-web develop 60a2f211f against phoenix 78226a92; three runs on 2026-12-07, the last with the
- * cases alone): an Expanded Subspaces post never shows a What / Why / Who excerpt. The variant itself takes effect
- * (one card per row, three cards then "Show N more"), but every card is the compact fallback and no
- * `[data-testid="excerpt-*"]` exists on the page, for the admin and for an anonymous visitor alike.
- *
- * Not the server: the post's `SpacesContent` serves `settings.card_variant: "expanded"` and, per space,
- * `about.description` (What) and the `core.purpose` facet `{ why, who }` to the admin, a signed-in non-member and
- * the anonymous reader (readSpacesPost). The client drops them: its post query selects no `core.purpose` facet under
- * `SpacesContent.spaces.about` (client-web src/domain/space/queries/SpacePage.v2.graphql) and `nativeSpaceCard` /
- * `nativeSubspaceCard` (src/main/crdPages/space/dataMappers/subspaceCardDataMapper.ts) set no `what` / `why` /
- * `who`, so `SpaceSubspacesList` takes its all-empty branch for every subspace.
+ * History: on 2026-12-07 (client-web 60a2f211f against phoenix 78226a92) an Expanded Subspaces post showed no What /
+ * Why / Who excerpt: the client's post query selected no `core.purpose` facet and its card mapper set no `what` /
+ * `why` / `who`. By 2026-12-11 (server-go ccd5b48 / client-web d44a8b193) the excerpts render and the us1 to us4
+ * walks run, except the browser leg of US1-AS6, which this reason holds.
  */
-export const EXPANDED_EXCERPTS_DEFECT =
-  'CLIENT DEFECT: an Expanded Subspaces post renders no What / Why / Who excerpt on the Phoenix client — the server serves all three, the client query and card mapper drop them (re-run alone 2026-12-07)';
+export const US1_AS6_OPEN =
+  'NOT RE-EXAMINED: the anonymous-browser leg of US1-AS6 goes red on a text expectation against the page body with the skip lifted (2026-12-11, twice); the expanded excerpts themselves render again';
 
 /**
  * Shared DOM helpers for the subspaces-callout walks. They encode the two facts

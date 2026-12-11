@@ -310,20 +310,11 @@ test.describe('W2 journey 7 — an organisation created from User Settings', () 
     }
   });
 
-  // CLIENT DEFECT (DEFECT-10; the legacy record R-7 of the test plan, still unfiled, reproduced on the Phoenix
-  // client 60a2f211f, local stack 2026-12-07). Intermittent: with the skip lifted this case was red in 2 of 6 runs
-  // of this file. In a red run the browser's own createOrganization carried
-  // `blueprint.nodes[0].profile = {"display_name":"W2 Org Three <run>","description":""}` and the server stored
-  // `about.description = ""`; in a green run it carried `"description":"ORG DESC CREATE <run>\n"`. Cause, unchanged
-  // from legacy: the dialog's MarkdownEditor hands its value to the form only after `htmlToMarkdown()` resolves
-  // (src/crd/forms/markdown/useMarkdownEditorState.ts › `htmlToMarkdown(ed.getHTML()).then(…)`), so a Create clicked
-  // before then sends the form's empty description. Every other field of the dialog is H1-2. Skipped, never
-  // `test.fail`: drop the skip when the client keeps the description.
-  test("H1-2b a description typed in the create dialog is kept (reproduced client defect R-7, unfiled: the description is lost when Create is clicked before the editor's async markdown conversion resolves)", async () => {
-    test.skip(
-      true,
-      "CLIENT DEFECT (DEFECT-10): the create dialog sends an empty description when Create is clicked before the editor's async markdown conversion resolves (intermittent; legacy record R-7)"
-    );
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the description typed in the create dialog is kept
+  // (DEFECT-10, the legacy record R-7). It was intermittent on 2026-12-07 (red in 2 of 6 runs): a Create clicked before
+  // the editor's async markdown conversion resolved sent an empty description. If this case goes red again, that is
+  // the place to look (src/crd/forms/markdown/useMarkdownEditorState.ts).
+  test('H1-2b a description typed in the create dialog is kept', async () => {
     const page = creatorPage!.page;
     const desc = `ORG DESC CREATE ${RUN}`;
 

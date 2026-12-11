@@ -121,4 +121,4 @@ Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server
 | SI-AS6 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS6 after switching "Allow Spaces to invite this organisation" off… | passes live |
 | SI-AS7 | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS7 accepting after both Lead places are taken grants Member only and reports the withheld Lead | passes live |
 | SI-AS8a | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS8a navigating to the Invitations tab redirects away from Settings entirely | passes live |
-| SI-AS8b | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS8b revoke from Member Organisations succeeds | kept skipped — CLIENT GAP: no Revoke on the pending organisation row |
+| SI-AS8b | `organization-space-invitations/us3-org-accepts-declines.spec.ts` › SI-AS8b revoke from Member Organisations succeeds | passes live since 2026-12-11 (the row offers Revoke again; was kept skipped — CLIENT GAP) |

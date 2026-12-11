@@ -37,11 +37,8 @@ import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
  * actor `space.admin` (Space admin) · member `space.member` (downloads only)
  * · outsider `non.space` (read-only use)
  */
-// CLIENT DEFECT (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT): a saved file reference gets a broken address
-// (RF-1), and a refused file type shows a raw code (RF-2). The bodies below are ported to today's requests
-// (requestUpload + PUT, upsertLink) and were walked up to each fault on 2026-12-09; switch the file back on when
-// both are settled.
-test.skip(true, REFERENCE_UPLOAD_DEFECT);
+// RF-1 runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): a saved file reference keeps its address.
+// RF-2 stays skipped on the wording of the refusal (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT).
 
 const uid = UniqueIDGenerator.getID();
 let scenario: OrganizationWithSpaceModel | undefined;
@@ -164,6 +161,7 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
 });
 
 test('RF-2 — a file type the bucket does not accept is refused, and nothing is stored', async () => {
+  test.skip(true, REFERENCE_UPLOAD_DEFECT);
   const page = admin!.page;
   const post = posts.rejected;
   const payload = executablePayload(`j11-tool-${uid}.exe`, `J11 RF-2 ${uid}`);

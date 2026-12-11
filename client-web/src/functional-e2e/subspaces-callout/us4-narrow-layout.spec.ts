@@ -28,7 +28,6 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   showMoreOf,
-  EXPANDED_EXCERPTS_DEFECT,
 } from './subspaces-callout.helpers';
 import { UniqueIDGenerator } from '@alkemio/tests-lib';
 
@@ -129,9 +128,8 @@ test.describe(
     // default config's 30s test timeout applies regardless of a longer hook
     // timeout.
     test.describe.configure({ mode: 'serial', timeout: 180_000 });
-    // Every case measures where the What excerpt sits, and the Phoenix client renders none: all three failed with
-    // arrangement "unknown" (no `[data-testid="excerpt-what"]`) when run with the skip off (2026-12-07).
-    test.skip(true, EXPANDED_EXCERPTS_DEFECT);
+    // Every case measures where the What excerpt sits. Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the
+    // client renders it again (it rendered none on 2026-12-07).
 
     test.beforeAll(async () => {
       test.setTimeout(180_000);

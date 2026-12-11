@@ -17,15 +17,18 @@ export const RESEND_WINDOW =
 export const SUPPORT_REPAIR = `${DEFECT_2}; and Platform Support cannot promote an associate to Admin afterwards (server-api support-org-community-scope.it-spec.ts › "today: promoting, removing, approving and revoking are refused for Support"; e2e authz-admin-guard 4.2)`;
 export const SELF_TARGET_GAP =
   'PHOENIX GAP: server-go emits no PLATFORM_SUPPORT_SELF_TARGET error code (none under internal/ @8483734), and the client shows the dedicated message only for that code (client-web selfTargetRefusal.ts). The refusal itself is pinned by server-api support-org-community-scope.it-spec.ts › "it cannot give itself a role"';
-export const CLIENT_GAP_REVOKE =
-  'CLIENT GAP (client-web#10799): the pending organisation row in Space settings › Member Organisations offers no Revoke (client-web useCommunityTabData.ts:273 needs nextEvents to include "CANCEL"; server-go lists "cancel")';
-
 /**
  * Found while porting U1-AS7 and U3-AS2/AS3/AS4/AS8 (test-suites#799, reproduced 2026-12-10, probed through the DOM):
  * the pending-requests table of the organization Associates tab offers View only. Its Revoke / Approve / Reject need
  * nextEvents to include "CANCEL" / "APPROVE" / "REJECT" (client-web useOrgAssociatesTabData.ts:273-274,300,321, over the
  * uppercase ApplicationEvent / InvitationEvent constants), and server-go's `availableEvents` are lowercase ("cancel",
- * "approve", "reject"). The same mismatch as CLIENT_GAP_REVOKE, on the organization's own tab.
+ * "approve", "reject"). The same mismatch kept Revoke off the pending organisation row of Space settings › Member
+ * Organisations.
+ *
+ * Run of 2026-12-11 (server-go ccd5b48, client-web d44a8b193): the actions are offered again on both surfaces, and
+ * U1-AS7, U3-AS2c, U3-AS8 (decision), SI-AS8b and SI-US1-AS6 run. U3-AS3 keeps this reason until it has passed in file
+ * order (with every skip lifted that day it did not find its row); U3-AS4 (decision) is skipped on its own reason
+ * (not stable, see the case).
  */
 export const CLIENT_GAP_PENDING_ACTIONS =
   'CLIENT GAP (client-web#10799): the pending-requests table of the organisation Associates tab offers View only, no Approve / Reject / Revoke: they need nextEvents to include "APPROVE" / "REJECT" / "CANCEL" (client-web useOrgAssociatesTabData.ts:273-274,300,321) and server-go availableEvents are lowercase ("approve", "reject", "cancel")';

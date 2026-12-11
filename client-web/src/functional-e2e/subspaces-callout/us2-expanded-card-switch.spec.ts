@@ -43,7 +43,6 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   readSpacesPostSettings,
-  EXPANDED_EXCERPTS_DEFECT,
 } from './subspaces-callout.helpers';
 
 // Legacy enum values, kept local (the Phoenix lib has no callout framing types; a Subspaces callout is a post of
@@ -284,10 +283,6 @@ test.describe(
       page,
       browser,
     }) => {
-      // The write half works on Phoenix (2026-12-07): Post publishes the post and it stores
-      // `card_variant: "expanded"` (read back through the API). The cards then show no What excerpt, for the admin
-      // already: the first excerpt assertion below is where the walk stops.
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       await gotoFixtureSpace(page);
       const title = `US2 AS2 Expanded ${runSuffix}`;
       const dialog = await openAddPostDialog(page);
@@ -337,9 +332,6 @@ test.describe(
     test('US2-AS3: editing an existing post shows the saved switch state and flips both directions without a full page reload', async ({
       page,
     }) => {
-      // Stops at the first read: the expanded post's Alpha card shows no What excerpt, so "excerpt there while
-      // expanded, gone once compact" has nothing to observe (2026-12-07, twice, the second time alone).
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       const title = `US2 AS3 Toggle ${runSuffix}`;
       const calloutId = await createSubspacesPost(title, {
         framing: { spaces: { cardVariant: SpaceCollectionCardVariant.Expanded } },
@@ -458,10 +450,6 @@ test.describe(
       await heading.scrollIntoViewIfNeeded();
       const list = subspacesListOfPost(page, title);
       await expect(list.locator('article')).toHaveCount(2);
-      // Everything above runs and holds on Phoenix (2026-12-07): the flip saves, the stored selection is untouched
-      // and the list shows exactly the two curated cards. Only "as expanded cards" cannot be shown: neither card
-      // has a What excerpt, so the case stops here and reports the defect.
-      test.skip(true, EXPANDED_EXCERPTS_DEFECT);
       for (const name of ['Alpha', 'Beta']) {
         const card = await findArticleByName(list, name);
         await expect(card.locator(EXCERPT_SELECTOR.what)).toBeVisible();

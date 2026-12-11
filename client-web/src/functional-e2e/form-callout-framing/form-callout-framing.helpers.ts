@@ -47,10 +47,10 @@ import {
  * useCalloutFormDefinitionSave.ts). The walk steps still marked CLIENT GAP in us2 / us3 / us4a were cut on 3 December,
  * when all of this ran on the legacy schema.
  *
- * PHOENIX DEFECT (2026-12-07, phoenix 78226a9): `post(id) { can { readAllResponses moderateResponses } }` answers false
- * for the Form's Subspace admin and the platform admin, who get true for the same Form through `node(id)` and
- * `subtree`. The client reads the two flags through `post(id)` (query CalloutFormSummary), so "View responses" is
- * offered to nobody; the lib's `readPost` reads through `post(id)` as well.
+ * On 2026-12-07 (phoenix 78226a9) `post(id) { can { readAllResponses moderateResponses } }` answered false for the
+ * Form's Subspace admin and the platform admin. The client reads the two flags through `post(id)` (query
+ * CalloutFormSummary), so "View responses" was offered to nobody; by 2026-12-11 (server-go ccd5b48) an admin is
+ * offered it again (US3-AS5, US4a-AS2). The lib's `readPost` reads through `post(id)` as well.
  *
  * Identities are disposable (Kratos self-service registration + verification) and signed in through the harness
  * storage state (`ensurePersonaState`). PHOENIX GAP: spaces and users cannot be deleted; teardown removes the Kratos

@@ -79,6 +79,9 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
+const REJECT_NOT_STABLE =
+  'NOT STABLE: the Reject action is offered again and the row leaves the table, but in one of three runs on 2026-12-11 the applicant still read APPLIED 20 s after the reject (expected NONE)';
+
 let orgO: TestOrganization; // AS1-AS4, AS6: applications on (the default), two admins beside the creator
 let orgZ: TestOrganization; // AS8: zero admins, one owner (the platform admin)
 let orgQ: TestOrganization; // AS5: applications off
@@ -243,8 +246,8 @@ test.describe('U3-AS2 — every ADMIN is told; the pending table lists the appli
 
 test.describe('U3-AS2c — the pending row offers the admin its decisions', () => {
   test('the row of the new application offers Approve and Reject', async ({ browser }) => {
-    // The legacy AS2 asserted this in the same walk. Reproduced 2026-12-10: the row offers View only (CLIENT_GAP_PENDING_ACTIONS).
-    test.skip(true, CLIENT_GAP_PENDING_ACTIONS);
+    // The legacy AS2 asserted this in the same walk. Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the row
+    // offers Approve and Reject again (client-web#10799).
     await withUi(browser, adminA, async page => {
       await openAssociatesTab(page, orgO.nameID);
       const row = page.getByRole('row', { name: new RegExp(applicantApprove.displayName, 'i') });
@@ -275,7 +278,9 @@ test.describe('U3-AS3 — approving makes the applicant an associate; only the O
   test('the row leaves the table; the applicant is told approved; adminOther (not the approver) hears joined', async ({
     browser,
   }) => {
-    // The approve is made from the row, which offers View only (CLIENT_GAP_PENDING_ACTIONS, reproduced 2026-12-10).
+    // The approve is made from the row, which offered View only on 2026-12-10 (CLIENT_GAP_PENDING_ACTIONS). The row
+    // actions are back since 2026-12-11, but this case has not passed since: with every skip lifted that day it did
+    // not find its row. Kept skipped until it passes in file order.
     // The body is complete; the notification oracles below were recorded by probe P-5 (see the PR).
     test.skip(true, CLIENT_GAP_PENDING_ACTIONS);
     test.setTimeout(180_000);
@@ -331,8 +336,11 @@ test.describe('U3-AS4 — the applicant applies, then adminA rejects; reapplying
 
 test.describe('U3-AS4 (decision) — adminA rejects the AS4 applicant', () => {
   test('reject removes the row; the applicant is refused, told, and free to reapply', async ({ browser }) => {
-    // The reject is made from the row, which offers View only (CLIENT_GAP_PENDING_ACTIONS, reproduced 2026-12-10).
-    test.skip(true, CLIENT_GAP_PENDING_ACTIONS);
+    // The reject is made from the row, which offers Reject again since 2026-12-11 (client-web#10799; it offered View
+    // only on 2026-12-10). Still skipped: on 2026-12-11 (server-go ccd5b48 / client-web d44a8b193) this case passed in
+    // two runs with every skip lifted and went red in a third, run in file order: the row left the table, but the
+    // applicant's eligibility still read APPLIED 20 s later. Not examined further that day.
+    test.skip(true, REJECT_NOT_STABLE);
     test.setTimeout(180_000);
     const beforeDecision = await markMailbox();
     await withUi(browser, adminA, async page => {
@@ -484,9 +492,7 @@ test.describe('U3-AS8 — a zero-ADMIN organization escalates the application to
 
 test.describe('U3-AS8 (decision) — the remaining owner decides from the Associates tab', () => {
   test('the pending application is visible to the owner, and the owner can approve it', async ({ browser }) => {
-    // The owner sees the row (View) but the row offers no Approve / Reject (CLIENT_GAP_PENDING_ACTIONS, reproduced
-    // 2026-12-10): the body is complete.
-    test.skip(true, CLIENT_GAP_PENDING_ACTIONS);
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the owner's row offers Approve again (client-web#10799).
     const ui = await openPersonaPage(browser, 'admin@alkem.io');
     try {
       const page = ui.page;

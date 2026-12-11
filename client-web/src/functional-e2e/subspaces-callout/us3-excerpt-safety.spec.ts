@@ -25,7 +25,6 @@ import {
   deleteFixtureTree,
   newFixtureTree,
   showMoreOf,
-  EXPANDED_EXCERPTS_DEFECT,
 } from './subspaces-callout.helpers';
 import { UniqueIDGenerator } from '@alkemio/tests-lib';
 
@@ -202,10 +201,8 @@ test.describe(
     // since the default config's 30s test timeout applies regardless of a
     // longer hook timeout.
     test.describe.configure({ mode: 'serial', timeout: 180_000 });
-    // Every case reads an excerpt of the expanded card, and the Phoenix client renders none: all seven failed on
-    // that when run with the skip off, each on its own fixture (2026-12-07; e.g. Delta's whole card text was
-    // "PublicDDelta…LeadsAD"). The fixture itself is accepted by Phoenix, max-length fields included.
-    test.skip(true, EXPANDED_EXCERPTS_DEFECT);
+    // Every case reads an excerpt of the expanded card. Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the
+    // client renders them again (it rendered none on 2026-12-07).
 
     test.beforeAll(async () => {
       test.setTimeout(180_000);

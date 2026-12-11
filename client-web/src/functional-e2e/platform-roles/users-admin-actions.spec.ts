@@ -8,17 +8,8 @@ import { deleteIdentity, registerTestUser, TestUserManager, type TestUserAccount
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { platformRoleEmail, seedPlatformRoleUsers } from './platform-role-users.helper';
 
-// CLIENT DEFECT (DEFECT-3), reproduced 2026-12-07 (client 60a2f211f, Phoenix 78226a9): Administration → Users is
-// empty for a Platform Users Admin. The page's `NativeAdminUsers` query selects `account { planAssignments { … } }`
-// for every user (the licence column), which Phoenix refuses for a viewer without licence privileges:
-//   {"errors":[{"message":"forbidden","path":["actors","edges",0,"node","account","planAssignments"],
-//               "extensions":{"code":"FORBIDDEN"}}, … one per row]}
-// The client then drops the whole list and shows "This action is not available yet." / "Showing 0 of 0", so neither
-// "Change email" nor "Delete" can be reached. The same query without `planAssignments` answers all 264 users for the
-// same viewer, and the page lists them for the platform admin (who also holds license-manager). Both actions exist
-// natively now (`NativeAdminChangeEmail` → adminChangeEmail, `NativeAdminParkUser` → parkActor(SCRUB)), and the
-// operation names below are already the native ones, so the walk can be switched on as soon as the list renders.
-base.skip(true, 'CLIENT DEFECT (DEFECT-3): Administration → Users lists nothing for a Platform Users Admin — NativeAdminUsers selects account.planAssignments, Phoenix answers FORBIDDEN per row and the client shows "This action is not available yet."');
+// Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): Administration → Users lists the users for a Platform Users
+// Admin again (DEFECT-3, fixed: the list was dropped when `account.planAssignments` was refused per row).
 
 const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const victim = `pr-usersadmin-${Math.random().toString(36).slice(2, 7)}`;

@@ -75,16 +75,9 @@ const test = base.extend<{ form: CalendarEventFormPage; ctx: BrowserContext; pag
 
 test.describe.configure({ mode: 'serial' });
 
-// PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9, client-web 60a2f211f): saving a NEW event from the "Add event"
-// dialog never completes in the browser. The client sends `CalendarCreateEvent` → `createPost(input)` selecting
-// `node { ... on Post { id handle space { id url } } }`; Phoenix creates the event post (the answer carries its id and
-// handle, and `post(id) { contentKind space { id } }` then reads `event` and the space) but answers the selected
-// `createPost.node.space` with `errors: [{ message: "unavailable", path: ["createPost","node","space"],
-// extensions.code: "UNAVAILABLE" }]` (resolver/posts.go `bootPostCard`: the created card has no Space producer). The
-// client treats the answer as a failure: the dialog stays open on the filled form with no message, and the detail
-// view never opens. `DEFECT_SAVE` marks the cases that need a saved event; T5 and T6 only drive the form and run.
-const DEFECT_SAVE =
-  'PHOENIX DEFECT: createPost answers UNAVAILABLE for node.space on a new event, so the Add event dialog stays open after Save although the event is stored';
+// Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): saving a NEW event from the "Add event" dialog completes
+// again and the detail view opens (on 2026-12-07 `createPost` answered UNAVAILABLE for `node.space` and the dialog
+// stayed open), so T1 to T4, T7 and T8 run beside T5 and T6.
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
@@ -105,7 +98,6 @@ test.afterAll(async () => {
 
 // --- T1: create a whole-day event through the UI ---------------------------
 test('T1: create a whole-day event via the form; it displays on the picked date', async ({ form, page }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Create ${Date.now()}`;
 
@@ -129,7 +121,6 @@ test('T1: create a whole-day event via the form; it displays on the picked date'
 
 // --- T2 (QA A9): edit round-trips the chosen dates with no ±1 drift --------
 test('T2: reopening a whole-day event in edit shows the originally picked dates', async ({ form }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Roundtrip ${Date.now()}`;
 
@@ -156,7 +147,6 @@ test('T2: reopening a whole-day event in edit shows the originally picked dates'
 
 // --- T3 (QA D2): narrowing a multi-day whole-day event to a single day ------
 test('T3: shrinking a 4-day whole-day event to a single day PERSISTS on save', async ({ form }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Shrink ${Date.now()}`;
 
@@ -186,7 +176,6 @@ test('T3: shrinking a 4-day whole-day event to a single day PERSISTS on save', a
 
 // --- T4 (QA D3): widening a single-day whole-day event (regression guard) ---
 test('T4: widening a single-day whole-day event to 4 days persists', async ({ form }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Widen ${Date.now()}`;
 
@@ -266,7 +255,6 @@ test('T7: a single-day whole-day event can be created without a date-range error
   form,
   page,
 }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Single ${Date.now()}`;
 
@@ -288,7 +276,6 @@ test('T7: a single-day whole-day event can be created without a date-range error
 
 // --- T8: full lifecycle — create then delete via the UI --------------------
 test('T8: an event created via the UI can be deleted via the UI', async ({ form, page }) => {
-  test.skip(true, DEFECT_SAVE);
   test.setTimeout(90_000);
   const title = `CRUD Delete ${Date.now()}`;
 

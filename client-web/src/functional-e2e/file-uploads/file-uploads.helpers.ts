@@ -9,7 +9,8 @@ import { must } from '../helpers/lib-actor.helper';
 import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 
 /**
- * Why the reference-file walks (RF-1, RF-2) do not run. The client uploads through Phoenix `requestUpload` + one PUT
+ * Why the reference-file walk RF-2 does not run (RF-1 runs again since 2026-12-11, server-go ccd5b48 / client-web
+ * d44a8b193: fault 1 below is fixed). The client uploads through Phoenix `requestUpload` + one PUT
  * (`useNativeReferenceFileUpload`), and the walks are ported to that.
  *
  * Until 2026-12-09 both stopped earlier, on a missing "Attach file": Edit Post read the post's upload verdict through
@@ -17,7 +18,7 @@ import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type 
  * reads it through `post(id)`, which Phoenix serves, and Edit Post now offers "Attach file". Run with the skip lifted
  * that day (phoenix `091420be`, client-web `3ab0414cd`), each walk reaches the fault below:
  *
- * 1. CLIENT DEFECT (RF-1). A reference whose URL is an uploaded file is saved with a broken address: the row holds
+ * 1. CLIENT DEFECT (RF-1), fixed by 2026-12-11. A reference whose URL is an uploaded file is saved with a broken address: the row holds
  *    `/api/files/<id>`, the save sends `upsertLink(uri: "https:///api/files/<id>")` (`CalloutFormConnector` and
  *    `calloutFormMapper` run `ensureHttps` over the row), Phoenix stores it as sent, and the post renders a link that
  *    resolves to `https://api/files/<id>`. RF-1 fails at "the stored reference": expected `/api/files/<id>`, received
@@ -27,7 +28,7 @@ import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type 
  *    waits for "Error occurred while uploading the file", which never shows.
  */
 export const REFERENCE_UPLOAD_DEFECT =
-  'CLIENT DEFECT: a file attached to a post as a reference is saved as https:///api/files/<id>, a dead link (RF-1); a refused file type shows the raw code MIME_NOT_ALLOWED instead of an upload error (RF-2, wording needs a ruling). "Attach file" itself is offered again since client-web #10755';
+  'CLIENT GAP: a refused file type shows the raw code MIME_NOT_ALLOWED instead of an upload error (RF-2, wording needs a ruling)';
 
 /**
  * NOT REVISITED (us3, @local-stack, outside the nightly): the reason below is stale. Today's client sends a chat

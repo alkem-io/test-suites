@@ -291,14 +291,9 @@ test.describe('Default Template Per Flow State', () => {
     // Recorded cause of the stale default this case once showed: the previous selection clicked
     // the first "Use template" control on the page, the first listed card's, so 3.1 and 3.2
     // assigned the same template.
-    // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): on a top-level space the phase's default post template is
-    // never loaded into Create Post. The binding is stored (3.2's setTemplateDefault answer names it, and
-    // Space.stages[].defaultTemplate reads it back), but the Create Post dialog opens with an empty Title for the
-    // member and for the admin alike and sends no template read: useSpaceTabProvider
-    // (src/domain/space/layout/tabbedLayout/SpaceTabProvider.tsx) maps each stage to a flow state WITHOUT
-    // defaultCalloutTemplate, so CrdSpaceTabPage hands CalloutFormConnector an undefined defaultTemplateId (the
-    // subspace page maps it: subspacePageDataMapper.ts). The steps after the Title check have not run on Phoenix.
-    test.skip('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416) (CLIENT DEFECT: a phase\'s default post template is not loaded into Create Post on a top-level space)', async ({
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): on a top-level space the phase's default post template
+    // is loaded into Create Post again (the tab provider did not pass it to the form).
+    test('4.1 Default template is loaded when member creates a post (alkem-io/client-web#10416)', async ({
       browser,
     }) => {
       // Create new context and login as Space Member
