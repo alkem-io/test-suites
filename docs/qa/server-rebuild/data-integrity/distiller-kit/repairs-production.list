@@ -1,0 +1,45 @@
+# repairs-production.list: the repair files for a PRODUCTION run, in the order they run (2026-12-04).
+# This is the order in which they were applied on the production copy of 2026-12-01, one decision after the other.
+# A run from scratch uses this file, so that the result can be compared with that copy table by table.
+# One file per line. Lines starting with # are notes. Used by 87-distill-flow.sh (REPAIRS_LIST=...) and by
+# phoenix/phoenix-full-run.sh. Change the order only with a test run: some files build on others.
+#
+# NOT in this list, and why:
+#   99  removes roles product ruled to COMPLETE (154) and keeps on doubt what product ruled to remove (156)
+#   120 replaced by 144, 145 and 146 (product: a lead or admin without member gets member)
+#   125 free plan for spaces with no plan: only after product has answered (guard 126)
+#   130 new handle for packs that share one: replaced by 143 (the empty twins are deleted)
+#   97  whiteboard body clean-up: HELD
+#
+# --- first run, 2026-12-01
+45-b3-repair.sql
+48-b4-repair.sql
+52-c3-repair.sql
+54-c4-repair.sql
+57-c7-repair.sql
+60-b1-repair.sql
+61-b2-repair.sql
+100-a6-associate-repair.sql
+117-open-request-of-member-repair.sql
+122-subspace-visibility-repair.sql
+139-user-self-repair.sql
+# --- agreed by product 2026-12-03: role definitions, packs, organization leads
+58-c8-repair.sql
+94-a1-repair.sql
+98-admin-list-repair.sql
+143-empty-pack-twin-delete.sql
+144-organization-lead-complete.sql
+# --- 2026-12-03: admin or lead of an L0 space gets member; lead of a subspace gets member
+145-top-space-admin-lead-complete.sql
+146-user-lead-complete.sql
+# --- 2026-12-03: member and lead lists of subspaces (point 3)
+105-member-lead-list-repair.sql
+# --- 2026-12-04: the small findings
+150-user-start-credential-complete.sql
+152-tagset-empty-twin-delete.sql
+# --- 2026-12-04: product answers. 110 invitee rights; 154 member of the L1 above; 155 subspaces without collaboration
+110-invitee-right-repair.sql
+154-subspace-member-complete.sql
+155-space-without-collaboration-delete.sql
+# --- 2026-12-04: product "remove all": roles in a subspace of a user who is not member of the L0 space
+156-subspace-role-without-top-space-remove.sql
