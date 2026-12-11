@@ -65,6 +65,39 @@ Fill in each file with the values of its cluster.
 | `PHX_PRIVATE_DIR` | Private folder on your machine. Must be outside the kit. Use one folder per environment |
 | `PHX_DB_PREFIX` | Every database the run makes must start with this: `distill_prod_` on phoenix, `distill_acc_` on acceptance |
 
+## Step 0: the source database
+
+The copy reads a database, not a backup file. So a backup is first restored into a database of its own, next to the
+live one, by a person. The live database is not touched. This step is not scripted: where the backups are and how
+they reach the pod differs per environment.
+
+1. Bring the backup file into the database pod, on the data volume. How: the way of the environment.
+
+```bash
+<the command of the environment that puts the backup file into the pod>
+```
+
+2. Create the source database and restore into it. The name must not be the live one.
+
+```bash
+kubectl --context <context> -n <namespace> exec <workload> -- createdb -U <user> alkemio_src_YYYYMMDD
+```
+
+```bash
+kubectl --context <context> -n <namespace> exec <workload> -- pg_restore -U <user> --no-owner -d alkemio_src_YYYYMMDD <path of the backup file in the pod>
+```
+
+3. Check that it holds data. The two numbers must not be 0.
+
+```bash
+kubectl --context <context> -n <namespace> exec <workload> -- psql -U <user> -d alkemio_src_YYYYMMDD -At -c 'select (select count(*) from "user"), (select count(*) from space)'
+```
+
+4. Put the name into the settings file: `PHX_SOURCE_DB=alkemio_src_YYYYMMDD`.
+
+A source that is the live database works too, since it is only read. But a live database that was cleaned before
+gives a run that shows little: use a backup from before the cleaning.
+
 ## Before the run: guards on the source, and the pairs file
 
 The copy needs to know which files live whiteboards show, so that it keeps them. That list is the pairs file.
@@ -214,13 +247,56 @@ the script. Nothing of that file is kept.
 `runs/` is in `.gitignore`. Dumps and the reject list are never committed and never leave the cluster or the
 private folder without a decision of a person.
 
+## After the run: the side databases
+
+The run checks the platform database. The other databases of the data set (chat, login, tokens, assistant, file
+backup, office documents) are checked against the new database with one more guard run. It only reads. The side
+databases must be in the same Postgres, restored the way of step 0 if they are not there.
+
+```bash
+cd ..
+```
+
+```bash
+export PSQL="kubectl --context <context> -n <namespace> exec -i <workload> -- psql -U <user>"
+```
+
+```bash
+./run-guards.sh <LABEL>-side <NEW> <synapse_db> <kratos_db> <hydra_db> <assistant_db> <filebackup_db> <wopi_db>
+```
+
+```bash
+./66-guard-summary.py <LABEL>-side --mode distilled --source <source-label> --only FAIL
+```
+
+## After the run: the hand-over
+
+The hand-over state is the dump after the repairs: `<PHX_DUMP_DIR>/<NEW>-repaired-state.dump` in the pod. It is the
+database before the authorization reset. Whoever takes it on (a reset, a migration) starts from this file or from
+the database `NEW` itself.
+
+The dump holds personal data. It leaves the pod only on a decision of a person, and never into a repository.
+
+1. Take its checksum in the pod, and give the checksum with the file.
+
+```bash
+kubectl --context <context> -n <namespace> exec <workload> -- sha256sum <PHX_DUMP_DIR>/<NEW>-repaired-state.dump
+```
+
+2. Hand it over the way the receiver asks for. If the receiver reads the same Postgres, nothing has to be moved:
+   give the database name `NEW` and the checksum.
+
+3. Give with it, as counts only: the copy report (`69-report.txt`), the line `applied <n> of <n>, stopped 0`, and
+   the failing guard lines if there are any.
+
 ## What is not in the run
 
 | Not included | Why |
 |---|---|
 | Authorization reset | The distiller ends before it. On the acceptance flow it is step 4 of `../87-distill-flow.sh` |
 | Switch of an environment | Asked, approved and made by a person. See `../89-switch-gate.sh` |
-| The side databases (chat, login, tokens, assistant, file backup, office documents) | The guards of this run read the platform database only. Run `../run-guards.sh` with the side databases as a separate step |
+| The side databases (chat, login, tokens, assistant, file backup, office documents) | The guards of this run read the platform database only. See "After the run: the side databases" |
+| The restore of a backup into the source database | Differs per environment. See "Step 0" |
 | Repairs 99, 120 and 130 | Replaced by product rulings: 154 and 156, 144 to 146, and 143 |
 | Repair 125, free plan for spaces with no plan | Waits for an answer of product. Guard 126 shows whether the question exists on the data |
 | Any change to files without a bucket, or to file bodies | Kept exactly as stored |
