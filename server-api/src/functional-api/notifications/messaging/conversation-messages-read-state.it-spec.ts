@@ -78,7 +78,9 @@ describe('Conversation-message notifications — read state cancels the digest (
       expect(text).toContain(`${three.displayName} (3)`);
       expect(text).not.toContain(one.displayName);
       expect(text).not.toContain(two.displayName);
-      expect(mails[0].links.filter(l => l.includes('/?chat=')).every(l => l.includes(chatLink(roomThree))), JSON.stringify(mails[0].links)).toBe(true);
+      const chatLinks = mails[0].links.filter(l => l.includes('/?chat='));
+      expect(chatLinks, JSON.stringify(mails[0].links)).not.toHaveLength(0);
+      expect(chatLinks.every(l => l.includes(chatLink(roomThree))), JSON.stringify(mails[0].links)).toBe(true);
     }, 480_000);
   });
 
@@ -98,6 +100,9 @@ describe('Conversation-message notifications — read state cancels the digest (
       expect(mails.map(m => m.subject)).toEqual([`${three.displayName} sent you a message`]);
       expect(mails[0].receivedMs - said.sentMs, 'the new digest came before a quiet period of its own').toBeGreaterThanOrEqual(w.direct.email.quiet * 1_000 - EARLY_MARGIN_MS);
       expect(await chatMails(partial, partialSince)).toHaveLength(2);
+      // One more quiet period has passed since the first case: the reader still has no mail, the control still one.
+      expect((await chatMails(reader, readerSince)).map(m => m.subject)).toEqual([]);
+      expect(await chatMails(control, readerSince)).toHaveLength(1);
     }, 480_000);
   });
 });

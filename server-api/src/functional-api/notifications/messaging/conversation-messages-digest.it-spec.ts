@@ -9,6 +9,12 @@
  *
  * Running, on the direct e-mail track (both scenarios are started together and share one quiet period, about
  * 5 minutes for the file): the burst of five and the two counterparts.
+ *
+ * "Exactly ONE" is read once more when the digest of a control has arrived: a recipient written to after both
+ * scenarios. The server takes the digests that are due one at a time, in the order they fall due
+ * (TakeDueNotificationDigest in server-go internal/adapter/postgres/sqlc/notification_timing.sql.go), so when the
+ * control's is in the mail sink, every digest armed by the two scenarios has gone out. A digest armed anew could only
+ * come a further quiet period later; no message is sent that could arm one, and the file does not wait that long.
  * Written and skipped, PHOENIX GAP: the two groups and the two tracks (the group e-mail window is 20 minutes) and the
  * max-delay cap (30 minutes).
  */
@@ -35,18 +41,27 @@ let firstRoom = '';
 let secondRoom = '';
 let bothSince: Mark;
 
+/** The control: one message to a recipient of its own, sent after everything else. */
+let tail: Named;
+let tailSince: Mark;
+/** Waits for the control's digest: by then every digest armed before it has gone out. */
+const allSent = () => chatMailed(tail, tailSince, 1, waitMs);
+
 beforeAll(async () => {
-  [burstSender, burstRecipient, first, second, both] = await Promise.all(['Burster', 'Bursted', 'Firstpeer', 'Secondpeer', 'Bothpeers'].map(named));
-  await mailMe(burstRecipient, both);
+  [burstSender, burstRecipient, first, second, both, tail] = await Promise.all(['Burster', 'Bursted', 'Firstpeer', 'Secondpeer', 'Bothpeers', 'Tailcontrol'].map(named));
+  await mailMe(burstRecipient, both, tail);
   w = await windows();
   waitMs = digestWaitMs(w.direct.email);
   [burstRoom, firstRoom, secondRoom] = [await directChat(burstSender, burstRecipient), await directChat(first, both), await directChat(second, both)];
+  const tailRoom = await directChat(burstSender, tail);
 
   bothSince = mark();
   await say(first, firstRoom, 2);
   await say(second, secondRoom, 3);
   burstSince = mark();
   burstLastSentMs = (await say(burstSender, burstRoom, 5)).sentMs;
+  tailSince = mark();
+  await say(burstSender, tailRoom);
 });
 
 describe('Conversation-message notifications — debounce & digest (R4)', () => {
@@ -60,13 +75,17 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
       expect(mails[0].receivedMs - burstLastSentMs, 'the digest came before the quiet period was over').toBeGreaterThanOrEqual(w.direct.email.quiet * 1_000 - EARLY_MARGIN_MS);
       expect(mailText(mails[0])).toContain(`${burstSender.displayName} (5)`);
       expect(mails[0].links.some(l => l.includes(chatLink(burstRoom))), JSON.stringify(mails[0].links)).toBe(true);
+
+      // Still exactly one once the control's digest, armed after the burst, has arrived.
+      await allSent();
+      expect((await chatMails(burstRecipient, burstSince)).map(m => m.subject)).toEqual([`${burstSender.displayName} sent you 5 messages`]);
     }, 480_000);
   });
 
   describe('US1-AS8: unread from two counterparts aggregates into ONE per-recipient email', () => {
     test('ONE email lists both counterparts with their own counts, not one email per conversation', async () => {
-      // Read after the burst's digest, which was armed later: by then every mail of this scenario is there.
-      await chatMailed(burstRecipient, burstSince, 1, waitMs);
+      // Read after the control's digest, which was armed last: by then every mail of this scenario is there.
+      await allSent();
       const mails = await chatMailed(both, bothSince, 1, waitMs);
 
       expect(mails.map(m => m.subject)).toEqual(['5 new messages from 2 people']);

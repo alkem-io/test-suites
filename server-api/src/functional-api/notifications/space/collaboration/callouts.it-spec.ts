@@ -128,15 +128,17 @@ describe('Notifications - post', () => {
       // counted with the two publications.
       callout = await draft(t.l0, ADMIN);
       members = others(t.seated, t.l0Admin);
+      // Both publications are made here, so that either case below can be run on its own. Exactly one row each after
+      // the first publication: the draft told nobody.
+      await setStatus(callout, PostEvent.PUBLISH, t.l0Admin.actor, true);
+      for (const who of withAdmin(ga.inapp, members, [])[0]) await toldInApp(who, callout.since, PUBLISHED, [t.l0.id, callout.id], 1);
+      await setStatus(callout, PostEvent.UNPUBLISH, t.l0Admin.actor);
+      await setStatus(callout, PostEvent.PUBLISH, t.l0Admin.actor, true);
     });
 
     // The space admin publishes what the platform admin drafted, so the platform admin is told like the other members.
     test('GA create DRAFT -> PUBLISHED -> DRAFT -> PUBLISHED space callout - HM(7) get notifications on PUBLISH event only', async () => {
       const [told, notTold] = withAdmin(ga.inapp, members, [t.l0Admin, t.outsider]);
-      await setStatus(callout, PostEvent.PUBLISH, t.l0Admin.actor, true);
-      for (const who of told) await toldInApp(who, callout.since, PUBLISHED, [t.l0.id, callout.id], 1);
-      await setStatus(callout, PostEvent.UNPUBLISH, t.l0Admin.actor);
-      await setStatus(callout, PostEvent.PUBLISH, t.l0Admin.actor, true);
       // Exactly two: one per publication, none for the draft and none for the unpublication in between.
       for (const who of told) {
         const rows = await toldInApp(who, callout.since, PUBLISHED, [t.l0.id, callout.id], 2);

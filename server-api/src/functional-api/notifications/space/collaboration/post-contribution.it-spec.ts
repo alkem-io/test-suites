@@ -202,7 +202,9 @@ describe('Notifications - post', () => {
     beforeAll(async () => {
       muted = others(t.seated, t.witness);
       await switchRows(muted, KINDS, false);
-      c = await contribute(t.l2, t.l2Admin.actor, t.l2Admin);
+      // A member contributes, not the admin of the legacy title: the admin, with both rows off, is then left out for
+      // its settings alone — as contributor it would be left out anyway (NTF-15), whatever the server made of them.
+      c = await contribute(t.l2, t.l2Member.actor, t.l2Member);
       // The witness, a member whose row is on, proves the contribution was delivered.
       audience = { members: [t.witness], admins: [] };
     });

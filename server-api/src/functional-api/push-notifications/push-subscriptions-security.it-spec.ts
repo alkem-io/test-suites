@@ -187,8 +187,11 @@ describe('Push Subscriptions - Endpoint registered by a second user', () => {
     const idsOfB = (await getMyPushSubscriptions(b())).data!.viewer.pushSubscriptions.map(s => s.id);
     expect(idsOfB).not.toContain(bId);
     expect(idsOfB).not.toContain(aId);
-    // B cannot remove what is now A's.
-    await unsubscribeFromPushNotifications(aId, b());
-    expect((await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions.map(s => s.id)).toContain(aId);
+    // B cannot remove what is now A's: the request is not carried out and A's subscription stays switched on (a
+    // switched-off one stays listed, so being listed alone would not show it).
+    const foreign = await unsubscribeFromPushNotifications(aId, b());
+    expect(foreign.error ?? foreign.data?.unsubscribePush === false).toBeTruthy();
+    const after = (await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions.find(s => s.id === aId);
+    expect(after?.status.toUpperCase()).toBe('ACTIVE');
   });
 });

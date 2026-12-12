@@ -28,8 +28,12 @@ import { eventually, mailsWith, mark, MAIL_WAIT_MS, named, rowsAbout, toldInApp,
  *
  * EVERY new discussion mails every registered user of the stack. The creation and comment cases therefore share two
  * discussions and four comments, made once (`world`): discussion A by the platform admin persona and B by the QA
- * persona, on each a comment by its creator and then one by the other persona. The later comment is the control of the
- * earlier one's silence. The personas' settings are read, never written: a persona is expected to be told on exactly
+ * persona, on each a comment by its creator and one by the other persona. A comment sent later is the control of an
+ * earlier one's silence. The comment mail does not name the comment or its author, so the four comments are sent in an
+ * order that tells the two mails of a discussion apart (`buildWorld`): on A the creator's own comment comes first and
+ * its mail count is read before the other persona comments; on B the other persona's comment comes first and its mail
+ * is there before the creator comments.
+ * The personas' settings are read, never written: a persona is expected to be told on exactly
  * the channels it has on. Two throwaway users stand for "a user with the row on" (`reader`, in-app switched on too)
  * and "a user with the rows off" (`muted`).
  *
@@ -83,14 +87,19 @@ type World = {
   channels: Record<string, Record<string, Channels>>;
   a: Discussion;
   b: Discussion;
-  /** On A: the creator's own comment, then the other persona's. The same on B. */
+  /** In the order sent: the creator's own comment on A, the other persona's on B, the creator's own on B, the other persona's on A. */
   ownA: Comment;
-  otherA: Comment;
-  ownB: Comment;
   otherB: Comment;
+  ownB: Comment;
+  otherA: Comment;
   /** Per discussion id: the "new discussion" mails and the "new comment" mails seen for the two personas and the two users. */
   creationMails: Record<string, Seen>;
   commentMails: Record<string, Seen>;
+  /**
+   * Per discussion id: the comment mails its creator held when only ONE comment had been made on it and its mail was
+   * due — on A the creator's own comment (0 expected), on B the other persona's (1 expected).
+   */
+  firstCommentMails: Record<string, number>;
 };
 
 /** How long the copies of one discussion may take to go through the mail sink, and the pause that ends them. */
@@ -133,7 +142,7 @@ const buildWorld = async (): Promise<World> => {
   await setPrefs(reader, { [CREATED]: { email: true, inapp: true } });
   await setPrefs(muted, { [CREATED]: { email: false, inapp: false, push: false }, [COMMENTED]: { email: false, inapp: false, push: false } });
   const [gaId, qaId] = [await TestUserManager.id(GA), await TestUserManager.id(QA)];
-  const channels = { [GA]: await channelsOf(GA, gaId), [QA]: await channelsOf(QA, qaId) };
+  const channels: World['channels'] = { [GA]: await channelsOf(GA, gaId), [QA]: await channelsOf(QA, qaId) };
   const start = async (author: TestUser, by: string): Promise<Discussion> => {
     const since = mark();
     const made = await discussion(author);
@@ -151,18 +160,28 @@ const buildWorld = async (): Promise<World> => {
   creationMails[a.id] = await watchCopies(createdSubject(a), a.since, watched, reader);
   const b = await start(QA, qaId);
   creationMails[b.id] = await watchCopies(createdSubject(b), b.since, watched, reader);
+  const firstCommentMails: Record<string, number> = {};
+  const held = (creator: TestUser, d: Discussion) => async () => (await mailsWith(creator, d.since, commentSubject(d))).length;
+  /** Waits for the one comment mail of `creator` about `d` (when it has the channel on; the cases fail on what is missing). */
+  const mailed = async (creator: TestUser, d: Discussion) => {
+    if (channels[creator][COMMENTED].email) await eventually(held(creator, d), 1, MAIL_WAIT_MS, 2_000).catch(() => undefined);
+  };
+  // The mail does not say which comment it is about, so the order does. One worker sends the mail of the whole stack
+  // in the order of the events: once the mail of a later comment is there, the mail of an earlier one would be too.
   const ownA = await comment(a, GA, gaId);
-  const otherA = await comment(a, QA, qaId);
-  const ownB = await comment(b, QA, qaId);
   const otherB = await comment(b, GA, gaId);
-  // The comment mails are read before a later case starts another discussion. A creator's own comment was sent before
-  // the other persona's, so once the creator holds a mail, a mail for their own comment would be there as well.
-  for (const [d, creator] of [[a, GA], [b, QA]] as const) {
-    const mailed = async () => (await mailsWith(creator, d.since, commentSubject(d))).length;
-    if (channels[creator][COMMENTED].email) await eventually(mailed, 1, MAIL_WAIT_MS, 2_000).catch(() => undefined);
-    commentMails[d.id] = await countMails(commentSubject(d), d.since, watched);
-  }
-  return { reader, muted, gaId, qaId, channels, a, b, ownA, otherA, ownB, otherB, creationMails, commentMails };
+  // B has one comment so far, the other persona's: its creator's one mail is about that comment …
+  await mailed(QA, b);
+  firstCommentMails[b.id] = await held(QA, b)();
+  // … and it was sent after the creator's own comment on A, the only comment on A so far.
+  firstCommentMails[a.id] = await held(GA, a)();
+  const ownB = await comment(b, QA, qaId);
+  const otherA = await comment(a, QA, qaId);
+  // The comment mails are read before a later case starts another discussion. The other persona's comment on A is the
+  // last of the four: once its mail is there, a mail for the creator's own comment on B would be there as well.
+  await mailed(GA, a);
+  for (const d of [a, b]) commentMails[d.id] = await countMails(commentSubject(d), d.since, watched);
+  return { reader, muted, gaId, qaId, channels, a, b, ownA, otherB, ownB, otherA, creationMails, commentMails, firstCommentMails };
 };
 
 let built: Promise<World> | undefined;
@@ -202,11 +221,14 @@ const expectCreationMails = (w: World, d: Discussion) => {
 };
 
 /**
- * By e-mail, the comments on a discussion (as read when the world was made): the creator holds exactly one mail — for
- * the other persona's comment, not for their own, which was sent before it — and nobody else holds any.
+ * By e-mail, the comments on a discussion (as read when the world was made): the creator holds exactly one mail, and
+ * it is for the other persona's comment, not for their own — `ownFirst` says which of the two was sent first, and so
+ * how many mails the creator held when it was the only comment (`buildWorld`). Nobody else holds any.
  */
-const expectCommentMails = (w: World, d: Discussion, creator: TestUser) => {
-  expect(w.channels[creator][COMMENTED].email, `${creator} has the e-mail channel on: without it this case has no control`).toBe(true);
+const expectCommentMails = (w: World, d: Discussion, creator: TestUser, ownFirst: boolean) => {
+  // Both personas: the mail of the one is the control of the other's silence.
+  for (const persona of [GA, QA]) expect(w.channels[persona][COMMENTED].email, `${persona} has the e-mail channel on: without it this case has no control`).toBe(true);
+  expect(w.firstCommentMails[d.id], ownFirst ? "after the creator's own comment alone" : "after the other persona's comment alone").toBe(ownFirst ? 0 : 1);
   const seen = w.commentMails[d.id];
   expect(seen.get(creator), creator).toBe(1);
   for (const who of [creator === GA ? QA : GA, w.reader, w.muted] as Recipient[]) expect(seen.get(who)).toBe(0);
@@ -220,12 +242,12 @@ const expectCommentTold = async (w: World, c: Comment, creator: TestUser) => {
 };
 
 /**
- * Nobody is told in-app about `own`, the creator's comment on their own discussion — read once the creator has the
- * row about `control`, the other persona's comment sent after it on the same discussion.
+ * Nobody is told in-app about `own`, the creator's comment on their own discussion — read once `told`, the creator
+ * of the discussion `control` is on, has the row about `control`: a comment by the other persona, sent after `own`.
  */
-const expectCommentSilent = async (w: World, own: Comment, control: Comment, creator: TestUser) => {
-  expect(w.channels[creator][COMMENTED].inapp, `${creator} has the in-app channel on: without it this case has no control`).toBe(true);
-  await toldInApp(creator, control.since, COMMENTED, [control.message, control.on.id]);
+const expectCommentSilent = async (w: World, own: Comment, control: Comment, told: TestUser) => {
+  expect(w.channels[told][COMMENTED].inapp, `${told} has the in-app channel on: without it this case has no control`).toBe(true);
+  await toldInApp(told, control.since, COMMENTED, [control.message, control.on.id]);
   for (const who of [GA, QA, w.reader, w.muted] as Recipient[]) expect(await rowsAbout(who, own.since, COMMENTED, own.message)).toEqual([]);
 };
 
@@ -278,7 +300,8 @@ describe('Notifications - forum discussions comment', () => {
   // As for GA above: the legacy assertion was no mail at all.
   test('QA send comment to own forum discussion - QA(1) get notifications', async () => {
     const w = await world();
-    await expectCommentSilent(w, w.ownB, w.otherB, QA);
+    // The control is the other persona's comment on A, the only comment sent after this one.
+    await expectCommentSilent(w, w.ownB, w.otherA, GA);
   });
 
   test('QA send comment to forum discussion created by GA - GA(1) get notifications', async () => {
@@ -286,12 +309,13 @@ describe('Notifications - forum discussions comment', () => {
     await expectCommentTold(w, w.otherA, GA);
   });
 
-  // Each discussion has two comments and its mail does not name the comment: exactly one mail per creator means the
-  // other persona's comment was mailed and the creator's own, sent before it, was not.
+  // Each discussion has two comments and its mail does not name the comment: which of the two was mailed is read
+  // from the count the creator held when the discussion had one comment only (none on A, where that was their own;
+  // one on B, where it was the other persona's), and exactly one at the end.
   test('comments on a forum discussion — the creator is e-mailed once, for the comment they did not write', async () => {
     const w = await world();
-    expectCommentMails(w, w.a, GA);
-    expectCommentMails(w, w.b, QA);
+    expectCommentMails(w, w.a, GA, true);
+    expectCommentMails(w, w.b, QA, false);
   });
 });
 
@@ -347,7 +371,7 @@ describe('Notifications - no notifications triggered', () => {
   // comment mail about the discussion — none for the creator's own comment, sent before it, and none to anyone else.
   test('GA send comment to own forum discussion - no notifications', async () => {
     const w = await world();
-    expectCommentMails(w, w.a, GA);
+    expectCommentMails(w, w.a, GA, true);
   });
 
   // The comment author is a throwaway with every comment_reply channel off (personas are never muted).

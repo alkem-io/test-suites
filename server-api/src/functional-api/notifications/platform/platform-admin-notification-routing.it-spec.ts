@@ -68,8 +68,20 @@ const holderOf = (role: string) => holders.get(role)!;
 /** The operators: a second holder of the role that may carry out the act, so "the operator" is not the only holder. */
 let rolesOperator: Holder;
 let usersOperator: Holder;
-/** The public space the platform admin persona makes in its case; the previews about a new space are about it. */
-let publicSpace = '';
+type OwnSpace = { id: string; name: string; since: Mark };
+let made: Promise<OwnSpace> | undefined;
+/**
+ * A PUBLIC top-level space created by the shared platform admin persona: the event of the delivery case of
+ * PLATFORM_ADMIN_SPACE_CREATED and the subject of two preview cases. Made once, by the first case that asks, so each
+ * of the three can be run on its own.
+ */
+const ownSpace = () =>
+  (made ??= (async () => {
+    const name = `routing-own-space-${UniqueIDGenerator.getID()}`;
+    const since = mark();
+    const scenario = await TestScenarioFactory.createBaseScenario({ name, creator: OPERATOR, space: { audience: Audience.Public } });
+    return { id: scenario.space!.id, name, since };
+  })());
 /** role → the kinds its holder was seen to receive (filled by each event's case, read by the last case). */
 const received = new Map<string, Set<string>>();
 
@@ -303,11 +315,8 @@ describe('platform-admin notification routing', () => {
       const row = (await readNotificationPrefs(operator.id, OPERATOR)).platform_admin_space_created;
       expect(row?.email, 'the e-mail row of the shared platform admin persona is off: switch it back on by hand, a test never writes it').toBe(true);
 
-      const name = `routing-own-space-${UniqueIDGenerator.getID()}`;
+      const { name, since } = await ownSpace();
       const subject = `New space created - ${name} L0`;
-      const since = mark();
-      const made = await TestScenarioFactory.createBaseScenario({ name, creator: OPERATOR, space: { audience: Audience.Public } });
-      publicSpace = made.space!.id;
 
       for (const role of [PlatformRole.SUPPORT, PlatformRole.LICENSE_MANAGER]) {
         await eventually(async () => (await mailsLike(holderOf(role), since, subject)).length, 1, MAIL_WAIT_MS, 2_000);
@@ -321,7 +330,7 @@ describe('platform-admin notification routing', () => {
     // The fact is the creation of the space of the case above, told as if the throwaway Support holder had made it.
     test('the acting operator keeps e-mail and in-app and is left out of push only', async () => {
       const creator = holderOf(PlatformRole.SUPPORT);
-      const told = await wouldTell(spaceCreatedBy(publicSpace, creator.id));
+      const told = await wouldTell(spaceCreatedBy((await ownSpace()).id, creator.id));
 
       for (const channel of CHANNELS) expect(told[channel], `${channel}: the license manager`).toContain(holderOf(PlatformRole.LICENSE_MANAGER).id);
       for (const channel of CHANNELS) {
@@ -360,7 +369,7 @@ describe('platform-admin notification routing', () => {
       ['PLATFORM_ADMIN_USER_PROFILE_REMOVED', { routed: [PlatformRole.USERS_ADMIN], asker: TestUser.GLOBAL_ADMIN, fact: () => profileRemovedBy(someone.id, usersOperator.id) }],
       [
         'PLATFORM_ADMIN_SPACE_CREATED',
-        { routed: [PlatformRole.SUPPORT, PlatformRole.LICENSE_MANAGER], fact: async () => spaceCreatedBy(publicSpace, (await TestUserManager.user(OPERATOR)).id) },
+        { routed: [PlatformRole.SUPPORT, PlatformRole.LICENSE_MANAGER], fact: async () => spaceCreatedBy((await ownSpace()).id, (await TestUserManager.user(OPERATOR)).id) },
       ],
     ];
 

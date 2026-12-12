@@ -326,9 +326,14 @@ describe('Volume control — email suppression (US3)', () => {
 
   /**
    * The window cannot be shortened from a spec (it is the purpose's registry value), so this case lasts as long as
-   * the window: 300 s in the seed. It does not sleep through it: a member removes and re-adds their reaction every
-   * 25 s — each time a genuine new reaction, proven by its in-app row — until one of them is mailed. That mail must
+   * the window: 300 s in the seed. It does not sleep through it: every 25 s a member removes and re-adds their
+   * reaction — each time a genuine new reaction, proven by its in-app row — until one of them is mailed. That mail must
    * not come before the window is over and must come once it is.
+   *
+   * Two members take the rounds in turn, so that a mail can be tied to the reaction that caused it: the subject names
+   * the reactor, and a mail that reaches the sink only after the next round has begun names the other member. It is
+   * then not taken for the mail of that next round, and it makes a third mail on the callout, which fails the case.
+   * Within one member's mails, the cause is their last reaction sent before the sink received the mail.
    */
   test(
     'US3-AS2 — after the window elapses, a new reaction produces a new leading email',
@@ -343,19 +348,29 @@ describe('Volume control — email suppression (US3)', () => {
       // The window opens when the first reaction is taken in, a moment after `opened`, and a later reaction is
       // judged when it is taken in, a moment after it was sent: allow for those two moments.
       const SLACK_MS = 5_000;
+      const probes = [b, c].map(who => ({ who, sent: [] as number[] }));
       let renewedAfter: number | undefined;
-      for (let round = 1; renewedAfter === undefined && Date.now() < opened + quietMs + 60_000; round++) {
-        await unreacts(callout, b);
-        const sent = Date.now();
-        await reacts(callout, b, 'rocket');
-        await told(publisher, callout, b, round);
-        const arrived = await vi
-          .waitFor(async () => expect(await mailsOf(publisher, callout, b)).toHaveLength(1), { timeout: 25_000, interval: 2_500 })
-          .then(
-            () => true,
-            () => false
-          );
-        if (arrived) renewedAfter = sent - opened;
+      for (let round = 0; renewedAfter === undefined && Date.now() < opened + quietMs + 60_000; round++) {
+        const { who, sent } = probes[round % probes.length];
+        await unreacts(callout, who);
+        sent.push(Date.now());
+        await reacts(callout, who, 'rocket');
+        await told(publisher, callout, who, sent.length);
+        const mails = await vi
+          .waitFor(
+            async () => {
+              const found = await mailsOf(publisher, callout, who);
+              expect(found).toHaveLength(1);
+              return found;
+            },
+            { timeout: 25_000, interval: 2_500 }
+          )
+          .catch(() => undefined);
+        if (!mails) continue;
+        // A second of margin, as for a mark: the mail sink stamps on receipt.
+        const cause = sent.filter(at => at - 1_000 <= mails[0].receivedMs).pop();
+        expect(cause, `the mail about ${who.firstName} came after a reaction of ${who.firstName}`).toBeDefined();
+        renewedAfter = (cause as number) - opened;
       }
 
       expect(renewedAfter, 'a reaction after the window was mailed').toBeDefined();

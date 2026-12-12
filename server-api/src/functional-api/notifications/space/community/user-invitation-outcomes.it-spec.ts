@@ -172,5 +172,8 @@ describe('User Space invitations — the invitee is the actor (notifications#356
     // The co-admin has been told, so the acceptance has been delivered.
     await toldInApp(coAdmin, since, OUTCOME, [space.id, invitee.id, requestId]);
     expect(await rowsAbout(invitee, since, OUTCOME, space.id, invitee.id)).toEqual([]);
+    // The same by e-mail: the co-admin has the "accepted" mail, the invitee has none.
+    await toldByMail(coAdmin, since, outcomeSubject(invitee, 'accepted', space));
+    expect(await mailsLike(invitee, since, 'the invitation to')).toEqual([]);
   });
 });

@@ -7,7 +7,12 @@
  * and a message from a bot never notifies.
  *
  * Running, on the direct e-mail track (one quiet period, about 5 minutes for the file): the non-member and the
- * sender. Both are read from ONE message, after the digest of the member who must be told has arrived.
+ * sender. Both are read from ONE message, after the digest of the member who must be told has arrived AND after the
+ * digest of a control: a recipient of their own whom the sender writes to after that message. The server takes the
+ * digests that are due one at a time, in the order they fall due (TakeDueNotificationDigest in server-go
+ * internal/adapter/postgres/sqlc/notification_timing.sql.go), so when the control's is in the mail sink, a digest
+ * armed for the outsider or for the sender by the earlier message would have gone out before it. The negatives are
+ * not watched for the maximum delay (1800 s in the seed): nothing is sent that could arm a later digest.
  * Written and skipped, PHOENIX GAP: the removed member (group track, two 20-minute windows), the switched-off push
  * (push cannot be observed) and the bot sender (a spec cannot make a virtual contributor post).
  */
@@ -20,20 +25,29 @@ import { chatMailed, chatMails, digestWaitMs, directChat, groupChat, mailMe, say
 let a: Named;
 let b: Named;
 let d: Named;
+/** The control: A writes to it in a chat of its own, after the message to B. */
+let tail: Named;
 let since: Mark;
+let tailSince: Mark;
 let waitMs = 0;
 
-/** The digest of the member, which every negative below is read after. */
-const memberTold = async (): Promise<Mail[]> => chatMailed(b, since, 1, waitMs);
+/** The digest of the member, once the control's has arrived as well: every negative below is read after both. */
+const memberTold = async (): Promise<Mail[]> => {
+  await chatMailed(b, since, 1, waitMs);
+  await chatMailed(tail, tailSince, 1, waitMs);
+  return chatMails(b, since);
+};
 
 beforeAll(async () => {
-  [a, b, d] = await Promise.all(['Asender', 'Bmember', 'Doutsider'].map(named));
+  [a, b, d, tail] = await Promise.all(['Asender', 'Bmember', 'Doutsider', 'Tailcontrol'].map(named));
   // The sender and the outsider have the channel on as well: they are left out for who they are, not by their settings.
-  await mailMe(a, b, d);
+  await mailMe(a, b, d, tail);
   waitMs = digestWaitMs((await windows()).direct.email);
-  const room = await directChat(a, b);
+  const [room, tailRoom] = [await directChat(a, b), await directChat(a, tail)];
   since = mark();
   await say(a, room);
+  tailSince = mark();
+  await say(a, tailRoom);
 });
 
 describe('Conversation-message notifications — negative matrix', () => {
