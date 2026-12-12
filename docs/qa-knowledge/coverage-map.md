@@ -408,7 +408,7 @@ _Searched 2026-11-12, branch `qa/w2-journey-10` off `origin/develop` @ `ef405cc0
 | "Receive direct messages to my organisation" email toggled in the UI persists across reload, reads back, is honoured, toggles back | **None** (US2-AS6 in `organization-space-invitations` covers a different row on a shared persona) | `contact-leads/us2-organisation-message-setting.spec.ts` › N1-1..N1-3 |
 | Space "Contact Leads" → one 1:1 chat per lead, none to a non-lead | **None** end to end (client and server unit tests only) | `contact-leads/us3-contact-space-leads.spec.ts` › C3-1 (`@local-stack`) |
 | Direct-message digest mail per lead after Contact Leads | **None** | `us3-contact-space-leads.spec.ts` › C3-2 (`@local-stack`) |
-| Legacy lead email (`sendMessageToCommunityLeads`) | API only; **no UI caller left** | server-api `notifications/space/communication/user-to-community-leads-*.it-spec.ts` |
+| Legacy lead email (`sendMessageToCommunityLeads`) | API only; **no UI caller left** | none: the 18 stub cases in server-api `notifications/space/communication/user-to-community-leads-*.it-spec.ts` were removed on 2026-12-10 (the new server has no handler for the message to leads, and no UI calls it) |
 
 **Search again with:** `git grep -n -E "sendMessageToOrganization|sendMessageToCommunityLeads|sendDirectMessageToUsers|Contact Leads|adminMessageReceived|sent a message to your" <ref> -- client-web/src server-api/src/functional-api lib/src/scenario ':!lib/src/core/generated'`.
 

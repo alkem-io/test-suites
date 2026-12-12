@@ -26,6 +26,7 @@ afterAll(async () => {
 });
 
 describe('Organization email invitation — the unregistered invitee is emailed (US2-AS1, US2-AS7, US3-AS1)', () => {
+  // Reported fixed by server-go #26 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
   // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): `invite(<organization>, { emails })` answers SENT and the
   // request is listed, but nothing is sent: the server's delivery table gets no row for the invitation or for its
   // resend, and no mail reaches the address. Core's only fixed e-mail invitation is
@@ -35,6 +36,9 @@ describe('Organization email invitation — the unregistered invitee is emailed 
   // e-mail invitation below is the control that mail to an unregistered address flows.
   // The invitation is cancelled in afterAll and the organization is never deleted (an open e-mail invitation on a
   // deleted organization stalls the invitation queue).
+  // Skipped, waits on a decision (PR test-suites#802): server-go sends this mail with the subject
+  // "Invitation to associate with <organisation>"; the case expects the old platform's wording,
+  // "You are invited to join <organisation> on Alkemio". Un-skip with the ruled wording.
   test.skip('one email on the organization template: subject names the organization only, body names the inviter, the offered role, the escaped message and the invitations link; no in-app row; resend sends exactly one more', async () => {
     const org = await newOrganization();
     const email = `org-invitee-${uniqueId}@alkem.io`;

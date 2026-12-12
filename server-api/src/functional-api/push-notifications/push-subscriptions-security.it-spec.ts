@@ -6,6 +6,8 @@ import {
   pushSubscriptionTypeFields,
   subscribeToPushNotifications,
   unsubscribeFromPushNotifications,
+  validAuth,
+  validP256dh,
 } from './push-notifications.request.params';
 
 /**
@@ -25,35 +27,43 @@ beforeAll(async () => {
 const refused = (res: { error?: { errors: { code?: string }[] } }) => res.error?.errors[0]?.code;
 
 describe('Push Subscriptions - Input Validation', () => {
-  // PHOENIX DEFECT (seen 2026-12-03 and again 2026-12-08 on develop 78226a9): key length is not bounded (open
-  // F1/PSH-16): a 500-character key is stored and subscribePush answers {"subscribePush":{"status":"active",…}} with no
-  // error — while empty keys and non-HTTPS/private/file endpoints are refused VALIDATION (cases below).
-  test.skip('should reject oversized p256dh key', async () => {
-    const res = await subscribeToPushNotifications(
-      'https://fcm.googleapis.com/fcm/send/valid-oversized-test',
-      'A'.repeat(500),
-      'tBHItJI5svbpC7htN',
-      a()
-    );
+  // Key sizes are bound since server-go #46 (2026-12-11; register PSH-16): the public key is 65 bytes and the auth
+  // secret 16 bytes. In each case only the key under test is wrong: the endpoint and the other key are valid, so a
+  // VALIDATION answer can only come from that key. The first case is the control that such a request is accepted.
+  test('control: a subscription with a 65-byte key and a 16-byte auth secret is accepted', async () => {
+    const sub = generateFakePushSubscription('key-control');
+    const res = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, a());
+    expect(res.error).toBeUndefined();
+    expect(res.data!.subscribePush.status.toUpperCase()).toBe('ACTIVE');
+  });
+
+  test('should reject oversized p256dh key', async () => {
+    const sub = generateFakePushSubscription('p256dh-oversize');
+    const res = await subscribeToPushNotifications(sub.endpoint, 'A'.repeat(500), sub.auth, a());
     expect(refused(res)).toBe('VALIDATION');
   });
 
-  // PHOENIX DEFECT (seen 2026-12-03 and again 2026-12-08 on develop 78226a9): key length is not bounded (open
-  // F1/PSH-16): a 500-character key is stored and subscribePush answers {"subscribePush":{"status":"active",…}} with no
-  // error — while empty keys and non-HTTPS/private/file endpoints are refused VALIDATION (cases below).
-  test.skip('should reject oversized auth key', async () => {
+  test('should reject oversized auth key', async () => {
     const sub = generateFakePushSubscription('auth-oversize');
     const res = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, 'B'.repeat(500), a());
     expect(refused(res)).toBe('VALIDATION');
   });
 
+  test('should reject keys one byte off the Web Push sizes', async () => {
+    const sub = generateFakePushSubscription('key-boundary');
+    const bytes = (n: number) => Buffer.alloc(n, 4).toString('base64url');
+    for (const [p256dh, auth] of [[bytes(64), sub.auth], [bytes(66), sub.auth], [sub.p256dh, bytes(15)], [sub.p256dh, bytes(17)]]) {
+      expect(refused(await subscribeToPushNotifications(sub.endpoint, p256dh, auth, a())), `${p256dh.length}/${auth.length} characters`).toBe('VALIDATION');
+    }
+  });
+
   test('should reject empty p256dh key', async () => {
-    const res = await subscribeToPushNotifications('https://fcm.googleapis.com/fcm/send/empty-key-test', '', 'validAuth', a());
+    const res = await subscribeToPushNotifications('https://fcm.googleapis.com/fcm/send/empty-key-test', '', validAuth(), a());
     expect(refused(res)).toBe('VALIDATION');
   });
 
   test('should reject empty auth key', async () => {
-    const res = await subscribeToPushNotifications('https://fcm.googleapis.com/fcm/send/empty-auth-test', 'validP256dhKey', '', a());
+    const res = await subscribeToPushNotifications('https://fcm.googleapis.com/fcm/send/empty-auth-test', validP256dh(), '', a());
     expect(refused(res)).toBe('VALIDATION');
   });
 
@@ -72,14 +82,14 @@ describe('Push Subscriptions - Input Validation', () => {
   });
 
   test('should reject special characters in endpoint', async () => {
-    const res = await subscribeToPushNotifications('<script>alert("xss")</script>', 'validP256dhKey', 'validAuth', a());
+    const res = await subscribeToPushNotifications('<script>alert("xss")</script>', validP256dh(), validAuth(), a());
     expect(refused(res)).toBe('VALIDATION');
   });
 });
 
 describe('Push Subscriptions - SSRF / Endpoint Validation', () => {
   const rejects = (endpoint: string) => async () => {
-    const res = await subscribeToPushNotifications(endpoint, 'validP256dhKey', 'validAuth', a());
+    const res = await subscribeToPushNotifications(endpoint, validP256dh(), validAuth(), a());
     expect(refused(res)).toBe('VALIDATION');
   };
   test('should reject internal network endpoint (localhost)', rejects('http://localhost:8080/internal-service'));
@@ -134,43 +144,54 @@ describe('Push Subscriptions - Authorization Edge Cases', () => {
   });
 });
 
-describe('Push Subscriptions - Concurrent Subscription Cap', () => {
+describe('Push Subscriptions - Subscription Cap', () => {
   // PSH-10 (038 FR-008): "A person has at most 10 active browser subscriptions. One more removes the oldest."
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9, 4 runs of 4): 15 subscriptions sent at the same moment are all
-  // stored ACTIVE ("expected 15 to be less than or equal to 10"). The cap holds when they are sent one after another
-  // (push-subscriptions-lifecycle, 'should replace oldest subscription when exceeding max limit of 10'), so the check
-  // and the insert are not one step. The case ran un-skipped and red before this date.
-  test.skip('should enforce max 10 subscriptions under concurrent registration', async () => {
-    const capUser = await registerTestUser({ prefix: 'push-ccap' });
+  // Ruled on 2026-12-11 (CTO verdicts on the notification run): the limit holds for registrations made one after
+  // another. Registrations sent at the same moment can pass it, as on the old server; closing that needs a lock and
+  // was declined, so the concurrent case is dropped. The one-more-removes-the-oldest behaviour is in
+  // push-subscriptions-lifecycle ('should replace oldest subscription when exceeding max limit of 10').
+  test('should hold the limit of 10 for 15 registrations made one after another', async () => {
+    const capUser = await registerTestUser({ prefix: 'push-cap' });
     const actor = { session: capUser.session };
-    await Promise.all(
-      Array.from({ length: 15 }, (_, i) => {
-        const sub = generateFakePushSubscription(`concurrent-cap-${i}`);
-        return subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, actor, `Concurrent Device ${i}`);
-      })
-    );
-    const subs = (await getMyPushSubscriptions(actor)).data!.viewer.pushSubscriptions;
-    expect(subs.filter(s => s.status.toUpperCase() === 'ACTIVE').length).toBeLessThanOrEqual(10);
+    for (let i = 0; i < 15; i++) {
+      const sub = generateFakePushSubscription(`cap-${i}`);
+      const res = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, actor, `Device ${i}`);
+      expect(res.error, `registration ${i}`).toBeUndefined();
+    }
+    const active = (await getMyPushSubscriptions(actor)).data!.viewer.pushSubscriptions.filter(s => s.status.toUpperCase() === 'ACTIVE');
+    expect(active).toHaveLength(10);
+    // The ten that remain are the newest ten.
+    expect(active.map(s => s.userAgent).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `Device ${i + 5}`).sort());
   });
 });
 
-describe('Push Subscriptions - Cross-User Endpoint Hijack', () => {
-  // COULD NOT MAKE WORK: open ruling F2a (docs/qa/server-rebuild/knowledge/push-notifications.md PSH-09). Phoenix keeps
-  // legacy behaviour: user A subscribing B's endpoint gets B's subscription id (01a23d63-3789-…), the row moves to A
-  // (A lists it with userAgent "A") and B's list becomes []. Whether that is a hijack or "the device changed hands"
-  // is undecided, so the case cannot assert either outcome. NEEDS A RULING (F2a, Security Lead). Seen again 2026-12-08
-  // on develop 78226a9: A's subscribePush answers the very id B's subscription has.
-  test.skip('should not allow user A to hijack user B endpoint by subscribing to it', async () => {
-    const sub = generateFakePushSubscription('hijack-test');
+describe('Push Subscriptions - Endpoint registered by a second user', () => {
+  // Ruled on 2026-12-11 (CTO verdicts on the notification run; closes F2a / PSH-09): an endpoint is a per-device
+  // secret from the browser, so when another user subscribes with it the subscription moves to that user, as on the
+  // old server — a shared device switches accounts. The previous user no longer holds it.
+  test('an endpoint subscribed by user A after user B moves to A and leaves B', async () => {
+    const sub = generateFakePushSubscription('handover-test');
     const resB = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, b(), 'B device');
     const bId = resB.data!.subscribePush.id;
+    expect((await getMyPushSubscriptions(b())).data!.viewer.pushSubscriptions.map(s => s.id)).toContain(bId);
 
     const resA = await subscribeToPushNotifications(sub.endpoint, sub.p256dh, sub.auth, a(), 'A device');
-    // Either refused, or a separate row of A's: B's own subscription stays B's and stays listed for B.
-    if (!resA.error) expect(resA.data!.subscribePush.id).not.toBe(bId);
-    const bIds = (await getMyPushSubscriptions(b())).data!.viewer.pushSubscriptions.map(s => s.id);
-    expect(bIds).toContain(bId);
-    const aIds = (await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions.map(s => s.id);
-    expect(aIds).not.toContain(bId);
+    expect(resA.error).toBeUndefined();
+    const aId = resA.data!.subscribePush.id;
+
+    const ofA = (await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions;
+    const mine = ofA.find(s => s.id === aId);
+    expect(mine?.status.toUpperCase()).toBe('ACTIVE');
+    expect(mine?.userAgent).toBe('A device');
+    // B holds neither the old row nor the new one: no push for this device goes to B any more.
+    const idsOfB = (await getMyPushSubscriptions(b())).data!.viewer.pushSubscriptions.map(s => s.id);
+    expect(idsOfB).not.toContain(bId);
+    expect(idsOfB).not.toContain(aId);
+    // B cannot remove what is now A's: the request is not carried out and A's subscription stays switched on (a
+    // switched-off one stays listed, so being listed alone would not show it).
+    const foreign = await unsubscribeFromPushNotifications(aId, b());
+    expect(foreign.error ?? foreign.data?.unsubscribePush === false).toBeTruthy();
+    const after = (await getMyPushSubscriptions(a())).data!.viewer.pushSubscriptions.find(s => s.id === aId);
+    expect(after?.status.toUpperCase()).toBe('ACTIVE');
   });
 });

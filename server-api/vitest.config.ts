@@ -265,6 +265,22 @@ export default defineConfig({
           // workspace#080 Form response notifications, same rationale: its one
           // push case skips itself without the RabbitMQ management API.
           'src/functional-api/notifications/space/collaboration/form-response.it-spec.ts',
+          // Collaboration notifications written 2026-12-10 against server-go's
+          // handlers: callout published, comments, contributions (posts and
+          // whiteboards). The callout-reactions file is left out on purpose:
+          // one of its cases waits out the 300 s e-mail window.
+          'src/functional-api/notifications/space/collaboration/callouts.it-spec.ts',
+          'src/functional-api/notifications/space/collaboration/callout-comments.it-spec.ts',
+          'src/functional-api/notifications/space/collaboration/posts-comment.it-spec.ts',
+          'src/functional-api/notifications/space/collaboration/post-contribution.it-spec.ts',
+          'src/functional-api/notifications/space/collaboration/wb-contributions.it-spec.ts',
+          // Applications, joins, organisation mention and message, written the
+          // same day. forum-discussions stays out: every discussion it creates
+          // mails every user on the environment.
+          'src/functional-api/notifications/space/community/application.it-spec.ts',
+          'src/functional-api/notifications/space/community/join-community.it-spec.ts',
+          'src/functional-api/notifications/organization/mention-organization.it-spec.ts',
+          'src/functional-api/notifications/organization/user-to-organization.it-spec.ts',
           'src/functional-api/notifications/organization/associate-email-invitation.it-spec.ts',
           // workspace#065: the live twin of the platform-admin routing table.
           // It reads the STORED platform policy, so it is the nightly probe

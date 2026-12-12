@@ -76,6 +76,7 @@ describe('Notifications - Space creation', () => {
   });
 });
 
+// Reported fixed by server-go #43 (CTO verdicts, 2026-12-11): the skip is off since that date. What was seen before:
 // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a new top-level space that is not PUBLIC is announced only to
 // the few people who can already read it. The server's delivery table held 4 "New space created" e-mails for each
 // default-audience space made that day (the platform admin and holders of a role that reads all content) against 95
@@ -84,7 +85,7 @@ describe('Notifications - Space creation', () => {
 // Support and the Platform License Manager are told about every new top-level space. The control is a PUBLIC space
 // made right after.
 describe('Notifications - Space creation (non-public space)', () => {
-  test.skip('Space created (not public) - Platform Support(1), Platform License Manager(1) still get notifications', async () => {
+  test('Space created (not public) - Platform Support(1), Platform License Manager(1) still get notifications', async () => {
     const since = Date.now() - 1_000;
     const name = `space-created-closed-${uniqueId}`;
     await TestScenarioFactory.createBaseScenario({ name, space: {} });
