@@ -21,7 +21,7 @@ What changed so the 21 files could join the nightly (audit: `docs/qa/server-rebu
 | `cannot-access-other-user-account-settings` (3.3), `cannot-access-other-user-membership-settings` (2.5) | **Un-skipped.** The "[BUG]" skips expected the pre-CRD "We are redirecting you / Go now" interstitial; develop's `useUserSettingsAccessGuard` replaces the URL with the user's profile (same CRD flow as 5.2) | Exact redirect to `/user/<other>` + their h1 (positive) + no `Account` tab / no "Open user settings" link |
 | `view-another-user-profile-public-view` (1.2) | **Un-skipped.** The case found nothing because of a test-side gap: SPACE_ADMIN is ADMIN of the seeded Space, so the Space lists under **Leading**, not "Member Of" (`useFilteredMemberships`), and `rolesUser` needs only the platform `READ_USERS` every registered user holds. The product question the skip named (should other users see a user's memberships at all?) is **still open**. The assertion is the provisional default; see the 1.2 amendment | h1 + the Space under "Leading" + no settings link |
 | `view-own-account-settings` (3.1) | **Un-skipped.** "todo: the user should be a host" was a set-up gap: the global admin now creates a Space on SPACE_ADMIN's own account (deleted in `afterAll`). The pre-CRD intro text is gone on develop and no longer asserted | `/settings/account` + the four section titles + the created Space listed |
-| `view-organization-profile-public` › Unauthenticated (4.2) | Still `test.skip` on **alkem-io/client-web#10433** (open; `useOrganization` still skips `rolesOrganization` without `READ_USERS`). The expected step "the hosted Space is listed" is restored under the skip instead of being commented out | — |
+| `view-organization-profile-public` › Unauthenticated (4.2) | **Runs since 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11): the anonymous visitor sees the Lead Spaces tab again. Before: `test.skip` on **alkem-io/client-web#10433** (open; `useOrganization` still skips `rolesOrganization` without `READ_USERS`). The expected step "the hosted Space is listed" is restored under the skip instead of being commented out | — |
 
 Not decided without a live run: after leaving the L2 (13.3) the user is still a member of the parent L1, yet the About preview was observed to offer no Apply/Join; the assertion stays out (comment in the spec) until a live run says whether that is a defect.
 
@@ -1495,7 +1495,7 @@ Based on the comprehensive test plan above, the following scenarios are **P1 pri
 | #   | Scenario                                                          | Status | Test File                                                                 |
 | --- | ----------------------------------------------------------------- | ------ | ------------------------------------------------------------------------- |
 | 9   | **4.1** - View Organization Profile - Public                      | ✅     | `view-organization-profile-public.spec.ts`                                |
-| 10  | **4.2** - View Organization Profile - Unauthenticated             | ⏸️     | `view-organization-profile-public.spec.ts` (skipped on alkem-io/client-web#10433) |
+| 10  | **4.2** - View Organization Profile - Unauthenticated             | ✅     | `view-organization-profile-public.spec.ts` (un-skipped 2026-12-11; was skipped on alkem-io/client-web#10433) |
 | 11  | **4.3** - View Organization Profile - As Admin                    | ✅     | `view-organization-profile-as-admin.spec.ts`                              |
 | 12  | **5.1** - View Organization Account Settings - As Admin           | ✅     | `view-organization-account-settings-as-admin.spec.ts`                     |
 | 13  | **5.2** - Cannot Access Organization Account Settings - Non-Admin | ✅     | `cannot-access-organization-account-settings-non-admin.spec.ts`           |
@@ -1737,3 +1737,14 @@ Based on the comprehensive test plan above, the following scenarios are **P1 pri
 - **Category 11**: 3 scenarios (0 implemented)
 - **Category 12**: 22 scenarios (0 implemented)
 - **Category 13**: 4 scenarios (0 implemented)
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| MB-AS | `memberships/view-organization-account-settings-as-admin.spec.ts` › View Organization Account Settings - As Admin | passes live |
+| MB-PA | `memberships/view-organization-profile-as-admin.spec.ts` › View Organization Profile - As Admin | passes live |
+| MB-PubA | `memberships/view-organization-profile-public.spec.ts` › View Organization Profile - Public (Authenticated Non-Admin) | passes live |
+| MB-PubU | `memberships/view-organization-profile-public.spec.ts` › View Organization Profile - Unauthenticated | passes live since 2026-12-11 (was kept skipped — client-web#10433) |

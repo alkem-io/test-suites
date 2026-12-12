@@ -293,15 +293,9 @@ test.describe.serial('US1 — Recognise a contributor from the card', () => {
     );
   });
 
-  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): the card shows one list, not the FR-004 merge.
-  // Ben's skills are [Urban Planning, Sustainability] and his keywords [sustainability, " ", Mobility,
-  // URBAN PLANNING, Water, Energy]; Phoenix serves both lists (`contributorDetails { actor { ... on User
-  // { skills keywords } } }`), the card shows "Urban Planning, Sustainability" where FR-004 has
-  // "Urban Planning, Sustainability, Mobility, Water, Energy" (run c10). The mapper takes `skills` alone
-  // (contributorCollectionDataMapper.ts `'tags' in actor ? actor.tags : 'skills' in actor ? actor.skills : []`)
-  // and the card query asks an organization for `tags` only, never `capabilities`.
-  // Record: contributors-port-notes.md, D4.
-  test.skip('US1-AS3 — the card shows the merged, deduplicated tag list in order: skills then keywords for people, keywords then capabilities for organizations (CLIENT DEFECT: the card shows skills only / keywords only, never the merge)', async ({
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the card shows the FR-004 merge again (it showed skills alone
+  // for a person and keywords alone for an organization; contributors-port-notes.md, D4, fixed).
+  test('US1-AS3 — the card shows the merged, deduplicated tag list in order: skills then keywords for people, keywords then capabilities for organizations', async ({
     page,
   }) => {
     const col = await openCollection(page);
@@ -348,12 +342,9 @@ test.describe.serial('US1 — Recognise a contributor from the card', () => {
     expect(api[P.orgMany].associatesCount).toBe(3);
   });
 
-  // CLIENT DEFECT (2026-12-07, local stack, client 60a2f211f): a virtual contributor's card shows no tags.
-  // The helper VC's keywords are [Assistant, Research] and Phoenix serves them (`... on Agent { keywords }`
-  // in `contributorDetails`), but the card query's ContributorCard fragment selects nothing for an Agent, so
-  // the tag row is absent: expected pills ["Assistant", "Research"], received none (run c11). The tagline
-  // ("Answers questions about this space.") does render. Record: contributors-port-notes.md, D4.
-  test.skip('US1-AS5 — a virtual contributor shows its tagline and tags, no location row and no bottom line (CLIENT DEFECT: the card never asks for a virtual contributor\'s keywords)', async ({
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): a virtual contributor's card shows its keywords again
+  // (contributors-port-notes.md, D4, fixed).
+  test('US1-AS5 — a virtual contributor shows its tagline and tags, no location row and no bottom line', async ({
     page,
   }) => {
     const col = await openCollection(page);

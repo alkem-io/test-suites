@@ -2,6 +2,8 @@
 
 > **Status:** Draft · **Depth:** Standard (storage contract + download access; files move to the file container in the rebuild), capped at the journey: 6 cases · **Source:** `docs/qa/server-rebuild/plan.md` § W2 row 11; client-net audit rows N2, N3, N4 and § 4 item 27; issue alkem-io/test-suites#721
 
+> **On server-go (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11):** RF-1 runs and passes again (D-3 and D-4 below are fixed); RF-2 stays skipped on the wording of the refusal (D-5).
+>
 > **On Phoenix (2026-12-07):** MG-1 and MG-2 run and pass. RF-1 and RF-2 are skipped on two product defects (D-3, D-4 below). MA-1 and MA-2 were not revisited. Everything below this note describes the suite as designed against the legacy server, except the section *Phoenix port* at the end, which says what changed.
 
 There is no diff. The basis is the plan, the audit, and product source read at client-web `origin/develop` @ `25ded1467` and server `origin/develop` @ `e120d25a1`. In the CRD client a callout is a **Post**. Before this suite **no browser test uploaded a file reference, a media-gallery image or a chat attachment** (audit N2/N3/N4 ABSENT). The storage API area (`server-api/…/storage/`) covers uploads and the document-access matrix over the API only. The `comment-images` forge walks (`client-web/tests/`) send images in comments, but never read the stored file back.
@@ -159,7 +161,7 @@ Run against the Phoenix local stack (phoenix `78226a9`, client-web `60a2f211f`),
 |---|---|---|
 | MG-1 | passes | two runs; grant and PUT 201; one image with the uploaded alt text and the published file id; `image/png` at the uploaded pixel size for `space.admin` and `space.member`; 403 for `non.space` |
 | MG-2 | passes | two runs; "Unsupported file type" shown, no image added; the control PNG is the only image |
-| RF-1 | skipped, D-3 then D-4 | no "Attach file" in Edit Post. With D-3's read answered by hand in a probe, every step passes except the two that D-4 breaks: the stored reference and the rendered link are `https:///api/files/<id>`. The file itself is stored once on the post and served byte-identical to `space.admin` and `space.member`, and refused (403) to `non.space` |
+| RF-1 | **runs since 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11); on 2026-12-07: skipped, D-3 then D-4 | no "Attach file" in Edit Post. With D-3's read answered by hand in a probe, every step passes except the two that D-4 breaks: the stored reference and the rendered link are `https:///api/files/<id>`. The file itself is stored once on the post and served byte-identical to `space.admin` and `space.member`, and refused (403) to `non.space` |
 | RF-2 | skipped, D-3 (D-5 behind it) | no "Attach file" in Edit Post. With D-3's read answered by hand, every step passes except the toast wording (D-5): the grant is refused with `MIME_NOT_ALLOWED`, the URL stays empty, nothing is stored, the control PDF uploads, and after Discard only the control is stored |
 | MA-1, MA-2 | not revisited | `@local-stack`, outside the nightly. The written skip reason was stale: the client now sends a chat attachment to Matrix media (`POST /_matrix/media/v3/upload`), and the walk still waits for the legacy route |
 

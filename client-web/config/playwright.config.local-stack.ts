@@ -16,11 +16,12 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  * top of the usual .env:
  *
  *   HARNESS_POSTGRES_* / HARNESS_REDIS_*   loopback DB access (lib optional-infra):
- *     subspaces-callout US2-AS6, organization-user-associates US3-AS9 and US7-AS6
+ *     subspaces-callout US2-AS6
+ *     (organization-user-associates US3-AS9 and US7-AS6 were dropped on server-go: test-suites#799)
  *   RABBITMQ_MANAGEMENT_ENDPOINT/_USER/_PASSWORD   queue publish counters:
  *     contribution-notify-switch US2-AS1 (task path)
- *   PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS (<= 120, set on the SERVER too):
- *     organization-email-invitations US3-AS3
+ *   organization-email-invitations US3-AS3 (after the resend interval) is kept skipped: server-go's interval is a fixed
+ *   300 s in platform config (db/schema.sql:5967) with no override a walk can set (test-suites#799)
  *   Elasticsearch on the SERVER (ELASTICSEARCH_URL), re-ingested by the walk:
  *     explore-platform search count
  *   RABBITMQ_MANAGEMENT_* plus the nine MESSAGING_DIGEST_* variables (same
@@ -51,8 +52,6 @@ export default defineConfig(
         name: 'Local stack — loopback DB',
         testMatch: [
           '/subspaces-callout/us2-expanded-card-switch.spec.ts',
-          '/organization-user-associates/us3-apply-and-decide.spec.ts',
-          '/organization-user-associates/us7-pending-lists-integrity.spec.ts',
         ],
         grep: LOCAL_STACK_TAG,
         tier: 'long',

@@ -125,3 +125,27 @@ end to end. Languages, accessibility, unreadable and archived Spaces, and the
 cold-load title are not proven here.
 
 **Revision 2026-10-16 (QA):** FR-007 and US3-AS8 were red on every nightly since the merge of server#6649 (16:23 on 2026-10-09, after test-suites#663 merged at 15:24): both asserted that an organization admin may remove the organization's LEAD role directly, which the merged PR deliberately denies (self-removal extension is MEMBER-only; leaving is all-or-nothing). Re-aligned to the ruling, assertions strengthened, 13/13 green against the test environment on 2026-10-16. The status line above is unchanged; the plan still awaits QA lead review.
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| OSM-AS1 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS1 tab lists the Space and Subspace memberships | passes live |
+| OSM-AS2 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS2 search narrows by name and the filter splits Spaces from Subspaces | passes live |
+| OSM-AS3 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS3 nothing matches → No memberships found, Clear Filters resets | passes live |
+| OSM-AS4 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS4 organization with no memberships shows only the empty caption | passes live |
+| OSM-AS5 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS5 Lead role shows the Lead badge | passes live |
+| OSM-AS6 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS6 View Space opens the Space | passes live |
+| OSM-AS7 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS7 a plain associate is redirected to the public profile | passes live |
+| OSM-AS8t | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS8t the browser title names the tab (client-web#10415) — the legacy `.skip` is dropped, it is green | passes live |
+| OSM-AS8b | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS8b breadcrumb names the tab; no raw i18n keys | passes live |
+| OSM-AS9 | `organization-space-membership/us1-membership-tab.spec.ts` › OSM-AS9 skeleton while loading, never the empty caption before the rows (`V2OrganizationMembershipsTab`) | passes live |
+| OSM-U2-AS1 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS1 Leave Subspace opens a destructive confirmation… | passes live |
+| OSM-U2-AS2 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS2 Cancel changes nothing | passes live |
+| OSM-U2-AS3 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS3 confirming leaves only the Subspace chosen (and what is below it) | passes live |
+| OSM-U2-AS4 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS4 leaving the Space ends its Subspace memberships too | passes live |
+| OSM-U2-AS5 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS5 leaving a Space where the organization is Lead removes the Lead role too | passes live |
+| OSM-U2-AS6 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS6 a membership removed meanwhile reports an error, never success | kept skipped — CLIENT/SERVER CONTRACT GAP: `leave` answers VALIDATION and the tab shows the global toast |
+| OSM-U2-AS7 | `organization-space-membership/us2-org-leaves-space.spec.ts` › OSM-U2-AS7 a second submit is impossible while the leave is in flight (`V2Leave`) | passes live |

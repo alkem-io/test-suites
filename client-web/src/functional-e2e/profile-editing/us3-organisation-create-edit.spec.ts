@@ -2,9 +2,9 @@
 // W2 journey 7 (docs/qa/server-rebuild/plan.md § W2), an organisation created
 // by a non-admin user: who is offered "Create Organisation" (H1-1), the create
 // dialog (H1-2), editing what the creator then owns (H2-1), and two fields
-// the legacy dialog lost: the description (H1-2b, client defect R-7, which
-// the Phoenix client still has: DEFECT-10) and a reference (H1-3, legacy
-// server defect R-3, which Phoenix does not have).
+// the legacy dialog lost: the description (H1-2b, client defect R-7 /
+// DEFECT-10, kept since 2026-12-11) and a reference (H1-3, legacy server
+// defect R-3, which server-go does not have).
 //
 // The creator is a disposable user, granted Feature Organization Creator over
 // the API (the seeded `feature.orgcreator` persona would gain and lose an
@@ -12,11 +12,9 @@
 // H2-1 (edit the created organisation). H1-2b and H1-3 need only H1-1, and
 // each creates its own organisation after H1-2 has counted.
 //
-// Phoenix (2026-12-07): organisations can be created (createOrganization) and
-// the Organisations tab of User Settings is native, so H1-1 and H1-3 run.
-// H1-2 and H2-1 stay skipped: both walk the organisation's own pages, which
-// show the error page (DEFECT-1). H1-2b stays skipped for DEFECT-10. The
-// skips sit inside the test bodies so each report row carries its reason.
+// All five cases run (2026-12-11, server-go ccd5b48 / client-web d44a8b193):
+// the organisation's own pages open again (DEFECT-1, fixed 2026-12-10) and
+// the create dialog keeps the description (DEFECT-10).
 // Organisations the dialog creates are left in place (run-unique names).
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -310,20 +308,11 @@ test.describe('W2 journey 7 — an organisation created from User Settings', () 
     }
   });
 
-  // CLIENT DEFECT (DEFECT-10; the legacy record R-7 of the test plan, still unfiled, reproduced on the Phoenix
-  // client 60a2f211f, local stack 2026-12-07). Intermittent: with the skip lifted this case was red in 2 of 6 runs
-  // of this file. In a red run the browser's own createOrganization carried
-  // `blueprint.nodes[0].profile = {"display_name":"W2 Org Three <run>","description":""}` and the server stored
-  // `about.description = ""`; in a green run it carried `"description":"ORG DESC CREATE <run>\n"`. Cause, unchanged
-  // from legacy: the dialog's MarkdownEditor hands its value to the form only after `htmlToMarkdown()` resolves
-  // (src/crd/forms/markdown/useMarkdownEditorState.ts › `htmlToMarkdown(ed.getHTML()).then(…)`), so a Create clicked
-  // before then sends the form's empty description. Every other field of the dialog is H1-2. Skipped, never
-  // `test.fail`: drop the skip when the client keeps the description.
-  test("H1-2b a description typed in the create dialog is kept (reproduced client defect R-7, unfiled: the description is lost when Create is clicked before the editor's async markdown conversion resolves)", async () => {
-    test.skip(
-      true,
-      "CLIENT DEFECT (DEFECT-10): the create dialog sends an empty description when Create is clicked before the editor's async markdown conversion resolves (intermittent; legacy record R-7)"
-    );
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the description typed in the create dialog is kept
+  // (DEFECT-10, the legacy record R-7). It was intermittent on 2026-12-07 (red in 2 of 6 runs): a Create clicked before
+  // the editor's async markdown conversion resolved sent an empty description. If this case goes red again, that is
+  // the place to look (src/crd/forms/markdown/useMarkdownEditorState.ts).
+  test('H1-2b a description typed in the create dialog is kept', async () => {
     const page = creatorPage!.page;
     const desc = `ORG DESC CREATE ${RUN}`;
 

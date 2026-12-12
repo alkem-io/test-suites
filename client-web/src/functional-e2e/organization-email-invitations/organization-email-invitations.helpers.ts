@@ -1,17 +1,25 @@
 import {
   delay,
   invite,
+  readPlatformConfig,
   readRequests,
+  registerTestUser,
   RequestEvent,
   resendInvitation,
   respondToRequest,
+  setSetting,
   TestUser,
   TestUserManager,
   UniqueIDGenerator,
+  VerificationEvent,
   type GraphqlActor,
   type GraphqlResult,
+  type TestUserAccount,
 } from '@alkemio/tests-lib';
+import { setOrganizationVerification } from '@alkemio/tests-lib/domain/organizations';
+import { must } from '../helpers/lib-actor.helper';
 import { mailsTo, type MailItem } from '../helpers/mail.helper';
+import { createTestOrganization, type TestOrganization } from '../helpers/organization.helper';
 
 /**
  * Local GraphQL/mailbox helpers for the email invitation acceptance walks, ported to Phoenix.
@@ -210,3 +218,67 @@ export const decodeMailBody = (body: string | undefined): string =>
       .replace(/=([0-9A-F]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
     'latin1'
   ).toString('utf8');
+
+// ─── Restored from the pre-port helpers (test-suites#799, H-4) ─────────────
+
+/**
+ * The subject of the organization invitation mail. DEFECT-11: server-go sends no organization invitation mail
+ * (`notification_intake.sql:119` drafts it for a Space only), so there is no real subject to read yet. Until it is
+ * fixed this keeps the legacy wording (legacy us2 L83: "Invitation to associate with <org>"); TODO(DEFECT-11): read
+ * the subject the intake drafts and put it here, then un-skip the mail cases.
+ */
+export const organizationInvitationSubject = (organizationName: string) =>
+  `Invitation to associate with ${organizationName}`;
+
+/** The invitation entry link in an invitation mail (`/home?dialog=invitations`, the same one the Space mail carries). */
+export const invitationLinkFromMail = (body: string | undefined): string | undefined =>
+  decodeMailBody(body)
+    .match(/href="([^"]*dialog=invitations[^"]*)"/)?.[1]
+    ?.replace(/&amp;/g, '&');
+
+/** Registers a throwaway user at an address the walk invented (an invited-by-email address that then signs up). */
+export const registerUserAtAddress = (email: string, firstName: string): Promise<TestUserAccount> =>
+  registerTestUser({ email, name: { first: firstName, last: 'E2E' } });
+
+/** The invitations of a resource addressed to a registered user (actor rows), as `token` reads them. */
+export const listInvitations = async (resourceId: string, token: string) =>
+  ((await listRequestsRaw(resourceId, token)).data ?? []).filter(r => !!r.actor);
+
+/**
+ * An organization that admits users of `domain` on its own: the domain is on the record, a platform admin verifies
+ * it and the "matching domain may join" setting is on (`allow_domain_join`, `org_settings`).
+ */
+export const createDomainJoinOrganization = async (label: string, domain: string): Promise<TestOrganization> => {
+  const organization = await createTestOrganization({
+    displayName: `${label} ${runSuffix}`,
+    domain,
+  });
+  must(
+    await setOrganizationVerification(organization.id, VerificationEvent.Verify, TestUser.GLOBAL_ADMIN),
+    `verify ${organization.id}`
+  );
+  must(
+    await setSetting(organization.id, 'core', 'org_settings', { allow_domain_join: true }, TestUser.GLOBAL_ADMIN),
+    `allow domain join on ${organization.id}`
+  );
+  return organization;
+};
+
+/** The language the invite dialog can suggest: an eligible one that is not the default, read from the same config. */
+export const readEligibleLanguage = async (): Promise<{ eligible: string | undefined; all: string[] }> => {
+  const config = must(await readPlatformConfig(), 'platform config').config;
+  const all = (config.languages ?? []) as string[];
+  return { eligible: all.find(code => code !== config.defaultLanguage), all };
+};
+
+/** The endonyms the language select renders (crd-common `languages.<code>`). */
+export const LANGUAGE_ENDONYMS: Record<string, string> = {
+  bg: 'Български',
+  de: 'Deutsch',
+  en: 'English',
+  es: 'Español',
+  fr: 'Français',
+  nl: 'Nederlands',
+  pt: 'Português (Brasil)',
+  ua: 'Українська',
+};

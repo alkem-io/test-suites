@@ -100,6 +100,7 @@ Run against the Phoenix local stack (phoenix `78226a9`, client-web `60a2f211f`);
 
 - **Passing (9):** SL-03, SL-04, SL-05, SL-06, SL-07, TL-04a, TL-05, TL-07, TL-08 US2-AS3. TL-05 edits and deletes its template on Settings → Templates again; SL-06 reads the source template there again.
 - **Skipped with a reproduced defect (9):** SL-01, SL-02, SL-08, TL-01, TL-02, TL-03, TL-04b, TL-06, TL-08 US2-AS2. Each `test.skip` names its defect; un-skip when the defect is fixed.
+- **Update 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11): SL-01, SL-02, SL-08, TL-01, TL-02 and TL-03 run and pass (PX-CL-01, PX-CL-02 and PX-CL-03 no longer block them). Still skipped (3): TL-04b, TL-06, TL-08 US2-AS2.
 - **Skipped by decision (1):** TL-01b (`QA-PF-01`). The Multi-select badge is now rendered on the gallery card; the "Classifications" entry of the type filter is still absent (`TemplateTypeFilter.tsx` `ALL_TYPES`).
 
 | Finding | Side | What happens | Blocks |

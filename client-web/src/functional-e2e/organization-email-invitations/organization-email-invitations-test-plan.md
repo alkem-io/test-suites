@@ -45,3 +45,22 @@ Not covered anywhere in this repository, or covered only under a condition:
 | US2-AS1 — no push notification for the account-less recipient | **Partial** | In-app absence is asserted (`associate-email-invitation.it-spec.ts`). Push absence is not. |
 | FR-016 — resend refused for a record on a platform-level role set | **Not covered** (server unit spec only) | No spec creates a platform-level email invitation. |
 | US1-AS2 — the date column of the pending row | **Not covered** | The row's role, status and actions are asserted, but its date is not. |
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| E1-AS1 | `organization-email-invitations/us1-invite-by-email.spec.ts` › US1-AS1 … an organization admin who is not a platform admin sees all of them | passes live |
+| E1-AS2 / AS4 / AS7 | `organization-email-invitations/us1-invite-by-email.spec.ts` › US1-AS2 → AS4 → AS7 (three tests) | kept skipped — DEFECT-2 and DEFECT-11 |
+| E1-AS5 | `organization-email-invitations/us1-invite-by-email.spec.ts` › US1-AS5 a picked user, a new address, a registered address… | kept skipped — DEFECT-2 and DEFECT-11 |
+| E1-AS6 | `organization-email-invitations/us1-invite-by-email.spec.ts` › US1-AS6 with six admins an email invitation offering Admin… | kept skipped — DEFECT-2 |
+| E2-AS1 | `organization-email-invitations/us2-invitee-signup.spec.ts` › US2-AS1 / US2-AS7 exactly one mail reaches the address… | kept skipped — DEFECT-11 and DEFECT-2 |
+| E2-AS2a / AS2b | `organization-email-invitations/us2-invitee-signup.spec.ts` › US2-AS2 follow the link… / the invitation dialog opens in… (Dutch) | kept skipped — DEFECT-11 and DEFECT-2 |
+| E2-AS3 / AS4 | `organization-email-invitations/us2-invitee-signup.spec.ts` › US2-AS3 accepting makes the invitee an associate and an admin… / US2-AS4 registering succeeds… | kept skipped — DEFECT-2 |
+| E2-AS6 | `organization-email-invitations/us2-invitee-signup.spec.ts` › US2-AS6 the pending table shows the invitee by name… | kept skipped — DEFECT-2 |
+| E3-TR | `organization-email-invitations/us3-as1-two-rows.spec.ts` › US3-AS1: Resend A then B back-to-back… | kept skipped — DEFECT-11 and the throttle CLIENT GAP |
+| E3-AS1 | `organization-email-invitations/us3-resend.spec.ts` › US3-AS1: one click sends exactly one more email naming the resending admin… | kept skipped — DEFECT-11 and DEFECT-2 |
+| E3-AS3a | `organization-email-invitations/us3-resend.spec.ts` › US3-AS3: a second click on the same row is refused with the readable message… | kept skipped — DEFECT-11 and the throttle CLIENT GAP |
+| E3-AS3b | `organization-email-invitations/us3-resend.spec.ts` › US3-AS3: after the window the same address can be resent again (`@local-stack`) | kept skipped — ENVIRONMENT LIMIT (300 s) and DEFECT-11 |

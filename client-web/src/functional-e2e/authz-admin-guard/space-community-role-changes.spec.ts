@@ -103,11 +103,9 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
     await expect(memberDialogControls(dialog).admin).toBeChecked();
   });
 
-  // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): unticking Lead AND Admin in one dialog save
-  // re-grants Lead. The client sends two sequential `SetSpaceCommunityRoles` mutations, each built from the cached
-  // role list (useCommunityAdmin.ts:188 `changeRole` → `withRole(rolesOf(actorId), …)`): the second (admin off)
-  // still holds Lead in its stale list and writes it back. After save + reload the Lead box is checked.
-  spaceAdminTest.skip('1.4 Reverting both roles persists (CLIENT DEFECT: the second setRoles of one save is built from stale roles)', async ({ page }) => {
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): unticking Lead AND Admin in one dialog save no longer
+  // re-grants Lead (the second role write of the save used to be built from a stale role list).
+  spaceAdminTest('1.4 Reverting both roles persists', async ({ page }) => {
     await openSpaceCommunityTab(page, baseUrl, baseScenario.space.nameId);
     let dialog = await openMemberSettingsDialog(page, subjectName());
     await memberDialogControls(dialog).lead.uncheck();
@@ -125,8 +123,8 @@ spaceAdminTest.describe('Space Community — SPACE_ADMIN (P1)', () => {
 });
 
 globalSupportTest.describe('Space Community — GLOBAL_SUPPORT (P2 probe on the space surface)', () => {
-  // 1.4 (the UI revert) is skipped (CLIENT DEFECT above): put the subject back to a plain member over the API so
-  // 2.1 starts from the state it expects.
+  // Put the subject back to a plain member over the API so 2.1 starts from the state it expects, whatever 1.4
+  // (the UI revert) left.
   globalSupportTest.beforeAll(async () => {
     must(
       await setRoles(baseScenario.space.id, TestUserManager.users.qaUser.id, [SpaceRole.MEMBER], TestUser.SPACE_ADMIN),

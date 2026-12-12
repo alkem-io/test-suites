@@ -114,3 +114,15 @@ Techniques: **UC** use-case walk with the postcondition read back, **ST** state 
 | QA-PF-01 | [client-web#10125](https://github.com/alkem-io/client-web/issues/10125) — knowledge-base posts never render: `CalloutDetails` asks for the classification's `flow-state` tagset, which a knowledge-base callout does not have, and the server answers ENTITY_NOT_FOUND | 3.2, 3.3, 3.8 red at "listed in the KB feed" (their API halves pass) |
 | QA-PF-02 | pending — VC Settings: "Hide knowledge-base content from non-members" is bound to `knowledgeBaseContentVisible`, so ON exposes the content and OFF hides it | 3.7b skipped (red when unskipped) |
 | QA-PF-03 | pending — `/contributors` resolves on the server (`CONTRIBUTORS_EXPLORER`) but the CRD client has no route: endless "Loading" | none (no case uses it) |
+
+## Port to server-go — what runs now (test-suites#799, 2026-12-10)
+
+Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server-go `8483734` with client-web `65fec90`. Plan and per-case record: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`.
+
+| Case | Automated by | Result |
+|---|---|---|
+| OC-2.2 | `contributors-crud/organization-crud.spec.ts` › 2.2 the organisation admin updates the profile… | passes live |
+| OC-2.3 | `contributors-crud/organization-crud.spec.ts` › 2.3 the Account tab shows each resource block… | passes live |
+| OC-2.4 | `contributors-crud/organization-crud.spec.ts` › 2.4 the organisation admin removes an associate… | kept skipped — CLIENT DEFECT: the removal toast reads `{{name}} removed from the organisation` (client-web `useOrgAssociatesTabData.ts:234`) |
+| OC-2.5 | `contributors-crud/organization-crud.spec.ts` › 2.5 the organisation admin grants and then revokes Admin… | passes live |
+| OC-2.6 | `contributors-crud/organization-crud.spec.ts` › 2.6 the organisation admin turns off applications… | passes live |

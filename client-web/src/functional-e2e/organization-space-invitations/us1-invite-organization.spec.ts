@@ -412,14 +412,10 @@ spaceAdminTest.describe('US1-AS2..AS9 — space admin invite walk', () => {
     }
   );
 
-  // CLIENT GAP: the pending organisation row carries no Revoke button. SpaceSettingsCommunityView renders it only for
-  // `canRevoke`, which useCommunityTabData derives from `availableEvents.includes('CANCEL')` (upper case); Phoenix
-  // answers the Space admin ["cancel", "reject"] (lower case; MembershipRequests response captured on
-  // /<space>/settings/community, 2026-12-07), so `canRevoke` is always false. Through the API the revoke works:
-  // `respondToRequest(id, 'cancel')` as the Space admin answers state CANCELLED and the invitation leaves the
-  // organization admin's `viewer.pendingInvitations` (probed 2026-12-07). The ported walk is kept below.
-  spaceAdminTest.skip(
-    "US1-AS6: revoking a pending organization invitation removes it from the Space list and from the org admin's pending invitations (CLIENT GAP: no Revoke action on the pending organisation row — availableEvents case mismatch)",
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the pending organisation row carries its Revoke button
+  // again (the client matched the request's available events by upper-case name only, client-web#10799).
+  spaceAdminTest(
+    "US1-AS6: revoking a pending organization invitation removes it from the Space list and from the org admin's pending invitations",
     async ({ page }) => {
       await openMemberOrganizationsSection(page);
       const resultText = await inviteOrganizationViaDialog(page, orgAS6);

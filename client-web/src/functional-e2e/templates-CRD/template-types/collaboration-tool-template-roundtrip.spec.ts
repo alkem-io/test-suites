@@ -249,14 +249,9 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
     await expect(checkedChip(dialog, 'Responses')).toHaveAccessibleName('Documents');
   });
 
-  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f): the Templates page opens a collaboration-tool template for
-  // editing with a lossy prefill — useTemplatesManager.edit hands openEditCallout only the title, description, tags,
-  // framing chip and the comments switch, not the post's response type — so the Edit dialog shows NO chip checked
-  // under "Responses" for a template whose post stores response_kind 'document' with the office document types
-  // (read back over the API in beforeAll). "Find Template" reads the same template through
-  // loadCalloutTemplateFormValues and does preselect Documents (RT-2).
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the Edit dialog of a collaboration-tool template
+  // preselects the post's response type again (its prefill left "Responses" without a checked chip on 2026-12-07).
   test('RT-3 — the template Edit dialog shows Documents as the response type', async ({ page }) => {
-    test.skip(true, 'CLIENT DEFECT: the collaboration-tool template Edit dialog checks no chip under "Responses" for a template whose post accepts Documents (lossy prefill in useTemplatesManager.edit)');
     test.setTimeout(120_000);
     const dialog = await openEditTemplateDialog(page, NAMES.docSeeded);
     await expect(checkedChip(dialog, 'Responses')).toHaveAccessibleName('Documents');
@@ -295,13 +290,9 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
     expect(row.body?.content?.document?.can.edit).toBe(true);
   });
 
-  // CLIENT DEFECT (2026-12-07, client-web 60a2f211f) — same lossy prefill as RT-3: the Edit dialog of a captured
-  // Memo template shows the Memo chip checked and, where the memo with its "Open memo" button belongs, a spinner
-  // that never resolves (waited the whole 120 s budget); the template's post does hold the RICHTEXT document (read
-  // back over the API in beforeAll). The legacy cause this case was written for (alkem-io/server#6682) is gone with
-  // the old server; the case never gets as far as the memo editor.
+  // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the Edit dialog of a captured Memo template loads
+  // the memo and offers "Open memo" again (see RT-3; a spinner stayed there on 2026-12-07).
   test('MT-2 — the creator can type in the template\'s memo from its Edit dialog', async ({ page }) => {
-    test.skip(true, 'CLIENT DEFECT: the Edit dialog of a Memo collaboration-tool template never loads the memo — a spinner stays where "Open memo" belongs (lossy prefill in useTemplatesManager.edit)');
     test.setTimeout(120_000);
     const edit = await openEditTemplateDialog(page, NAMES.memoSeeded);
     await edit.getByRole('button', { name: /^Open memo$/i }).click();

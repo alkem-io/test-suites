@@ -155,10 +155,17 @@ const adminMailsTo = async (persona: Persona, form: SeededForm) =>
 // In-app
 // ---------------------------------------------------------------------------
 
-/** `persona`'s Form-response rows about the given response posts (a duplicate row counts twice). */
-const formInApp = async (persona: Persona, responseIds: string[]) =>
+/**
+ * `persona`'s Form-response rows about `form`, optionally only those naming `submitter` (a duplicate row counts
+ * twice). The row refers to the Form's own Post, not to the response (server-go#45), so rows of one Form are told
+ * apart by who submitted.
+ */
+const formInApp = async (persona: Persona, form: SeededForm, submitter?: Persona) =>
   (await inAppRows(users[persona].actor)).filter(
-    n => n.type === FORM_RESPONSE_PURPOSE && n.posts.some(id => responseIds.includes(id))
+    n =>
+      n.type === FORM_RESPONSE_PURPOSE &&
+      n.posts.includes(form.id) &&
+      (!submitter || n.actors.includes(users[submitter].id))
   );
 
 const contexts: BrowserContext[] = [];
@@ -176,7 +183,6 @@ async function openNotifications(page: Page) {
 let one: SeededForm; // SINGLE
 let multi: SeededForm; // MULTIPLE
 /** The response posts of `one`, in submission order. */
-const oneResponses: string[] = [];
 
 test.describe.configure({ mode: 'serial' });
 
@@ -216,20 +222,19 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
     browser,
   }) => {
     const marker = `US4-SECRET-ANSWER-${RUN}`;
-    oneResponses.push(await submit('m1', one, marker));
+    await submit('m1', one, marker);
 
     await expect.poll(async () => (await adminMailsTo('a2', one)).length, { timeout: MAIL_WAIT_MS }).toBe(1);
-    await expect.poll(async () => (await formInApp('a2', oneResponses)).length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(async () => (await formInApp('a2', one)).length, { timeout: 30_000 }).toBe(1);
 
-    // The row names the submitter and the Subspace by id and points at the response, a child of the Form's Post
-    // at a URL under the Form's (legacy: `payload.callout.framing.profile.url` was the Form's URL).
-    const [note] = await formInApp('a2', oneResponses);
+    // The row names the submitter and the Subspace by id and points at the Form's own Post (server-go#45; before
+    // that it pointed at the response, a child of that Post), which the admin can read at the Form's URL.
+    const [note] = await formInApp('a2', one);
     expect(note.actors).toEqual([users.m1.id]);
     expect(note.spaces).toEqual([fixture.subId]);
-    expect(note.posts).toEqual([oneResponses[0]]);
-    const response = must(await readPost(note.posts[0], users.a2.actor), 'read the response').post;
-    expect(response?.parentPost?.id).toBe(one.id);
-    expect(new URL(response?.url ?? '', BASE).toString().startsWith(`${one.url}/`)).toBe(true);
+    expect(note.posts).toEqual([one.id]);
+    const target = must(await readPost(note.posts[0], users.a2.actor), 'read the Form the row points at').post;
+    expect(new URL(target?.url ?? '', BASE).toString()).toBe(one.url);
 
     // The parent-Space-only admin hears nothing: deliveries are asynchronous, so hold both negatives over the
     // settle window.
@@ -244,11 +249,12 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
       ),
     ]);
 
-    // In-app is reachable in the UI: the bell panel lists one row attributed to the submitter. What the row says
-    // and where it leads is US4-AS1b.
+    // In-app is reachable in the UI: the bell panel lists one Form-response row attributed to the submitter. Other
+    // rows name the same person ("<name> joined <subspace>" since rows became sentences, client-web#10778), so the
+    // count is of the response row only. Which Form the row names and where it leads is US4-AS1b.
     const page = await signIn(browser, 'a2');
     const panel = await openNotifications(page);
-    await expect(panel.getByText(submitterName)).toHaveCount(1);
+    await expect(panel.getByText(`${submitterName} responded to the form`)).toHaveCount(1);
     await page.context().close();
   });
 
@@ -330,15 +336,14 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
     expect(body).not.toContain('US4-SECRET-ANSWER');
     expect(body).not.toContain('Alpha');
     // The in-app row carries ids only (US4-AS1 reads them): no answer text, no option label.
-    const [note] = await formInApp('a2', oneResponses);
+    const [note] = await formInApp('a2', one);
     expect(note.raw).not.toContain('US4-SECRET-ANSWER');
     expect(note.raw).not.toContain('Alpha');
   });
 
   test('US4-AS5 an admin who submits gets the receipt only', async () => {
-    const inAppBefore = (await formInApp('a2', oneResponses)).length;
-    const ownResponse = await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`);
-    oneResponses.push(ownResponse);
+    const inAppBefore = (await formInApp('a2', one)).length;
+    await submit('a2', one, `US4-A2-OWN-ANSWER-${RUN}`);
 
     // A2 gets the receipt.
     await expect
@@ -348,30 +353,29 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
       .toBe(1);
     // The other Subspace admin is told, by mail and in-app, and the row names A2 as the submitter.
     await expect.poll(async () => (await adminMailsTo('a3', one)).length, { timeout: MAIL_WAIT_MS }).toBe(2);
-    await expect.poll(async () => (await formInApp('a3', [ownResponse])).length, { timeout: 30_000 }).toBe(1);
-    expect((await formInApp('a3', [ownResponse]))[0].actors).toEqual([users.a2.id]);
+    await expect.poll(async () => (await formInApp('a3', one, 'a2')).length, { timeout: 30_000 }).toBe(1);
+    expect((await formInApp('a3', one, 'a2'))[0].actors).toEqual([users.a2.id]);
     // A2 is not: held over the settle window, A2 keeps the one admin mail of M1's response (US4-AS1), gets no
     // other mail about this Form beyond that and the receipt, and no in-app row for its own response.
     await Promise.all([
       staysAt(async () => (await adminMailsTo('a2', one)).length, 1),
       staysAt(async () => mailsAddressedTo(await mailsAbout(one), users.a2.email).length, 2),
-      staysAt(async () => (await formInApp('a2', oneResponses)).length, inAppBefore),
+      staysAt(async () => (await formInApp('a2', one)).length, inAppBefore),
     ]);
   });
 
   test('US4-AS7 MULTIPLE mode: three submissions -> three admin emails', async () => {
-    const multiResponses: string[] = [];
+    // One row per response. Each row points at the Form, so they cannot be told apart: the count is read after
+    // every submission, which rules out three rows for one response and none for the others.
     for (let i = 0; i < 3; i++) {
-      multiResponses.push(await submit('m1', multi, `US4-MULTI-SECRET-${RUN}-${i}`));
+      await submit('m1', multi, `US4-MULTI-SECRET-${RUN}-${i}`);
+      await expect.poll(async () => (await formInApp('a2', multi)).length, { timeout: 30_000 }).toBe(i + 1);
     }
     await expect.poll(async () => (await adminMailsTo('a2', multi)).length, { timeout: MAIL_WAIT_MS }).toBe(3);
-    await expect.poll(async () => (await formInApp('a2', multiResponses)).length, { timeout: 30_000 }).toBe(3);
-    // One row per response, none twice.
-    expect((await formInApp('a2', multiResponses)).map(n => n.posts[0]).sort()).toEqual([...multiResponses].sort());
     // No fourth (duplicate) delivery lands late on either channel.
     await Promise.all([
       staysAt(async () => (await adminMailsTo('a2', multi)).length, 3),
-      staysAt(async () => (await formInApp('a2', multiResponses)).length, 3),
+      staysAt(async () => (await formInApp('a2', multi)).length, 3),
     ]);
     const about = await mailsAbout(multi);
     expect(about.some(m => mailHtml(m).includes('US4-MULTI-SECRET'))).toBe(false);

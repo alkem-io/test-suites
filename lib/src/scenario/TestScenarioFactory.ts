@@ -43,6 +43,8 @@ export type ScenarioConfig = {
   name: string;
   /** Who creates (and hosts) the top-level space; default GLOBAL_ADMIN. Its account must hold the harness plan. */
   creator?: TestUser;
+  /** The account that hosts the top-level space; default the creator's own. It must hold the harness plan. */
+  account?: string;
   space?: ScenarioSpaceConfig;
 };
 
@@ -81,8 +83,8 @@ export const scenarioHandle = (name: string) =>
  * Builds a space tree with communities through the API, the way a user would.
  *
  * Phoenix differences that shape it:
- * - no organizations can be created yet, so the space is hosted on the creator's own account (default the
- *   admin persona, whose account gets the harness plan);
+ * - the space is hosted on `config.account` (an organization's account, see `seedOrganizationHostedScenario`), else on
+ *   the creator's own account (default the admin persona, whose account gets the harness plan);
  * - a top-level space admits members only by invitation/application/join, so personas are invited with their
  *   roles and accept; subspaces get direct role grants (members of the parent only);
  * - every persona of a deeper level is first brought into the levels above it;
@@ -94,7 +96,7 @@ export class TestScenarioFactory {
     const model: ScenarioModel = { name: config.name, creator };
     if (!config.space) return model;
     const creatorUser = await TestUserManager.user(creator);
-    model.space = await this.createLevel(config.name, config.space, 0, creator, { account: creatorUser.accountId }, []);
+    model.space = await this.createLevel(config.name, config.space, 0, creator, { account: config.account ?? creatorUser.accountId }, []);
     LogManager.getLogger().info(`[scenario] ${config.name}: ${model.space.url}`);
     return model;
   }

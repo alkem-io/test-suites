@@ -202,9 +202,10 @@ test.describe('Explore Alkemio Platform - Authenticated User Flow', () => {
       'true'
     );
 
-    // Verify empty state message (CRD: "No subspaces found").
+    // Verify empty state message. With no search or filter active the list reads "No subspaces yet"
+    // (client-web#10838); "No subspaces found" is kept for a search or filter that matches nothing.
     await expect(
-      page.getByRole('heading', { name: 'No subspaces found' })
+      page.getByRole('heading', { name: 'No subspaces yet' })
     ).toBeVisible();
   });
 

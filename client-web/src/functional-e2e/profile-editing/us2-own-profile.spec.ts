@@ -223,17 +223,8 @@ test.describe('My Profile Tab - View and Edit', () => {
   test('G2-3 skills and keywords go to their own tagsets and are replaced, not merged, down to none', async ({
     browser,
   }) => {
-    // PRODUCT DEFECT (DEFECT-5), reproduced 2026-12-07 (client 60a2f211f, Phoenix 78226a9): the public profile
-    // never shows a user's skills and keywords. Everything up to the viewer step passes on Phoenix: the Profile
-    // tab saves each set through `setLabels`, `User.skills` / `User.keywords` read back replaced (not merged), and
-    // the reloaded tab shows the chips. But `/user/<handle>` builds its Skills and Keywords groups from the About
-    // facets `core.skills` / `core.keywords` (client userPages/useUserPageRouteContext.ts), and Phoenix answers
-    // both with `value: null` for every viewer while `skills: ["skill-a-…","skill-c-…"]` is on the same node. The
-    // viewer sees About and Organisations only: no "Skills" heading, no chip.
-    test.skip(
-      true,
-      'PRODUCT DEFECT (DEFECT-5): the public profile shows no Skills / Keywords — it reads the About facets core.skills / core.keywords, which Phoenix answers null, while the saved labels are on User.skills / User.keywords'
-    );
+    // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the public profile shows a user's Skills and Keywords
+    // again (DEFECT-5, fixed).
     const page = selfPage!.page;
     const s1 = `skill-a-${RUN}`;
     const s2 = `skill-b-${RUN}`;
