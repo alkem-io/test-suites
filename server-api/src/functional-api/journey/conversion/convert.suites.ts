@@ -193,7 +193,8 @@ export const describePromotion = (title: string) =>
         const { member, lead, admin, invitee } = world.people;
         expect(rolesAfter.get(member.id)).toEqual(['member']);
         expect(rolesAfter.get(lead.id)).toEqual(['lead', 'member']);
-        expect(rolesAfter.get(admin.id)).toEqual(['admin', 'member']);
+        // The admin also administers the sub-subspace below, which gives `inviter` on the space above it (RS-32; server-go #106).
+        expect(rolesAfter.get(admin.id)).toEqual(['admin', 'inviter', 'member']);
         expect(rolesAfter.get(world.organization!.id)).toEqual(['member']);
         // Nobody else changed either; only the invitee's open invitation is gone.
         expect(without(rolesAfter, invitee.id)).toEqual(without(rolesBefore, invitee.id));

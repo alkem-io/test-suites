@@ -8,8 +8,12 @@
  * Phoenix: `requests(resource)` does not refuse a reader who has no right to the list. It answers without an error
  * and leaves out every row the reader may not see, so the oracle here is which rows come back, never "no error".
  * For an organisation the whole list goes to its admin, its owner and Platform Support; for a space, to its admins.
+ *
+ * Whoever may invite reads the open invitations, to avoid inviting the same person twice; that never covers the
+ * applications, which only the deciders read (legacy role-set `invitations` / `applications` guards). A subspace admin
+ * may invite into the space above only while that space allows it (`subspace_invites`, on by default; RS-32).
  */
-import { apply, invite, PlatformRole, TestUser, TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
+import { apply, invite, PlatformRole, TestUser, TestUserManager, updateSpaceSettings, type GraphqlActor } from '@alkemio/tests-lib';
 import { plainUser, platformUser, type Person } from '../../_support/platform-users';
 import { newSpace, seat, type SpaceRef } from '../../journey/conversion/move.support';
 import { newOrganization, personIn, requestsAs, type Org } from '../_support/organizations';
@@ -86,6 +90,7 @@ describe('Pending-list confidentiality — a public space and its subspace', () 
       subAdmin: await plainUser('pend-subadmin'),
       invitee: await plainUser('pend-spaceinvitee'),
       subInvitee: await plainUser('pend-subinvitee'),
+      applicant: await plainUser('pend-spaceapplicant'),
     };
     await seat(people.member, [l0, l1]);
     await seat(people.spaceAdmin, [l0], ['admin']);
@@ -93,10 +98,12 @@ describe('Pending-list confidentiality — a public space and its subspace', () 
     await seat(people.subInvitee, [l0]);
     expect((await invite(l0.id, { actors: [people.invitee.id] }, ADMIN)).data!.invite[0].outcome).toBe('SENT');
     expect((await invite(l1.id, { actors: [people.subInvitee.id] }, ADMIN)).data!.invite[0].outcome).toBe('SENT');
+    expect((await updateSpaceSettings(l0.id, { membership_policy: 'applications' }, ADMIN)).error).toBeUndefined();
+    expect((await apply(l0.id, people.applicant.id, [], people.applicant.actor)).error).toBeUndefined();
   });
 
-  test('a space admin reads the pending invitation of the space', async () => {
-    expect(await seenBy(l0.id, people.spaceAdmin.actor, people)).toEqual(['invitee:INVITED']);
+  test('a space admin reads the pending invitation and the pending application of the space', async () => {
+    expect(await seenBy(l0.id, people.spaceAdmin.actor, people)).toEqual(['applicant:NEW', 'invitee:INVITED']);
   });
 
   test('a plain member is shown none of it, in the space or in the subspace', async () => {
@@ -104,14 +111,33 @@ describe('Pending-list confidentiality — a public space and its subspace', () 
     expect(await seenBy(l1.id, people.member.actor, people)).toEqual([]);
   });
 
-  test('a subspace admin reads the pending invitation of the subspace, and none of the space above', async () => {
+  test('a subspace admin reads the pending invitation of the subspace', async () => {
     expect(await seenBy(l1.id, people.subAdmin.actor, people)).toEqual(['subInvitee:INVITED']);
-    expect(await seenBy(l0.id, people.subAdmin.actor, people)).toEqual([]);
+  });
+
+  // The space above lets subspace admins invite by default: they read its open invitation, never its application.
+  test('a subspace admin who may invite into the space above reads its pending invitation, not its application', async () => {
+    expect(await seenBy(l0.id, people.subAdmin.actor, people)).toEqual(['invitee:INVITED']);
+  });
+
+  test('a subspace admin reads nothing of the space above once it stops subspace admins inviting', async () => {
+    expect((await updateSpaceSettings(l0.id, { subspace_invites: false }, ADMIN)).error).toBeUndefined();
+    try {
+      expect(await seenBy(l0.id, people.subAdmin.actor, people)).toEqual([]);
+      // Their own subspace is not affected.
+      expect(await seenBy(l1.id, people.subAdmin.actor, people)).toEqual(['subInvitee:INVITED']);
+    } finally {
+      await updateSpaceSettings(l0.id, { subspace_invites: true }, ADMIN);
+    }
   });
 
   test('an invitee is shown their own invitation only', async () => {
     expect(await seenBy(l0.id, people.invitee.actor, people)).toEqual(['invitee:INVITED']);
     expect(await seenBy(l1.id, people.invitee.actor, people)).toEqual([]);
+  });
+
+  test('an applicant is shown their own application only', async () => {
+    expect(await seenBy(l0.id, people.applicant.actor, people)).toEqual(['applicant:NEW']);
   });
 
   test('a visitor is shown nothing', async () => {

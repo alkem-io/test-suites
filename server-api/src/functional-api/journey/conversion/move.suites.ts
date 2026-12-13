@@ -190,7 +190,9 @@ export const describeMoveCommunity = (title: string, shape: Shape) =>
       const { member, lead, admin, overlap } = world.people;
       expect(rolesBefore.get(member.id)).toEqual(['member']);
       expect(rolesBefore.get(lead.id)).toEqual(['lead', 'member']);
-      expect(rolesBefore.get(admin.id)).toEqual(['admin', 'member']);
+      // Where the moved space has a subspace, the admin administers that one too, which gives `inviter` on the space
+      // above it (RS-32; server-go #106).
+      expect(rolesBefore.get(admin.id)).toEqual(world.child ? ['admin', 'inviter', 'member'] : ['admin', 'member']);
       expect(rolesBefore.get(overlap.id)).toEqual(['member']);
     });
 
