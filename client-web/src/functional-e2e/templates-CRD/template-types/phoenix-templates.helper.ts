@@ -30,13 +30,14 @@ export const readSpaceTemplates = async (
  * A collaboration-tool template can be created from scratch on the Templates page again (re-checked 2026-12-13,
  * server-go 2a9ee18 + client-web c9d63ab99: 46 of the 71 callout-template cases pass). The 25 that do not fall in
  * the three groups below; each was run on its own that day and its cause has not been traced yet.
+ * They are tracked together as PXC-12 in the Phoenix Issue Register; a group's skip goes when its cases pass.
  */
 export const MEMO_FRAMING_TEMPLATE_GAP =
-  'NOT PASSING (2026-12-13, cause not traced): a template with Memo framing does not show its memo content in the template preview';
+  'NOT PASSING (2026-12-13, cause not traced): a template with Memo framing does not show its memo content in the template preview. Tracked as PXC-12 in the Phoenix Issue Register (https://claude.ai/artifact/XuRMXtLxThagnuxJ8XQYnv); remove this skip when the case passes.';
 export const MEMO_RESPONSE_TEMPLATE_GAP =
-  'NOT PASSING (2026-12-13, cause not traced): a template with Memos as responses does not open the default memo under its edited title';
+  'NOT PASSING (2026-12-13, cause not traced): a template with Memos as responses does not open the default memo under its edited title. Tracked as PXC-12 in the Phoenix Issue Register (https://claude.ai/artifact/XuRMXtLxThagnuxJ8XQYnv); remove this skip when the case passes.';
 export const WHITEBOARD_RESPONSE_TEMPLATE_GAP =
-  'NOT PASSING (2026-12-13, cause not traced): a template with Whiteboards as responses offers no "Clear default" in its defaults dialog';
+  'NOT PASSING (2026-12-13, cause not traced): a template with Whiteboards as responses offers no "Clear default" in its defaults dialog. Tracked as PXC-12 in the Phoenix Issue Register (https://claude.ai/artifact/XuRMXtLxThagnuxJ8XQYnv); remove this skip when the case passes.';
 
 /**
  * PHOENIX GAP + CLIENT GAP: a whiteboard template cannot be created. `createTemplate(kind: DOCUMENT)` answers
