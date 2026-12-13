@@ -86,11 +86,7 @@ test.describe('086 US4/US6 — adding a phase keeps the sidebar, replacing the f
     await teardownSubspaceFixture(fixture);
   });
 
-  // PHOENIX DEFECT (reproduced 2026-12-07): a phase added through Settings > Layout stores no sidebar. The client
-  // sends `upsertStage` without one and Phoenix seeds no default: the new stage reads back `settings.sidebar` = []
-  // instead of the generic list (intent, createPost, applicationButton, search, index). Everything before that
-  // assertion holds (the phase is appended, the others are untouched).
-  test.skip('S-14 — adding a phase appends it with the generic list and leaves the subspace sidebar unchanged (PHOENIX DEFECT: a new phase stores no sidebar)', async () => {
+  test('S-14 — adding a phase appends it with the generic list and leaves the subspace sidebar unchanged', async () => {
     const f = fixture!;
     const before = (await readPhases(f.alpha.id)).phases;
     expect(before[0].settings.sidebar).toEqual(SUBSPACE_DEFAULT_SIDEBAR);

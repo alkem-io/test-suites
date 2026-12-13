@@ -61,7 +61,6 @@ import {
   setOrganizationRoles,
   type TestOrganization,
 } from '../helpers/organization.helper';
-import { DEFECT_APPLICATION_NOTE_NOT_MAILED } from '../helpers/organization-skip-reasons';
 import { fillUpSignInPageElements, pressSignInButtonSignInPage } from '../identity-flows/signin-page-objects';
 import { baseUrl, openPersonaPage } from '../helpers/space-access.helper';
 import {
@@ -203,9 +202,8 @@ test.describe('U3-AS1 — a registered user with a domain mismatch applies from 
 // ─── US3-AS2 ────────────────────────────────────────────────────────────
 
 test.describe('U3-AS2 — every ADMIN is told; the pending table lists the applicant with the note', () => {
-  // The legacy case also asserted that the note is in the mail body. P-5 found that server-go's admin mail does not carry
-  // it (DEFECT_APPLICATION_NOTE_NOT_MAILED): that one assertion is kept, unweakened, in U3-AS2b below; everything else
-  // of the case runs here.
+  // The legacy case also asserted that the note is in the mail body; that one assertion lives in U3-AS2b below, and
+  // everything else of the case runs here.
   test('email/in-app land on both admins, the note not in the subject; View shows the note', async ({ browser }) => {
     test.setTimeout(180_000);
     // In-app: each admin holds `organization_associate_application` about THIS application (scoped to the organization
@@ -260,7 +258,6 @@ test.describe('U3-AS2c — the pending row offers the admin its decisions', () =
 
 test.describe('U3-AS2b — the note reaches the admins in the mail body', () => {
   test('the application mail to each admin carries the applicant\'s note in its body', async () => {
-    test.skip(true, DEFECT_APPLICATION_NOTE_NOT_MAILED);
     test.setTimeout(120_000);
     for (const admin of [adminA.email, adminOther.email, 'admin@alkem.io']) {
       const mails = (

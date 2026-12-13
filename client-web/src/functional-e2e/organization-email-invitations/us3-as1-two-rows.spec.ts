@@ -18,7 +18,6 @@ import { expect, test as baseTest } from '@playwright/test';
 import { TestUser } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { seedScenarioOrganization } from '../helpers/organization-seed.helper';
-import { alsoBlockedBy, CLIENT_GAP_THROTTLE, DEFECT_11 } from '../helpers/organization-skip-reasons';
 import type { OrganizationModel } from '../helpers/scenario.helper';
 import { tearDownWalk } from '../organization-user-associates/organization-user-associates.helpers';
 import {
@@ -49,7 +48,6 @@ baseTest.describe('us3-as1-two-rows', () => {
   orgAdminTest(
     'US3-AS1: Resend A then B back-to-back dispatches both; a second Resend on A is an error toast',
     async ({ page }) => {
-      orgAdminTest.skip(true, alsoBlockedBy(DEFECT_11, CLIENT_GAP_THROTTLE));
       orgAdminTest.setTimeout(300_000);
       await TestUserManager.ensure();
       // An organization on its own (no Space is needed): ORGANIZATION_ADMIN is its admin; the platform admin makes

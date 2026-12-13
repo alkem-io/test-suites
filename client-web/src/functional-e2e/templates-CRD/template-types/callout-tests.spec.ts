@@ -3,7 +3,11 @@
 
 import { expect, Page } from '@playwright/test';
 import { TestUser, TestUserManager } from '@alkemio/tests-lib';
-import { COLLABORATION_TOOL_FROM_SCRATCH_GAP } from './phoenix-templates.helper';
+import {
+  MEMO_FRAMING_TEMPLATE_GAP,
+  MEMO_RESPONSE_TEMPLATE_GAP,
+  WHITEBOARD_RESPONSE_TEMPLATE_GAP,
+} from './phoenix-templates.helper';
 import { createAuthenticatedSessionFixture } from '@src/functional-e2e/fixtures/authenticated-session.fixture';
 import { createCalloutTemplateData } from './forms/callout/callout-template-form.models';
 import { fillCalloutTemplateForm } from './forms/callout/callout-template-form';
@@ -234,13 +238,6 @@ const createAndVerifyCalloutTemplate = async (
 // | 58  | required short text + optional single choice | Form framing, Response None, Comments Off |
 
 test.describe.serial('Callout Templates', () => {
-  // Every case creates a collaboration-tool template FROM SCRATCH on the Space Settings → Templates page ("Add new →
-  // Create new"), then verifies and uses it. The page itself is on Phoenix's native operations now, but that one
-  // action is not served: createTemplate(kind: POST) without a source answers UNAVAILABLE, so the form's Save
-  // answers the toast "This action is not available yet." and the dialog stays open (seen live 2026-12-07, case 1).
-  // A collaboration-tool template can only be captured from a live post ("Save as Template"), which
-  // collaboration-tool-template-roundtrip.spec.ts and poll-form-save-as-template.spec.ts walk.
-  test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
   test.beforeAll(async ({ browser }) => {
     baseScenario = await TestScenarioFactory.createBaseScenario(scenarioConfig);
     await setupAuthentication(browser, TestUserManager.users.spaceAdmin.email);
@@ -329,6 +326,7 @@ test.describe.serial('Callout Templates', () => {
   test('5 Framing: Memo, Response: None, Comments: Disabled', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '5',
       framingType: 'memo',
@@ -342,6 +340,7 @@ test.describe.serial('Callout Templates', () => {
   test('6 Framing: Memo, Response: None, Comments: Enabled', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '6',
       framingType: 'memo',
@@ -463,6 +462,7 @@ test.describe.serial('Callout Templates', () => {
   test('13 Framing: Memo, Response: Links & Files, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '13',
       framingType: 'memo',
@@ -476,6 +476,7 @@ test.describe.serial('Callout Templates', () => {
   test('14 Framing: Memo, Response: Links & Files, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '14',
       framingType: 'memo',
@@ -677,6 +678,7 @@ test.describe.serial('Callout Templates', () => {
   test('21 Framing: Memo, Response: Posts, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '21',
       framingType: 'memo',
@@ -690,6 +692,7 @@ test.describe.serial('Callout Templates', () => {
   test('22 Framing: Memo, Response: Posts, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '22',
       framingType: 'memo',
@@ -729,6 +732,7 @@ test.describe.serial('Callout Templates', () => {
   test('25 Framing: None, Response: Memos, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '25',
       framingType: 'none',
@@ -757,6 +761,7 @@ test.describe.serial('Callout Templates', () => {
   test('25c Framing: None, Response: Memos, Comments: Disabled, Contrib: Admin', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '25c',
       framingType: 'none',
@@ -772,6 +777,7 @@ test.describe.serial('Callout Templates', () => {
   test('26 Framing: None, Response: Memos, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '26',
       framingType: 'none',
@@ -785,6 +791,7 @@ test.describe.serial('Callout Templates', () => {
   test('27 Framing: Whiteboard, Response: Memos, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '27',
       framingType: 'whiteboard',
@@ -798,6 +805,7 @@ test.describe.serial('Callout Templates', () => {
   test('28 Framing: Whiteboard, Response: Memos, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '28',
       framingType: 'whiteboard',
@@ -811,6 +819,7 @@ test.describe.serial('Callout Templates', () => {
   test('29 Framing: Memo, Response: Memos, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '29',
       framingType: 'memo',
@@ -824,6 +833,7 @@ test.describe.serial('Callout Templates', () => {
   test('30 Framing: Memo, Response: Memos, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '30',
       framingType: 'memo',
@@ -837,6 +847,7 @@ test.describe.serial('Callout Templates', () => {
   test('31 Framing: Call to Action, Response: Memos, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '31',
       framingType: 'callToAction',
@@ -850,6 +861,7 @@ test.describe.serial('Callout Templates', () => {
   test('32 Framing: Call to Action, Response: Memos, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '32',
       framingType: 'callToAction',
@@ -863,6 +875,7 @@ test.describe.serial('Callout Templates', () => {
   test('33 Framing: None, Response: Whiteboards, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '33',
       framingType: 'none',
@@ -876,6 +889,7 @@ test.describe.serial('Callout Templates', () => {
   test('33b Framing: None, Response: Whiteboards, Comments: Disabled, Contrib: OFF', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '33b',
       framingType: 'none',
@@ -891,6 +905,7 @@ test.describe.serial('Callout Templates', () => {
   test('33c Framing: None, Response: Whiteboards, Comments: Disabled, Contrib: Admin', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '33c',
       framingType: 'none',
@@ -906,6 +921,7 @@ test.describe.serial('Callout Templates', () => {
   test('34 Framing: None, Response: Whiteboards, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '34',
       framingType: 'none',
@@ -919,6 +935,7 @@ test.describe.serial('Callout Templates', () => {
   test('35 Framing: Whiteboard, Response: Whiteboards, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '35',
       framingType: 'whiteboard',
@@ -932,6 +949,7 @@ test.describe.serial('Callout Templates', () => {
   test('36 Framing: Whiteboard, Response: Whiteboards, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '36',
       framingType: 'whiteboard',
@@ -945,6 +963,7 @@ test.describe.serial('Callout Templates', () => {
   test('37 Framing: Memo, Response: Whiteboards, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '37',
       framingType: 'memo',
@@ -958,6 +977,7 @@ test.describe.serial('Callout Templates', () => {
   test('38 Framing: Memo, Response: Whiteboards, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, MEMO_FRAMING_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '38',
       framingType: 'memo',
@@ -971,6 +991,7 @@ test.describe.serial('Callout Templates', () => {
   test('39 Framing: Call to Action, Response: Whiteboards, Comments: Disabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '39',
       framingType: 'callToAction',
@@ -984,6 +1005,7 @@ test.describe.serial('Callout Templates', () => {
   test('40 Framing: Call to Action, Response: Whiteboards, Comments: Enabled, Contrib: ON', async ({
     page,
   }) => {
+    test.skip(true, WHITEBOARD_RESPONSE_TEMPLATE_GAP);
     const templateData = createCalloutTemplateData({
       testNumber: '40',
       framingType: 'callToAction',

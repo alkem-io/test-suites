@@ -60,9 +60,6 @@ const { test, setupAuthentication, teardownAuthentication } = createAuthenticate
 
 const runSuffix = UniqueIDGenerator.getID();
 
-const CLIENT_CONTRACT_STALE_LEAVE =
-  'CLIENT/SERVER CONTRACT GAP (client-web#10802): leaving a Space the organization was removed from meanwhile is answered VALIDATION by server-go (leave -> "invalid"); the Membership tab does not map it to its own refusal copy (org.membership.leave.error / .forbidden) and the global handler shows "Input validation error. Contact Support" instead';
-
 let org: OrganizationModel | undefined;
 let baseScenario: OrganizationWithSpaceModel | undefined;
 let leadScenario: OrganizationWithSpaceModel | undefined;
@@ -240,12 +237,6 @@ test.describe('Organization Membership tab — leave a Space', () => {
   });
 
   test('OSM-U2-AS6 a membership removed meanwhile reports an error, never success', async ({ page }) => {
-    // Reproduced on 2026-12-10 (server-go 8483734 + client-web 65fec90): confirming Leave for a Space the organization
-    // was removed from meanwhile is answered VALIDATION ("invalid") by server-go; the tab shows the GLOBAL error toast
-    // "Input validation error. Contact Support" and neither of its own refusal strings (`org.membership.leave.error` /
-    // `.forbidden`). There is no success toast, the dialog closes and the list refreshes, so only the toast assertion
-    // fails; it is the case's oracle (the two exact strings) and is not weakened.
-    test.skip(true, CLIENT_CONTRACT_STALE_LEAVE);
     await ensureOrgMemberOf(orgId(), [spaceId()]);
     await openTabWithRows(page, 2); // S, L
 
