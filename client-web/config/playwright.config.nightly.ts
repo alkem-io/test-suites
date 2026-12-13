@@ -779,12 +779,11 @@ export default defineConfig(
         // reader's download on a self-seeded Space with the harness personas.
         // Its content checks read the PDF with poppler (pdftotext, pdffonts),
         // which nightly-client-tests.yml installs; without them they FAIL by
-        // design. US2 (access) provisions identities through the Kratos admin
-        // API, which this workflow does not expose: run it with
-        // `pnpm run test:memo-pdf-download`. Capture off: admin sessions.
+        // design. US2 (access) registers two disposable users and seeds a
+        // public and a private Space through the API. Capture off: admin sessions.
         name: 'Memo PDF download',
         lane: 'parallel',
-        testMatch: ['/memo-pdf-download/us1-download-memo-pdf.spec.ts'],
+        testMatch: ['/memo-pdf-download/*.spec.ts'],
         tier: 'long',
         capture: 'off',
       }),

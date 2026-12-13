@@ -31,14 +31,6 @@ export const REFERENCE_UPLOAD_DEFECT =
   'CLIENT GAP: a refused file type shows the raw code MIME_NOT_ALLOWED instead of an upload error (RF-2, wording needs a ruling)';
 
 /**
- * NOT REVISITED (us3, @local-stack, outside the nightly): the reason below is stale. Today's client sends a chat
- * attachment to Matrix media (`POST /_matrix/media/v3/upload`, `userMessaging/matrix/nativeRoomMedia.ts`), not through
- * the legacy `uploadFile` mutation; the walk has not been ported to that or run.
- */
-export const UPLOAD_CLIENT_GAP =
-  'CLIENT GAP (stale, not revisited): written when chat attachments uploaded through the legacy uploadFile mutation; the client now uploads to Matrix media and the walk is not ported to it';
-
-/**
  * Shared steps for W2 journey 11 (docs/qa/server-rebuild/plan.md § W2 row 11):
  * a file uploaded through the UI is read back from storage. The oracle is
  * always the same three-part read-back:

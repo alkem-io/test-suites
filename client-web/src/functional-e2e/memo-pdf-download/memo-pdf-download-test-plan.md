@@ -8,15 +8,15 @@
 ## How to run
 
 ```bash
-# both walks (US2 needs KRATOS_ADMIN_URL + ALKEMIO_ADMIN_PASSWORD)
+# both walks
 pnpm --filter @alkemio/test-suite-client-web run test:memo-pdf-download
-# US1 only, exactly as the nightly runs it
+# the same two walks, as the nightly runs them
 pnpm --filter @alkemio/test-suite-client-web run test:nightly --project="Memo PDF download"
 ```
 
 - **poppler-utils** (`pdftotext`, `pdffonts`) must be installed. The content checks fail without it, because they are the only oracle for what the PDF contains. `nightly-client-tests.yml` installs it.
 - **US1** uses the harness personas on a self-seeded Space (`TestScenarioFactory`), and runs nightly.
-- **US2** creates its own Kratos identities through the admin API, and its own Spaces. Its teardown is fail-loud. The nightly workflow does not expose the Kratos admin API, so US2 runs only through the dedicated runner.
+- **US2** registers two disposable users and seeds a public and a private Space through the API (ported to the new server on 2026-12-13). Its teardown is fail-loud. It runs nightly.
 
 ## Scenario → test mapping
 
@@ -28,12 +28,12 @@ pnpm --filter @alkemio/test-suite-client-web run test:nightly --project="Memo PD
 | US1-AS4 | The content is read live: a paragraph that another collaborator has just typed is in the PDF | `us1-…` › US1-AS4 |
 | US1-AS5 | A non-Latin title and a punctuation-only title fall back to `memo-<date>.pdf`. A 120-character title is cut to an 80-character slug | `us1-…` › US1-AS5 |
 | US1-AS6 | The download works with and without the signing entitlement. The test first asserts that the entitlement is off (server#6686: no `SPACE_FLAG_MEMO_SIGNING` check) | `us1-…` › US1-AS6 |
-| US2-AS1 | A signed-in non-member of a private Space gets the same answer as for an unknown memo: 404 with a JSON body whose `code` is `FORBIDDEN_POLICY`, whose `message` is the generic "This is not available…" sentence and whose `errorId` is a UUID. They are shown no memo and no button (story AC5) | `us2-download-access.spec.ts` › AS1 |
+| US2-AS1 | A signed-in non-member of a private Space gets the same answer as for an unknown memo: a bare 404 (empty body, no content headers) with an `X-Error-ID` reference, while a member gets 200 for the same memo. They are shown no memo and no button (story AC5) | `us2-download-access.spec.ts` › AS1 |
 | US2-AS2 | An anonymous visitor reads a public memo but sees no button, and gets 401 for both a public and a private memo | `us2-…` › AS2 |
-| US2-AS3 | An unknown memo id answers 404 with the body AS1's refused non-member gets (equal once `errorId` and `timestamp` are removed), and a malformed id answers 400 | `us2-…` › AS3 |
-| US2-AS4 | An image from another memo's bucket answers 422 `{ message: 'Memo PDF image does not belong to the memo bucket' }`. The "too large / cannot be exported" toast is shown, the memo stays open, and nothing is downloaded | `us2-…` › AS4 |
+| US2-AS3 | An unknown memo id answers the bare 404 AS1's refused non-member gets, and so does a malformed UUID-shaped id; an id that is not UUID-shaped is not routed to the download and never answers a PDF | `us2-…` › AS3 |
+| US2-AS4 | An image from another memo's bucket makes the memo not exportable (422) | `us2-…` › AS4, **skipped**: the fixture cannot be seeded on the new server (a memo created with another memo's image gets its own copy); the 422 is covered by the server's own tests |
 | US2-AS5 | READ, not membership, is the gate (story AC1). The non-member refused in AS1 downloads a **public** memo: the button is shown and the file is named by the server. The response is 200 with `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="<slug>-<date>.pdf"`, `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff` | `us2-…` › AS5 |
-| US2-AS6 | A download stores nothing and signs nothing (story AC3). The memo's bucket documents are unchanged, and the memo has no signed copy | `us2-…` › AS6 |
+| US2-AS6 | A download stores nothing and signs nothing (story AC3). The files of the memo and of its Space, and the memo's content version, are unchanged. The memo's signature records are not read back (no lib call) | `us2-…` › AS6 |
 
 ## Not covered — known gaps
 

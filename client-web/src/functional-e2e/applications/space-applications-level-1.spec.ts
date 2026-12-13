@@ -309,12 +309,7 @@ test.describe('Level 1 Subspace - Applications', () => {
       await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.1 Reject Application to Level 1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.1 Reject Application to Level 1 Subspace', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application from the non-space member
@@ -354,12 +349,7 @@ test.describe('Level 1 Subspace - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.subspace.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.2 Archive Application to Level 1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.2 Archive Application to Level 1 Subspace', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application from the non-space member
@@ -411,12 +401,7 @@ test.describe('Level 1 Subspace - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.subspace.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.3 View and Approve Application to Level 1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.3 View and Approve Application to Level 1 Subspace', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application from the non-space member
@@ -478,12 +463,7 @@ test.describe('Level 1 Subspace - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'approved', baseScenario.subspace.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.4 View and Reject Application to Level 1 Subspace (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.4 View and Reject Application to Level 1 Subspace', async () => {
       const adminPage = subspaceAdminPage;
 
       // Locate the pending application from the non-space member
@@ -552,12 +532,7 @@ test.describe('Level 1 Subspace - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.subspace.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.5 Approve Application Directly from Data Grid (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.5 Approve Application Directly from Data Grid', async () => {
       const adminPage = subspaceAdminPage;
 
       // The admin's bell shows this application (opened again until it has

@@ -84,17 +84,25 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
+/** Width and height of {@link makePng}'s picture. */
+export const PNG_SIZE = 32;
+
+/** The single colour `[r, g, b]` of {@link makePng}'s picture for `seed`. */
+export function pngColour(seed: string): [number, number, number] {
+  const hash = [...seed].reduce(
+    (h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0,
+    7
+  );
+  return [hash & 0xff, (hash >>> 8) & 0xff, (hash >>> 16) & 0xff];
+}
+
 /**
  * A real 32x32 RGB PNG whose colour derives from `seed`, so two names never
  * produce the same bytes (and are never served as one cached blob).
  */
 export function makePng(seed: string): Buffer {
-  const size = 32;
-  const hash = [...seed].reduce(
-    (h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0,
-    7
-  );
-  const [r, g, b] = [hash & 0xff, (hash >>> 8) & 0xff, (hash >>> 16) & 0xff];
+  const size = PNG_SIZE;
+  const [r, g, b] = pngColour(seed);
   const row = Buffer.concat([
     Buffer.from([0]),
     Buffer.from(Array.from({ length: size }, () => [r, g, b]).flat()),
