@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
   expect,
   type Browser,
@@ -7,198 +5,153 @@ import {
   type Page,
   test,
 } from '@playwright/test';
-import { type GraphqlActor, type GraphqlResult } from '@alkemio/tests-lib';
-import { phoenixGap, type LegacyAny } from './phoenix-gap';
-
-/**
- * NOT PORTED (2026-12-07). The reason this walk was skipped with is no longer true: Phoenix serves the memo PDF at
- * `GET /api/private/rest/document/<memoId>/pdf` and memo editor sessions open (US1 runs on both). What is left is
- * the port: the fixtures below are still the legacy callout / space / user API (the stand-ins that follow), and the
- * refusals this walk pins are the legacy server's (a JSON body with `code: FORBIDDEN_POLICY`, 400 for a malformed
- * id), where Phoenix answers bare statuses (phoenix cmd/file/document_pdf.go › pdfFailure: 401, 404, 422, 501, 503).
- * Not in the nightly project (its testMatch names US1 only).
- */
-const MEMO_PDF_GAP = 'NOT PORTED: Phoenix serves the memo PDF today (GET /api/private/rest/document/<memoId>/pdf, see US1), but this walk still seeds through the legacy callout/space/user API and pins the legacy refusal bodies; it needs a port, not a server change';
-// Legacy stand-ins (this walk's fixtures are the legacy callout/space/user API; see MEMO_PDF_GAP).
-const applyForEntryRoleOnRoleSet: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('applyForEntryRoleOnRoleSet', 'legacy lib call');
-const createCalloutWithData: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createCalloutWithData', 'legacy lib call');
-const createContributionOnCallout: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createContributionOnCallout', 'legacy lib call');
-const createSpaceOnAccount: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('createSpaceOnAccount', 'legacy lib call');
-const deleteCallout: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteCallout', 'legacy lib call');
-const deleteSpace: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteSpace', 'legacy lib call');
-const deleteUser: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('deleteUser', 'legacy lib call');
-const eventOnApplication: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('eventOnApplication', 'legacy lib call');
-const readMemoDocuments: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readMemoDocuments', 'legacy lib call');
-const readMyUser: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readMyUser', 'legacy lib call');
-const readSpaceRefs: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('readSpaceRefs', 'legacy lib call');
-const updateCalloutVisibility: (...args: LegacyAny[]) => Promise<GraphqlResult<LegacyAny>> = phoenixGap('updateCalloutVisibility', 'legacy lib call');
-const uploadFileOnStorageBucket: (...args: LegacyAny[]) => Promise<LegacyAny> = phoenixGap('uploadFileOnStorageBucket', 'legacy lib call');
-const CalloutContributionType: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
-const CalloutFramingType: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
-const CalloutVisibility: Record<string, string> = new Proxy({}, { get: (_t, name) => String(name) });
-
+import {
+  addToSpaceByInvitation,
+  deleteIdentity,
+  deletePost,
+  readDocument,
+  readFiles,
+  registerTestUser,
+  SpaceRole,
+  TestUser,
+  UniqueIDGenerator,
+  type TestUserAccount,
+} from '@alkemio/tests-lib';
+import { createMemoPost } from '../content-editing/memo.helpers';
+import { ensurePersonaState } from '../fixtures/authenticated-session.fixture';
 import { grantCookieConsent } from '../helpers/cookies.helper';
-import { must, NOT_AVAILABLE_MESSAGE } from '../helpers/lib-actor.helper';
-import { loginViaCrd } from '../helpers/login.helper';
-import { SpacePrivacyMode } from '../helpers/scenario.helper';
+import { must } from '../helpers/lib-actor.helper';
+import {
+  SpacePrivacyMode,
+  TestScenarioFactory,
+} from '../helpers/scenario.helper';
 
 /**
  * workspace#087-memo-pdf-download — User Story 2 (P1):
  * "Access is enforced exactly like reading the memo".
  *
+ * The download is `GET /api/private/rest/document/<memoId>/pdf`, served by the
+ * file service (server-go cmd/file/document_pdf.go). A refusal is a bare
+ * status with an empty body and an `X-Error-ID` reference: 401 without a
+ * session, 404 for a memo that is unknown, malformed or not readable.
+ *
  * AS1  a signed-in user who is not a member of the private Space gets the
- *      same answer as for an unknown memo from the download URL: 404 with the
- *      generic FORBIDDEN_POLICY body (and, in the UI, no Download PDF button).
+ *      same answer as for an unknown memo from the download URL: 404 with no
+ *      body (and, in the UI, no Download PDF button).
  * AS2  an anonymous visitor on a public Space's memo sees no Download PDF
  *      button, and the direct call answers 401.
- * AS3  a signed-in reader gets 404 for an unknown memo id, with the body AS1
- *      gets, and 400 for a malformed one.
- * AS4  a memo the reader may read that embeds an image from another memo's
- *      bucket is refused as not exportable: 422 with the neutral message, the
- *      "too large / cannot be exported" toast, the memo stays open and
- *      readable, and no file is downloaded.
+ * AS3  a signed-in reader gets 404 for an unknown memo id, the answer AS1
+ *      gets, and the same for a malformed id; an id that is not UUID-shaped
+ *      is never routed to the download.
+ * AS4  skipped: a memo that embeds an image from another memo's bucket cannot
+ *      be seeded on this server (see the case).
  * AS5  READ, not membership, is the gate: the same signed-in non-member who is
  *      refused in AS1 downloads a PUBLIC Space's memo (button shown, 200 with
  *      the announced headers). This is AS1's positive control.
- * AS6  a download stores nothing and signs nothing: the memo's bucket holds
- *      the same documents and the memo has no signed copy afterwards.
+ * AS6  a download stores nothing and signs nothing: the Space and the memo
+ *      hold the same files and the memo's content is the same version
+ *      afterwards.
  *
- * "No render was started" for AS1/AS2/AS3 is a server-log observation (a
- * rejected request never logs a "Memo PDF render completed" line); it is not
- * assertable from a browser, so this file asserts the refusal statuses and the
- * absence of a download only.
+ * "No render was started" for AS1/AS2/AS3 is a server-log observation; it is
+ * not assertable from a browser, so this file asserts the refusal statuses and
+ * the absence of a download only.
  *
- * Self-contained: provisions its own Kratos identities (admin API), a PUBLIC
- * Space P and a PRIVATE Space S (holding the memo under test and a second memo
- * whose bucket owns the embedded image) through the non-interactive GraphQL
- * endpoint, then walks the real UI and the real REST endpoint through the
- * gateway. Everything it creates is deleted again in afterAll (Spaces supplied
- * through the env vars are left alone). An image READ denial (same bucket, no
- * READ) maps to the same 422 in MemoPdfDownloadService; it has unit coverage
- * and is not re-created here.
- *
- * Environment (defaults suit the local forge stack; the file self-skips without
- * KRATOS_ADMIN_URL):
- *   ALKEMIO_BASE_URL        http://localhost:3400
- *   KRATOS_ADMIN_URL        Kratos ADMIN base, e.g. http://localhost:34515
- *   ALKEMIO_ADMIN_EMAIL     admin@alkem.io
- *   ALKEMIO_ADMIN_PASSWORD  the platform admin's password
- *   US2_PUBLIC_SPACE_ID     (optional) existing PUBLIC Space to use as P
- *   US2_PRIVATE_SPACE_ID    (optional) existing PRIVATE Space to use as S
+ * Self-contained: registers two disposable users, seeds a PUBLIC Space P and a
+ * PRIVATE Space S, each with one memo callout, through the API as the platform
+ * admin, then walks the real UI and the real REST endpoint through the
+ * gateway. afterAll deletes the callouts and the users' identities; the server
+ * has no Space or user deletion, so those stay (every name is run-unique).
  */
 
 const BASE = (process.env.ALKEMIO_BASE_URL || 'http://localhost:3400').replace(
   /\/$/,
   ''
 );
-const KRATOS_ADMIN = (process.env.KRATOS_ADMIN_URL || '').replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ALKEMIO_ADMIN_EMAIL || 'admin@alkem.io';
-const ADMIN_PASSWORD =
-  process.env.ALKEMIO_ADMIN_PASSWORD ||
-  process.env.AUTH_ADMIN_PASSWORD ||
-  'password';
-// Optional: reuse existing Spaces instead of creating them (the platform
-// admin's account has a small free-Space quota). The public one must allow
-// anonymous reads; the private one must be PRIVATE and not list the personas.
-const PUBLIC_SPACE_ID = process.env.US2_PUBLIC_SPACE_ID || '';
-const PRIVATE_SPACE_ID = process.env.US2_PRIVATE_SPACE_ID || '';
-const PDF = (memoId: string) => `${BASE}/api/private/rest/memo/${memoId}/pdf`;
-// Per-run secret for the throwaway identities this walk provisions.
-const USER_PASSWORD =
-  process.env.FORGE_PERSONA_PASSWORD || `F087-${randomUUID()}-Aa1!`;
+const PDF = (memoId: string) =>
+  `${BASE}/api/private/rest/document/${memoId}/pdf`;
 
-const RUN = Date.now().toString(36);
+const RUN = UniqueIDGenerator.getID();
 type Persona = 'reader' | 'outsider';
-const personaEmail: Record<Persona, string> = {
-  reader: `us2-reader-${RUN}@alkem.io`,
-  outsider: `us2-outsider-${RUN}@alkem.io`,
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type MemoFixture = {
+  spaceId: string;
+  calloutId: string;
+  calloutName: string;
+  calloutUrl: string;
+  memoId: string;
 };
-
-// 1x1 transparent PNG.
-const PNG_1X1 = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64'
-);
-
-const tokens = new Map<string, string>();
 
 /**
- * Everything this run creates, recorded the moment it exists so the afterAll
- * can undo a half-failed beforeAll. Spaces supplied through the env vars are
- * never recorded here, so they are never deleted.
+ * Everything this run creates that it can remove again, recorded the moment it
+ * exists so the afterAll can undo a half-failed beforeAll.
  */
 const created = {
-  spaceIds: [] as string[],
   calloutIds: [] as string[],
-  identityIds: {} as Partial<Record<Persona, string>>,
-  userIds: {} as Partial<Record<Persona, string>>,
+  users: {} as Partial<Record<Persona, TestUserAccount>>,
 };
 
-async function mintToken(userEmail: string) {
-  const password = userEmail === ADMIN_EMAIL ? ADMIN_PASSWORD : USER_PASSWORD;
-  const cached = tokens.get(userEmail);
-  if (cached) return cached;
-  let token = '';
-  // The endpoint is rate limited; retry with a bounded backoff instead of sleeping.
-  await expect(async () => {
-    const res = await fetch(`${BASE}/api/auth/non-interactive-login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: userEmail, password }),
-    });
-    expect(res.status, `login ${userEmail}`).toBe(201);
-    token = ((await res.json()) as { api_token: string }).api_token;
-  }).toPass({ intervals: [1_000, 5_000, 15_000], timeout: 120_000 });
-  tokens.set(userEmail, token);
-  return token;
-}
+const fixture = {
+  privateMemo: null as unknown as MemoFixture,
+  publicMemo: null as unknown as MemoFixture,
+};
 
-/** The lib actor for one of this run's identities: its bearer, minted once. */
-async function actorFor(userEmail: string): Promise<GraphqlActor> {
-  // Phoenix actors are cookie sessions: the lib signs the identity in with the harness password.
-  return { email: userEmail };
-}
+const emailOf = (persona: Persona): string => {
+  const user = created.users[persona];
+  if (!user) throw new Error(`${persona} was not registered`);
+  return user.email;
+};
 
-async function createIdentity(persona: Persona, first: string, last: string) {
-  const userEmail = personaEmail[persona];
-  const res = await fetch(`${KRATOS_ADMIN}/identities`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      schema_id: 'default',
-      state: 'active',
-      traits: { email: userEmail, accepted_terms: true, name: { first, last } },
-      credentials: { password: { config: { password: USER_PASSWORD } } },
-      verifiable_addresses: [
-        { value: userEmail, verified: true, via: 'email', status: 'completed' },
-      ],
-    }),
+/** A disposable, verified user that can sign in; never given a role by this call. */
+async function registerPersona(persona: Persona, first: string) {
+  created.users[persona] = await registerTestUser({
+    email: `us2-${persona}-${RUN}@alkem.io`,
+    name: { first, last: `Us2${RUN}` },
   });
-  expect(res.status, `kratos identity ${userEmail}`).toBe(201);
-  created.identityIds[persona] = ((await res.json()) as { id: string }).id;
 }
 
-/** Signs the persona in once over the API, which registers its Alkemio user. */
-async function registerAlkemioUser(persona: Persona) {
-  created.userIds[persona] = must(
-    await readMyUser(await actorFor(personaEmail[persona])),
-    `${persona} me`
-  ).me.user!.id;
+/** A Space of the given privacy with one published memo callout, as the platform admin. */
+async function seedSpaceWithMemo(
+  privacy: SpacePrivacyMode,
+  memoTitle: string,
+  markdown: string
+): Promise<MemoFixture> {
+  const label = privacy.toLowerCase();
+  const scenario = await TestScenarioFactory.createBaseScenario({
+    name: `memo-pdf-us2-${label}`,
+    space: { settings: { privacy: { mode: privacy } } },
+  });
+  const calloutName = `US2 ${label} memo ${RUN}`;
+  const memo = await createMemoPost(
+    scenario.space.id,
+    calloutName,
+    memoTitle,
+    markdown,
+    TestUser.GLOBAL_ADMIN
+  );
+  created.calloutIds.push(memo.calloutId);
+  return {
+    spaceId: scenario.space.id,
+    calloutId: memo.calloutId,
+    calloutName,
+    calloutUrl: `${BASE}${new URL(memo.url, BASE).pathname}`,
+    memoId: memo.memoId,
+  };
 }
 
 /** Contexts opened by the walk; closed after every test, pass or fail. */
 const openContexts: BrowserContext[] = [];
 
-async function signIn(browser: Browser, userEmail: string): Promise<Page> {
+async function signIn(browser: Browser, persona: Persona): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width: 1400, height: 900 },
+    // The session cookie and cookie consent, so no banner renders over the pages.
+    storageState: await ensurePersonaState(browser, emailOf(persona)),
   });
   openContexts.push(context);
-  // Consent is seeded, so the banner never renders over the signed-in pages.
-  await grantCookieConsent(context);
-  const page = await context.newPage();
-  await loginViaCrd(page, userEmail, USER_PASSWORD, BASE);
-  return page;
+  return context.newPage();
 }
 
 async function anonymousPage(browser: Browser): Promise<Page> {
@@ -214,8 +167,6 @@ async function anonymousPage(browser: Browser): Promise<Page> {
 /** GET the download URL with the page's own session; waits out a 429 busy-actor. */
 async function getPdf(page: Page, memoId: string) {
   let status = 0;
-  let contentType = '';
-  let body = '';
   let headers: Record<string, string> = {};
   let bytes: Buffer = Buffer.alloc(0);
   await expect(async () => {
@@ -224,261 +175,49 @@ async function getPdf(page: Page, memoId: string) {
       .request.get(PDF(memoId), { failOnStatusCode: false });
     status = res.status();
     headers = res.headers();
-    contentType = headers['content-type'] ?? '';
     bytes = await res.body();
-    body = bytes.toString('utf8').slice(0, 300);
     expect(status, 'download is not capacity-limited').not.toBe(429);
   }).toPass({ intervals: [500, 1_000, 2_000], timeout: 30_000 });
-  return { status, contentType, body, headers, bytes };
+  return { status, headers, bytes };
 }
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type PdfAnswer = Awaited<ReturnType<typeof getPdf>>;
 
-/** A refusal's JSON body, or null when the answer is not JSON. */
-function refusalBody(res: { contentType: string; bytes: Buffer }) {
-  if (!res.contentType.includes('application/json')) return null;
-  try {
-    return JSON.parse(res.bytes.toString('utf8')) as Record<string, unknown>;
-  } catch {
-    // A parse error quotes the text it read; the caller sees null instead.
-    return null;
-  }
-}
+/** What a refusal answers with, apart from the headers that differ on every answer. */
+const refusal = (res: PdfAnswer) => ({
+  status: res.status,
+  body: res.bytes.toString('utf8'),
+  contentType: res.headers['content-type'] ?? null,
+  contentDisposition: res.headers['content-disposition'] ?? null,
+});
 
-/** The body without the two fields that differ on every answer. */
-function withoutPerAnswerFields(body: Record<string, unknown> | null) {
-  if (!body) return null;
-  const rest = { ...body };
-  delete rest.errorId;
-  delete rest.timestamp;
-  return rest;
-}
-
-type MemoFixture = {
-  calloutUrl: string;
-  memoId: string;
-  bucketId: string;
-  title?: string;
+const NOT_FOUND = {
+  status: 404,
+  body: '',
+  contentType: null,
+  contentDisposition: null,
 };
 
-type Container = {
-  id: string;
-  community: { roleSet: { id: string } };
-  collaboration: { calloutsSet: { id: string } };
-};
-
-/** A Space of the given privacy: an existing one (env id) or a freshly created one. */
-async function space(
-  existingId: string,
-  privacy: SpacePrivacyMode
-): Promise<Container> {
-  const admin = await actorFor(ADMIN_EMAIL);
-  const lookup = async (id: string): Promise<Container | null> => {
-    const r = await readSpaceRefs(id, admin);
-    expect(r.error?.errors, 'space lookup').toBeUndefined();
-    return r.data?.lookup.space ?? null;
-  };
-  if (existingId) {
-    const found = await lookup(existingId);
-    expect(
-      found,
-      `existing ${privacy} Space ${existingId} resolves`
-    ).not.toBeNull();
-    return found!;
-  }
-  const account = must(await readMyUser(admin), 'admin account').me.user!
-    .account!.id;
-  const nameId = `us2-${privacy.toLowerCase()}-${RUN}`;
-  const newSpace = must(
-    await createSpaceOnAccount(
-      {
-        accountID: account,
-        nameID: nameId,
-        about: { profileData: { displayName: nameId } },
-        collaborationData: { calloutsSetData: {} },
-        settings: { privacy: { mode: privacy } },
-      },
-      admin
-    ),
-    `create ${privacy} space`
-  ).createSpace;
-  created.spaceIds.push(newSpace.id);
-  let found: Container | null = null;
-  // Space creation finishes asynchronously; poll the lookup until it resolves.
-  await expect(async () => {
-    found = await lookup(newSpace.id);
-    expect(found).not.toBeNull();
-  }).toPass({ intervals: [1_000, 2_000], timeout: 90_000 });
-  return found!;
-}
-
-async function createMemoCallout(
-  calloutsSetId: string,
-  title: string,
-  markdown: string,
-  publish = true
-): Promise<MemoFixture> {
-  const admin = await actorFor(ADMIN_EMAIL);
-  const callout = must(
-    await createCalloutWithData(
-      {
-        calloutsSetID: calloutsSetId,
-        framing: {
-          type: CalloutFramingType.Memo,
-          profile: { displayName: title, description: 'memo' },
-          memo: { markdown, profile: { displayName: title } },
-        },
-        settings: {
-          visibility: CalloutVisibility.Draft,
-          contribution: { enabled: false },
-          framing: { commentsEnabled: false },
-        },
-      },
-      admin
-    ),
-    `create memo callout ${title}`
-  ).createCalloutOnCalloutsSet;
-  created.calloutIds.push(callout.id);
-  if (publish) {
-    must(
-      await updateCalloutVisibility(
-        callout.id,
-        CalloutVisibility.Published,
-        admin,
-        false
-      ),
-      `publish ${title}`
-    );
-  }
-  return {
-    calloutUrl: callout.framing.profile.url,
-    memoId: callout.framing.memo!.id,
-    bucketId: callout.framing.memo!.profile.storageBucket.id,
-  };
-}
-
-/**
- * A memo CONTRIBUTION, written by `contributor`, on a fresh contributions
- * callout. Creating a memo from markdown copies every referenced image the
- * author may READ into the new memo's own bucket; an image the author may not
- * read is left pointing where it was. The foreign image below is in a DRAFT
- * memo's bucket, which the reader cannot read, so the URL survives and still
- * points into another memo's bucket.
- */
-async function createMemoContribution(
-  calloutsSetId: string,
-  title: string,
-  markdown: string,
-  contributor: string
-): Promise<MemoFixture> {
-  const callout = must(
-    await createCalloutWithData(
-      {
-        calloutsSetID: calloutsSetId,
-        framing: {
-          type: CalloutFramingType.None,
-          profile: {
-            displayName: `${title} contributions`,
-            description: 'd',
-          },
-        },
-        settings: {
-          visibility: CalloutVisibility.Published,
-          contribution: {
-            enabled: true,
-            allowedTypes: [CalloutContributionType.Memo],
-          },
-          framing: { commentsEnabled: false },
-        },
-        sendNotification: false,
-      },
-      await actorFor(ADMIN_EMAIL)
-    ),
-    `create contributions callout ${title}`
-  ).createCalloutOnCalloutsSet;
-  created.calloutIds.push(callout.id);
-  const contribution = must(
-    await createContributionOnCallout(
-      {
-        calloutID: callout.id,
-        type: CalloutContributionType.Memo,
-        memo: { markdown, profile: { displayName: title } },
-      },
-      await actorFor(contributor)
-    ),
-    `create memo contribution ${title}`
-  ).createContributionOnCallout;
-  return {
-    calloutUrl: callout.framing.profile.url,
-    memoId: contribution.memo!.id,
-    bucketId: contribution.memo!.profile.storageBucket.id,
-    title,
-  };
-}
-
-async function uploadToBucket(bucketId: string) {
-  const res = await uploadFileOnStorageBucket(
-    bucketId,
-    { bytes: PNG_1X1, fileName: 'foreign.png', mimeType: 'image/png' },
-    await actorFor(ADMIN_EMAIL)
-  );
-  expect(
-    res.body.errors,
-    `upload foreign image: ${JSON.stringify(res.body.errors)}`
-  ).toBeUndefined();
-  return res.body.data!.uploadFileOnStorageBucket.url;
-}
-
-/** Opens the callout dialog, then the framing memo inside it. */
-async function openMemo(page: Page, calloutUrl: string) {
-  await page.goto(calloutUrl);
-  const dialog = page.getByRole('dialog').first();
-  await dialog.waitFor({ state: 'visible', timeout: 60_000 });
-  await dialog
-    .getByRole('button', { name: /open memo/i })
-    .first()
-    .click();
-  await expect(page.locator('.ProseMirror').first()).toBeVisible({
-    timeout: 45_000,
-  });
-}
-
-/** Opens a contributions callout, then one memo card inside it. */
-async function openContributionMemo(page: Page, memo: MemoFixture) {
+/** Opens the callout dialog from its deep link, then the framing memo inside it. */
+async function openMemo(page: Page, memo: MemoFixture) {
   await page.goto(memo.calloutUrl);
-  const dialog = page.getByRole('dialog').first();
-  await dialog.waitFor({ state: 'visible', timeout: 60_000 });
-  const card = dialog.getByRole('button', {
-    name: `Open ${memo.title}`,
+  // The memo is opened from the callout's own dialog: the Space page behind it
+  // lists the same callout with its own "Open Memo".
+  const calloutDialog = page.getByRole('dialog', {
+    name: memo.calloutName,
     exact: true,
   });
-  const showMore = dialog.getByRole('button', { name: /show more/i });
-  // The card sits behind "show more" when the contribution list is collapsed.
-  await expect(card.or(showMore).first()).toBeVisible({ timeout: 30_000 });
-  if (await showMore.isVisible()) await showMore.click();
-  await card.click();
+  await expect(calloutDialog).toBeVisible({ timeout: 60_000 });
+  await calloutDialog.getByRole('button', { name: 'Open Memo' }).click();
   await expect(page.locator('.ProseMirror').first()).toBeVisible({
     timeout: 45_000,
   });
 }
 
-async function deleteKratosIdentity(identityId: string) {
-  const res = await fetch(`${KRATOS_ADMIN}/identities/${identityId}`, {
-    method: 'DELETE',
-  });
-  // 404: already gone, which is the state teardown wants.
-  if (res.status !== 204 && res.status !== 404) {
-    throw new Error(`kratos DELETE answered ${res.status}`);
-  }
-}
-
 /**
- * Undoes everything recorded in `created`, children first: callouts (with
- * their memos, the uploaded image and the contribution), then the Spaces this
- * run created (with the reader's membership and application), then the
- * throwaway users and their Kratos identities. Every step is attempted; any
- * failure fails the hook, because a leaked fixture breaks the next run.
+ * Undoes what this run can undo: the callouts (with their memos), then the
+ * disposable users' identities. Every step is attempted; any failure fails the
+ * hook.
  */
 async function teardown() {
   const failures: string[] = [];
@@ -491,49 +230,58 @@ async function teardown() {
       );
     }
   };
-  const admin = await actorFor(ADMIN_EMAIL);
   for (const id of created.calloutIds.splice(0).reverse()) {
     await attempt(`delete callout ${id}`, async () =>
-      must(await deleteCallout(id, admin), 'deleteCallout')
+      must(await deletePost(id, TestUser.GLOBAL_ADMIN), 'deletePost')
     );
   }
-  for (const id of created.spaceIds.splice(0).reverse()) {
-    await attempt(`delete space ${id}`, async () =>
-      must(await deleteSpace(id, admin), 'deleteSpace')
-    );
-  }
-  for (const persona of Object.keys(personaEmail) as Persona[]) {
-    const userId = created.userIds[persona];
-    const identityId = created.identityIds[persona];
-    delete created.userIds[persona];
-    delete created.identityIds[persona];
-    if (userId) {
-      // deleteIdentity also removes the Kratos identity behind the user.
-      await attempt(`delete user ${persona}`, async () =>
-        must(await deleteUser(userId, admin, true), 'deleteUser')
-      );
-    } else if (identityId) {
-      // The identity exists but its Alkemio user was never registered.
-      await attempt(`delete kratos identity ${persona}`, () =>
-        deleteKratosIdentity(identityId)
+  for (const persona of Object.keys(created.users) as Persona[]) {
+    const user = created.users[persona];
+    delete created.users[persona];
+    if (user) {
+      await attempt(`delete identity ${persona}`, () =>
+        deleteIdentity(user.identityId)
       );
     }
   }
-  expect(
-    failures,
-    'US2 teardown left fixtures behind; the next run may fail in beforeAll'
-  ).toEqual([]);
+  expect(failures, 'US2 teardown left fixtures behind').toEqual([]);
 }
 
-/** The memo's stored documents and signed copies, read as the platform admin. */
-async function memoFootprint(memoId: string) {
-  const memo = must(
-    await readMemoDocuments(memoId, await actorFor(ADMIN_EMAIL)),
+const fileIds = async (resourceId: string): Promise<string[]> => {
+  const files = must(
+    await readFiles(resourceId, TestUser.GLOBAL_ADMIN),
+    `files of ${resourceId}`
+  ).files;
+  // One page holds every file of these fixtures; a second page would hide one.
+  expect(files.pageInfo.hasNextPage, 'the file listing fits one page').toBe(
+    false
+  );
+  return files.edges.map(edge => edge.node.id).sort();
+};
+
+/**
+ * What a download could leave behind, read as the platform admin: the files
+ * stored for the memo and anywhere in its Space (a stored PDF, a signing
+ * preview or a signed copy would be one of them) and the memo's stored content.
+ * The memo's signature records themselves are not read: the lib has no call
+ * for `Document.attestations`.
+ */
+async function memoFootprint(memo: MemoFixture) {
+  const node = must(
+    await readDocument(memo.memoId, TestUser.GLOBAL_ADMIN),
     'memo footprint'
-  ).lookup.memo!;
+  ).node as {
+    contentVersion?: number;
+    contentFile?: { id: string } | null;
+  } | null;
+  if (node?.contentVersion === undefined) {
+    throw new Error(`memo ${memo.memoId} is not readable`);
+  }
   return {
-    documentIds: memo.profile.storageBucket.documents.map((d: LegacyAny) => d.id).sort(),
-    signatureIds: memo.signatures.map((s: LegacyAny) => s.id),
+    spaceFileIds: await fileIds(memo.spaceId),
+    memoFileIds: await fileIds(memo.memoId),
+    contentVersion: node.contentVersion,
+    contentFileId: node.contentFile?.id ?? null,
   };
 }
 
@@ -549,23 +297,12 @@ async function withUtcDays<T>(fn: () => Promise<T>) {
 const downloadButton = (page: Page) =>
   page.getByRole('button', { name: /download pdf/i });
 
-const fixture = {
-  privateMemo: null as unknown as MemoFixture,
-  publicMemo: null as unknown as MemoFixture,
-};
-
 test.describe.configure({ mode: 'serial' });
 
 test.describe(
   'US2 — memo PDF download access control',
   { tag: ['@forge-acceptance'] },
   () => {
-    // Not ported yet (see MEMO_PDF_GAP).
-    test.skip(true, MEMO_PDF_GAP);
-    test.skip(
-      KRATOS_ADMIN === '',
-      'KRATOS_ADMIN_URL must point at the Kratos admin API (e.g. http://localhost:34515)'
-    );
     // Provisioning and a PDF render per walk need more than the long tier's
     // 180 s. beforeAll/afterAll run on the project timeout, so they set it too.
     const WALK_TIMEOUT_MS = 300_000;
@@ -582,82 +319,57 @@ test.describe(
 
     test.beforeAll(async () => {
       test.setTimeout(WALK_TIMEOUT_MS);
-      await createIdentity('reader', 'Rita', 'Reader');
-      await createIdentity('outsider', 'Otto', 'Outsider');
-      // Both personas must exist as Alkemio users before they are used.
-      await registerAlkemioUser('reader');
+      await registerPersona('reader', 'Rita');
       // Registered, but never given a role anywhere.
-      await registerAlkemioUser('outsider');
+      await registerPersona('outsider', 'Otto');
 
-      // P is PUBLIC: an anonymous visitor may read its memo.
-      const spaceP = await space(PUBLIC_SPACE_ID, SpacePrivacyMode.Public);
-      fixture.publicMemo = await createMemoCallout(
-        spaceP.collaboration.calloutsSet.id,
+      // P is PUBLIC: anyone may read its memo.
+      fixture.publicMemo = await seedSpaceWithMemo(
+        SpacePrivacyMode.Public,
         `Public memo ${RUN}`,
         'Public memo text.'
       );
 
-      // S is PRIVATE; the reader is a member (application, approved by the
-      // admin), the outsider is not.
-      const spaceS = await space(PRIVATE_SPACE_ID, SpacePrivacyMode.Private);
-      const applied = must(
-        await applyForEntryRoleOnRoleSet(
-          spaceS.community.roleSet.id,
-          await actorFor(personaEmail.reader)
-        ),
-        'reader applies to S'
-      ).applyForEntryRoleOnRoleSet;
-      must(
-        await eventOnApplication(
-          applied.id,
-          'APPROVE',
-          await actorFor(ADMIN_EMAIL)
-        ),
-        'admin approves the reader'
-      );
-
-      // Another memo of S owns the image the reader's memo points at: an image
-      // from another memo's bucket.
-      const memoF = await createMemoCallout(
-        spaceS.collaboration.calloutsSet.id,
-        `US2 foreign bucket ${RUN}`,
-        'bucket owner',
-        false
-      );
-      const foreignUrl = await uploadToBucket(memoF.bucketId);
-      fixture.privateMemo = await createMemoContribution(
-        spaceS.collaboration.calloutsSet.id,
+      // S is PRIVATE; the reader is a member (invited by the admin, accepted),
+      // the outsider is not.
+      fixture.privateMemo = await seedSpaceWithMemo(
+        SpacePrivacyMode.Private,
         `Board decision ${RUN}`,
-        `Decision text with a link.\n\n![foreign bucket image](${foreignUrl})\n`,
-        personaEmail.reader
+        'Decision text with a link.'
+      );
+      const reader = created.users.reader!;
+      await addToSpaceByInvitation(
+        fixture.privateMemo.spaceId,
+        { id: reader.id, actor: { session: reader.session } },
+        [SpaceRole.MEMBER],
+        TestUser.GLOBAL_ADMIN
       );
     });
 
     test('AS1 — a signed-in non-member is refused', async ({ browser }) => {
-      const outsider = await signIn(browser, personaEmail.outsider);
+      // Precondition: the memo exists and a member downloads it, so the 404
+      // below is the outsider's refusal and not a broken fixture.
+      const reader = await signIn(browser, 'reader');
+      expect(
+        (await getPdf(reader, fixture.privateMemo.memoId)).status,
+        'a member downloads the private memo'
+      ).toBe(200);
 
-      // Refused exactly like an unknown memo (AS3): 404 and the generic answer.
+      const outsider = await signIn(browser, 'outsider');
+
+      // Refused exactly like an unknown memo (AS3): a bare 404, nothing of the memo.
       const res = await getPdf(outsider, fixture.privateMemo.memoId);
-      expect(res.status).toBe(404);
-      expect(res.contentType).not.toContain('application/pdf');
-      const body = refusalBody(res);
-      expect(body !== null, 'the refusal is a JSON body').toBe(true);
-      expect(body?.code).toBe('FORBIDDEN_POLICY');
+      expect(refusal(res)).toEqual(NOT_FOUND);
       expect(
-        body?.message === NOT_AVAILABLE_MESSAGE,
-        'the refusal carries the generic sentence'
-      ).toBe(true);
-      expect(
-        typeof body?.errorId === 'string' && UUID_RE.test(body.errorId),
+        UUID_RE.test(res.headers['x-error-id'] ?? ''),
         'the refusal carries a reference number'
       ).toBe(true);
 
       // The private memo's page offers the outsider no Download PDF either.
       await outsider.goto(fixture.privateMemo.calloutUrl);
-      // Wait for the refusal to render before asserting absences: the URL
-      // resolver answers Forbidden for the callout, which the client shows as
-      // the redirect-to-nearest-page dialog (or "Access Restricted" when no
-      // ancestor is offered). Without this the zero counts pass on a blank page.
+      // Wait for the refusal to render before asserting absences: the client
+      // shows the redirect-to-nearest-page dialog (or "Access Restricted" when
+      // no ancestor is offered). Without this the zero counts pass on a blank page.
       await expect(
         outsider
           .getByText('We are redirecting you...', { exact: true })
@@ -677,114 +389,64 @@ test.describe(
       browser,
     }) => {
       const anonymous = await anonymousPage(browser);
-      await openMemo(anonymous, fixture.publicMemo.calloutUrl);
+      await openMemo(anonymous, fixture.publicMemo);
       // The memo is open and readable, yet no download is offered.
       await expect(anonymous.locator('.ProseMirror').first()).toContainText(
         'Public memo text.'
       );
       await expect(downloadButton(anonymous)).toHaveCount(0);
 
-      const publicCall = await anonymous
-        .context()
-        .request.get(PDF(fixture.publicMemo.memoId), {
-          failOnStatusCode: false,
-        });
-      expect(publicCall.status()).toBe(401);
-      const privateCall = await anonymous
-        .context()
-        .request.get(PDF(fixture.privateMemo.memoId), {
-          failOnStatusCode: false,
-        });
-      expect(privateCall.status()).toBe(401);
+      const publicCall = await getPdf(anonymous, fixture.publicMemo.memoId);
+      expect(refusal(publicCall)).toEqual({ ...NOT_FOUND, status: 401 });
+      const privateCall = await getPdf(anonymous, fixture.privateMemo.memoId);
+      expect(refusal(privateCall)).toEqual({ ...NOT_FOUND, status: 401 });
     });
 
-    test('AS3 — an unknown id is 404 and a malformed id is 400', async ({
+    test('AS3 — an unknown id and a malformed id are 404, like a refused memo', async ({
       browser,
     }) => {
-      const reader = await signIn(browser, personaEmail.reader);
+      const reader = await signIn(browser, 'reader');
 
       const unknown = await getPdf(
         reader,
         '00000000-0000-4000-8000-000000000000'
       );
-      expect(unknown.status).toBe(404);
-      // The same answer AS1's refused non-member gets, apart from the two
-      // fields that differ on every answer.
-      const outsider = await signIn(browser, personaEmail.outsider);
+      expect(refusal(unknown)).toEqual(NOT_FOUND);
+      // The same answer AS1's refused non-member gets.
+      const outsider = await signIn(browser, 'outsider');
       const refused = await getPdf(outsider, fixture.privateMemo.memoId);
-      const unknownBody = withoutPerAnswerFields(refusalBody(unknown));
-      expect(
-        unknownBody !== null &&
-          isDeepStrictEqual(
-            unknownBody,
-            withoutPerAnswerFields(refusalBody(refused))
-          ),
-        'an unknown memo and a refused one get the same answer'
-      ).toBe(true);
+      expect(refusal(refused)).toEqual(refusal(unknown));
 
-      const malformed = await getPdf(reader, 'not-a-uuid');
-      expect(malformed.status).toBe(400);
+      // UUID-shaped (so the gateway routes it to the download) but not a UUID.
+      const malformed = await getPdf(reader, '0'.repeat(36));
+      expect(refusal(malformed)).toEqual(NOT_FOUND);
+
+      // The gateway routes only a UUID-shaped id to the download; any other
+      // path is not a download at all.
+      const unrouted = await getPdf(reader, 'not-a-uuid');
+      expect(unrouted.headers['content-type'] ?? '').not.toContain(
+        'application/pdf'
+      );
+      expect(unrouted.headers['content-disposition']).toBeUndefined();
+      expect(unrouted.bytes.subarray(0, 5).toString()).not.toBe('%PDF-');
     });
 
-    test("AS4 — an image from another memo's bucket makes the memo not exportable (422)", async ({
-      browser,
-    }) => {
-      const reader = await signIn(browser, personaEmail.reader);
-
-      // REST: not refused (the memo itself is readable), a neutral 422 message.
-      const direct = await getPdf(reader, fixture.privateMemo.memoId);
-      expect(direct.status).toBe(422);
-      expect(direct.contentType).toContain('application/json');
-      // The bucket guard (memo.pdf.image.resolver.ts) — not a size cap, not
-      // the READ fallback ("…contains content that cannot be exported").
-      expect(JSON.parse(direct.body)).toEqual({
-        message: 'Memo PDF image does not belong to the memo bucket',
-      });
-
-      // UI: Download PDF -> non-retryable toast; the memo stays open and readable.
-      await openContributionMemo(reader, fixture.privateMemo);
-      await expect(reader.locator('.ProseMirror').first()).toContainText(
-        'Decision text with a link.'
+    test("AS4 — an image from another memo's bucket makes the memo not exportable (422)", async () => {
+      test.skip(
+        true,
+        "The fixture cannot be seeded: creating a memo from markdown that names another memo's image stores the memo's own copy of it (or refuses when the author may not read it), so no memo holds a reference into another bucket; the 422 answer is covered by server-go cmd/file/document_pdf_test.go"
       );
-      let downloaded = false;
-      reader.on('download', () => {
-        downloaded = true;
-      });
-      const response = reader.waitForResponse(
-        r =>
-          r.url().includes(`/memo/${fixture.privateMemo.memoId}/pdf`) &&
-          r.request().method() === 'GET'
-      );
-      await downloadButton(reader).click();
-      expect((await response).status()).toBe(422);
-
-      // The refusal is a typed Sonner toast carrying the neutral message.
-      await expect(
-        reader
-          .locator(
-            '[data-sonner-toast][data-type="error"], [data-sonner-toast][data-type="warning"]'
-          )
-          .filter({
-            hasText: /too large or contains content that cannot be exported/i,
-          })
-      ).toBeVisible();
-      await expect(reader.getByRole('dialog').first()).toBeVisible();
-      await expect(reader.locator('.ProseMirror').first()).toContainText(
-        'Decision text with a link.'
-      );
-      await expect(downloadButton(reader)).toBeEnabled();
-      expect(downloaded).toBe(false);
     });
 
     test('AS5 — READ, not membership: a signed-in non-member downloads a PUBLIC Space memo (200, announced headers)', async ({
       browser,
     }) => {
-      const outsider = await signIn(browser, personaEmail.outsider);
-      const slug = `public-memo-${RUN}`;
+      const outsider = await signIn(browser, 'outsider');
+      const slug = `public-memo-${RUN.toLowerCase()}`;
 
       // UI: the outsider is offered the button on a memo they may read, and
       // the saved file carries the server's name.
-      await openMemo(outsider, fixture.publicMemo.calloutUrl);
+      await openMemo(outsider, fixture.publicMemo);
       await expect(outsider.locator('.ProseMirror').first()).toContainText(
         'Public memo text.'
       );
@@ -797,7 +459,7 @@ test.describe(
         saved.result
       );
 
-      // REST: the 200 contract of server#6686.
+      // REST: the 200 contract.
       const { result: res, days } = await withUtcDays(() =>
         getPdf(outsider, fixture.publicMemo.memoId)
       );
@@ -814,17 +476,21 @@ test.describe(
     test('AS6 — a download stores nothing and signs nothing', async ({
       browser,
     }) => {
-      const outsider = await signIn(browser, personaEmail.outsider);
-      const before = await memoFootprint(fixture.publicMemo.memoId);
+      const outsider = await signIn(browser, 'outsider');
+      const before = await memoFootprint(fixture.publicMemo);
+      // Precondition: the listings show the memo's stored files, so a new one would show too.
+      expect(before.memoFileIds.length).toBeGreaterThan(0);
+      expect(before.spaceFileIds).toEqual(
+        expect.arrayContaining(before.memoFileIds)
+      );
+      expect(before.contentFileId).not.toBeNull();
 
       const res = await getPdf(outsider, fixture.publicMemo.memoId);
       expect(res.status).toBe(200);
 
-      const after = await memoFootprint(fixture.publicMemo.memoId);
-      // A signing preview would land in this bucket as a document, and a
-      // signed copy would show here; a download leaves both untouched.
-      expect(after.documentIds).toEqual(before.documentIds);
-      expect(after.signatureIds).toEqual([]);
+      // A stored PDF, a signing preview or a signed copy would land as a file
+      // of the memo; a download leaves the files and the content untouched.
+      expect(await memoFootprint(fixture.publicMemo)).toEqual(before);
     });
   }
 );

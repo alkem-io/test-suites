@@ -15,6 +15,8 @@ import {
   expectOneSend,
   holdUploads,
   image,
+  PNG_SIZE,
+  pngColour,
   inlineImage,
   newSeed,
   openComposer,
@@ -137,10 +139,38 @@ test.describe(
           opened.evaluate(img => (img as HTMLImageElement).naturalWidth)
         )
         .toBeGreaterThan(0);
-      const src = (await opened.getAttribute('src')) ?? '';
-      expect(src).toContain('/storage/file/by-reference');
-      const stored = await m.request.get(new URL(src, m.url()).href);
-      expect(stored.headers()['content-type']).toContain('image/png');
+      // The viewer shows the picture from an in-page copy (a `blob:` address)
+      // and the store may re-encode it, so the picture is decoded inside the
+      // page and compared with what was sent: its size and its one colour,
+      // which derives from the file name. A placeholder or another comment's
+      // picture would differ.
+      const shown = await opened.evaluate(async img => {
+        const source = img as HTMLImageElement;
+        const type = (await (await fetch(source.src)).blob()).type;
+        const canvas = document.createElement('canvas');
+        canvas.width = source.naturalWidth;
+        canvas.height = source.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(source, 0, 0);
+        const middle = context.getImageData(
+          canvas.width >> 1,
+          canvas.height >> 1,
+          1,
+          1
+        ).data;
+        return {
+          type,
+          width: canvas.width,
+          height: canvas.height,
+          colour: [middle[0], middle[1], middle[2]],
+        };
+      });
+      expect(shown).toEqual({
+        type: 'image/png',
+        width: PNG_SIZE,
+        height: PNG_SIZE,
+        colour: pngColour(name),
+      });
       await viewer.getByRole('button', { name: 'Close' }).click();
       await expect(viewer).toHaveCount(0);
     }
@@ -173,10 +203,9 @@ test.describe(
     // History (AS2/3/4/8/9/11 here, US2-AS1/2/3): on 2026-12-07 a sent picture showed as a download chip for 20 to
     // 35 s before it turned inline, and a second reader got it only then. Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11):
     // the picture is inline when the send completes, and AS3, AS4, AS9, AS11 and US2-AS1/2/3 run.
-    // AS2 and AS8 stay skipped for another reason: they open the media viewer and expect the picture's address to
-    // hold "/storage/file/by-reference"; today's client shows a `blob:` address (run of 2026-12-11). The walk needs
-    // porting to that, not a product fix.
-    test.skip('US1-AS2: text + staged image → one comment with the text and the inline picture beneath it; click opens it in the media viewer (TEST NOT PORTED: the media viewer shows a blob: address, the walk expects /storage/file/by-reference)', async () => {
+    // AS2 and AS8 open the media viewer, which shows the picture from a `blob:` address; since 2026-12-13 they
+    // compare the bytes it shows with the bytes sent.
+    test('US1-AS2: text + staged image → one comment with the text and the inline picture beneath it; click opens it in the media viewer', async () => {
       await sendCaptionedAndOpen(seed.calloutUrl, 'as2');
     });
 
@@ -286,7 +315,7 @@ test.describe(
       await expectOnlySentinelSent(c, sends, `as7 sentinel ${RUN}`);
     });
 
-    test.skip("US1-AS8: the same flow behaves identically in a post's own comments (contribution dialog) (TEST NOT PORTED: the media viewer shows a blob: address, the walk expects /storage/file/by-reference)", async () => {
+    test("US1-AS8: the same flow behaves identically in a post's own comments (contribution dialog)", async () => {
       await sendCaptionedAndOpen(seed.postUrl, 'as8');
     });
 
