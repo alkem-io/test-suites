@@ -436,6 +436,8 @@ def main():
     for s in sorted(set(slots) | set(found) | {k[0] for k in exp}):
         if s not in found:
             need = slots.get(s, 'optional')
+            if os.path.exists(os.path.join(run, 'skipped-' + s)):   # the runner left the file out on purpose (SKIP_BODY_SCAN)
+                need = 'skipped on purpose by the person who ran it'
             add('FAIL' if need == 'required' else 'NOT RUN', s, '(whole file)', 'output file present',
                 'no output file in the run folder' + ('' if need == 'required' else ' (%s)' % need))
             continue

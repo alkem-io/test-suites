@@ -155,6 +155,53 @@ the two environments cannot drift apart.
 | `FIRST` | An earlier cleaned copy of the same source, to compare with | no, step 5 is skipped without it |
 | `FROM` | `repairs`, `guards` or `compare`: go on from that step after a stop | no |
 | `REPAIRS_LIST` | Another repair list file | no, default `repairs-production.list` on every environment |
+| `REPAIR_ARGS` | A ruling a person gives to a repair, as psql arguments. See "A ruling for a broken top-level space" | no |
+| `SKIP_BODY_SCAN` | Set to `1` to leave out guard 41. See "The body scan" | no |
+
+### A ruling for a broken top-level space
+
+Repair 155 removes spaces that have no collaboration, their content part. Such a space is a creation that stopped
+half way and cannot be opened. Subspaces go without a question. A top-level space (level 0) goes only when a person
+has ruled it and says how many:
+
+```bash
+REPAIR_ARGS="-v l0_ruled=1" NEW=distill_prod_20270115 LABEL=prod-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
+```
+
+The number must equal what the data holds, so a ruling for one space never covers a second one.
+
+| The run is started | The data holds | Repair 155 prints |
+|---|---|---|
+| with `l0_ruled=1` | one broken top-level space | `APPLIED  155-space-without-collaboration-delete` and the rows per table |
+| without `REPAIR_ARGS` | one broken top-level space | `STOPPED ... top-level spaces without collaboration: 1, ruled by a person: 0` |
+| with `l0_ruled=1` | none, or two | `STOPPED`, with both numbers. Nothing is removed |
+| without `REPAIR_ARGS` | broken subspaces only | `APPLIED`, as before |
+
+What goes with a removed space: its own parts, the roles held in it, the activity and notifications that name it.
+What stays: every user, every organization, the account of the space. Guard A3 G7 reads the broken spaces before
+and after; guard 126 reads a top-level space without a plan, which a half-made space also is.
+
+To see what the repair would do without keeping anything, rehearse it on the new database, from the kit folder,
+with `PSQL` set to the psql command of the environment:
+
+```bash
+REPAIR_ARGS="-v l0_ruled=1" ./rehearse-repair.sh <label> <new-database> 155-space-without-collaboration-delete.sql
+```
+
+It must print `rolled_back=1` and `KEPT NOTHING`. When it cannot connect it prints `rc=2` and `rolled_back=0`:
+then nothing ran and the `KEPT NOTHING` line says nothing.
+
+### The body scan
+
+Guard 41 looks inside every kept whiteboard and memo for the id of a rejected row. The bodies are packed, so the
+script unpacks them on the machine that runs the guards: every body leaves the database host. Where that is not
+wanted, set the switch. The summary then reads the guard as NOT RUN, "skipped on purpose", not as FAIL.
+
+```bash
+SKIP_BODY_SCAN=1 NEW=distill_prod_20270115 LABEL=prod-20270115 SRC_RUN=<source-label> ./phoenix-full-run.sh
+```
+
+The two settings can stand in front of the same command.
 
 ### Acceptance: what differs from the run of November 2026
 
@@ -231,6 +278,12 @@ This is the state BEFORE the authorization reset. Do not point any server at the
 
 A repair stops when the data does not have the shape its ruling was made for. That is a result, not a fault of
 the script. Nothing of that file is kept.
+
+A stop with "top-level spaces without collaboration" is repair 155: a person looks at the space, and when it is
+ruled, the run is started again from scratch with `REPAIR_ARGS` and another `NEW`.
+
+Do not end a run with Ctrl-C. The psql session inside the database pod goes on without the terminal. To see it,
+ask the database for its sessions (`pg_stat_activity`).
 
 ## Where the results are
 

@@ -18,10 +18,17 @@
 -- touches: space and what it owns (actor, profile, community, role_set, role, communication, room, space_about, license,
 --          storage_aggregator, storage_bucket, file, authorization_policy, credential, activity, in_app_notification, ...)
 -- usage: through 74-apply-repairs.sh (one transaction). Another limit: psql -v max_spaces=8
+-- 2026-12-13: a TOP-LEVEL space (level 0) without collaboration is removed too, but only when a person has ruled it and
+--   says how many: psql -v l0_ruled=<number> (through 74-apply-repairs.sh: REPAIR_ARGS="-v l0_ruled=1"). The number must
+--   equal what the data holds, so a ruling for one never covers a second. Without it the file stops as before.
+--   Ruled by product for the production backup of 2026-12-12: one top-level space and two subspaces, creations of
+--   2026-12-10 that stopped half way, "can be deleted with the rest of the clean up". The account of the space stays.
 \set ON_ERROR_STOP on
 \pset footer off
 \if :{?max_spaces} \else \set max_spaces 5 \endif
+\if :{?l0_ruled} \else \set l0_ruled 0 \endif
 SELECT set_config('rs.max', :'max_spaces', false) \g /dev/null
+SELECT set_config('rs.l0', :'l0_ruled', false) \g /dev/null
 SET client_min_messages = warning;
 \echo === space without collaboration delete: the spaces
 CREATE TEMP TABLE rs_seed AS SELECT s.id, s.level, s."parentSpaceId" AS parent FROM space s WHERE s."collaborationId" IS NULL;
@@ -33,7 +40,8 @@ SELECT 'L' || level AS level, count(*) AS spaces_without_collaboration,
 \echo === R0: stop when a case needs a person (expected: no error)
 DO $$ BEGIN
   IF (SELECT count(*) FROM rs_seed) > current_setting('rs.max')::int THEN RAISE EXCEPTION 'spaces without collaboration: %, above the limit %: a person looks', (SELECT count(*) FROM rs_seed), current_setting('rs.max'); END IF;
-  IF EXISTS (SELECT 1 FROM rs_seed WHERE level=0) THEN RAISE EXCEPTION 'a top-level space has no collaboration: not removed here, a person looks'; END IF;
+  IF (SELECT count(*) FROM rs_seed WHERE level=0) <> current_setting('rs.l0')::int THEN
+    RAISE EXCEPTION 'top-level spaces without collaboration: %, ruled by a person: %. Not removed here: a person looks, then runs with -v l0_ruled=<that number>', (SELECT count(*) FROM rs_seed WHERE level=0), current_setting('rs.l0'); END IF;
   IF EXISTS (SELECT 1 FROM space x JOIN rs_seed r ON x."parentSpaceId"=r.id) THEN RAISE EXCEPTION 'a space without collaboration has subspaces: not removed here, a person looks'; END IF;
   IF to_regclass('public.innovation_hub') IS NOT NULL AND EXISTS (SELECT 1 FROM innovation_hub h, rs_seed r WHERE h."spaceListFilter" LIKE '%' || r.id::text || '%') THEN
     RAISE EXCEPTION 'an innovation hub lists a space without collaboration: a person looks'; END IF;

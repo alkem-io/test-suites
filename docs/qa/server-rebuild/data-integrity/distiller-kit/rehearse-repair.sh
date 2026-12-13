@@ -14,6 +14,7 @@
 # usage: rehearse-repair.sh <label> <alkemio_db> <repair.sql>
 # env:   PSQL  psql command prefix, without -d
 #              default: docker exec -i alkemio_dev_postgres psql -U synapse
+#        REPAIR_ARGS  extra psql arguments for the repair, for a ruling a person gives, e.g. REPAIR_ARGS="-v l0_ruled=1"
 # The repair file names the tables it writes in a line "-- touches: a,b,c".
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,7 +44,7 @@ echo "baseline: rc=$? lines=$(wc -l < "$out/baseline.out")"
   cat "$here/30-architect-classifier-reconstruction.sql" "$here/46-rule-summary.sql"
   echo '\echo === rows written by this transaction, per table (temporary tables left out)'
   echo "SELECT relname, n_tup_ins ins, n_tup_upd upd, n_tup_del del FROM pg_stat_xact_user_tables WHERE schemaname='public' AND n_tup_ins+n_tup_upd+n_tup_del>0 ORDER BY 1;"
-  echo 'ROLLBACK;' ) | $PSQL -d "$db" -X > "$out/rehearsal.out" 2>&1
+  echo 'ROLLBACK;' ) | $PSQL -d "$db" -X ${REPAIR_ARGS:-} > "$out/rehearsal.out" 2>&1
 echo "rehearsal: rc=$? lines=$(wc -l < "$out/rehearsal.out") rolled_back=$(grep -c '^ROLLBACK' "$out/rehearsal.out")"
 fingerprint > "$out/after.fp" 2>&1
 if cmp -s "$out/before.fp" "$out/after.fp"; then echo "KEPT NOTHING: fingerprint equal before and after ($(wc -l < "$out/before.fp") lines)"; else echo "FINGERPRINT DIFFERS: the dataset changed, stop and look"; diff "$out/before.fp" "$out/after.fp" | head; fi
