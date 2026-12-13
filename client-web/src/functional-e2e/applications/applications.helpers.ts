@@ -482,7 +482,9 @@ export const applicantNotificationEntry = (
     outcome === 'approved'
       ? new RegExp(`${space} - Welcome to the community!`)
       : new RegExp(`declined your application to join ${space}(?![\\w-])`);
-  return panel.getByRole('button').filter({ hasText: subject });
+  // By accessible name: the entry's button carries its subject as a label and
+  // has no text of its own (the visible subject is a sibling element).
+  return panel.getByRole('button', { name: subject });
 };
 
 /** Opens the applicant's bell and waits for THIS space's entry in it. */
@@ -509,12 +511,10 @@ export const adminApplicationNotification = async (
 ): Promise<Locator> => {
   const entry = (panel: Locator) =>
     panel
-      .getByRole('button')
-      .filter({
-        // Case-insensitive, and nothing asserted about what follows the name:
-        // the entry's text runs straight on into its timestamp.
-        hasText: new RegExp(
-          `applied to join ${escapeRegExp(spaceDisplayName)}`,
+      .getByRole('button', {
+        // By accessible name (the button has no text of its own), case-insensitive.
+        name: new RegExp(
+          `applied to join ${escapeRegExp(spaceDisplayName)}(?![\\w-])`,
           'i'
         ),
       })

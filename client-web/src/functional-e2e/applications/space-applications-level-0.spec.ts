@@ -322,12 +322,7 @@ test.describe('Level 0 Space - Applications', () => {
       await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.1 Reject Application to Level 0 Space (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.1 Reject Application to Level 0 Space', async () => {
       const adminPage = spaceAdminPage;
 
       // Locate the pending application from the non-space member. CRD renders
@@ -367,12 +362,7 @@ test.describe('Level 0 Space - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.space.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.2 Archive Application to Level 0 Space (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.2 Archive Application to Level 0 Space', async () => {
       const adminPage = spaceAdminPage;
 
       // Locate the pending application from the non-space member. CRD renders
@@ -424,12 +414,7 @@ test.describe('Level 0 Space - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.space.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.3 View and Approve Application to Level 0 Space (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.3 View and Approve Application to Level 0 Space', async () => {
       const adminPage = spaceAdminPage;
 
       // Locate the pending application from the non-space member. CRD renders
@@ -491,12 +476,7 @@ test.describe('Level 0 Space - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'approved', baseScenario.space.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.4 View and Reject Application to Level 0 Space (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.4 View and Reject Application to Level 0 Space', async () => {
       const adminPage = spaceAdminPage;
 
       // Locate the pending application from the non-space member. CRD renders
@@ -565,12 +545,7 @@ test.describe('Level 0 Space - Applications', () => {
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.space.about.profile.displayName);
     });
 
-    // CLIENT DEFECT (reproduced 2026-12-07, client-web 60a2f211f): the Pending Memberships table offers no Approve,
-    // Reject or "Reject and remove application" on an "Application received" row, only the view (eye) action.
-    // Phoenix answers the request's `availableEvents` in lower case (`["approve","reject"]`, read as an admin of
-    // the space), and useCommunityTabData compares them to ApplicationEvent.APPROVE / REJECT / ARCHIVE
-    // (`'APPROVE'`, upper case), so canApprove / canReject / canDelete are always false.
-    test.skip('2.5 Approve Application Directly from Data Grid (CLIENT DEFECT: no Approve/Reject action in the pending table, request events compared in upper case)', async () => {
+    test('2.5 Approve Application Directly from Data Grid', async () => {
       const adminPage = spaceAdminPage;
 
       // The admin's bell shows this application (opened again until it has
