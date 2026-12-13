@@ -140,7 +140,7 @@ It does **not** prove:
 | RF-2 | attach the accepted PDF instead of the executable | `the server refuses the upload` |
 | MG-1 | expect another pixel size | `served pixel dimensions` |
 | MG-2 | pick the PNG instead of the text file | the "Unsupported file type" warning (not shown) |
-| MA-1 | download the recipient's link as the outsider | `download of …` (403, expected 200) |
+| MA-1 | request the media address behind the recipient's link as the outsider (the link itself holds an in-page copy) | `an outsider is refused the media address` (404, expected 200) |
 | MA-2 | attach the PDF instead of the executable | the unsupported-type alert (not shown) |
 
 ## Phoenix port (2026-12-07)
@@ -163,6 +163,6 @@ Run against the Phoenix local stack (phoenix `78226a9`, client-web `60a2f211f`),
 | MG-2 | passes | two runs; "Unsupported file type" shown, no image added; the control PNG is the only image |
 | RF-1 | **runs since 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11); on 2026-12-07: skipped, D-3 then D-4 | no "Attach file" in Edit Post. With D-3's read answered by hand in a probe, every step passes except the two that D-4 breaks: the stored reference and the rendered link are `https:///api/files/<id>`. The file itself is stored once on the post and served byte-identical to `space.admin` and `space.member`, and refused (403) to `non.space` |
 | RF-2 | skipped, D-3 (D-5 behind it) | no "Attach file" in Edit Post. With D-3's read answered by hand, every step passes except the toast wording (D-5): the grant is refused with `MIME_NOT_ALLOWED`, the URL stays empty, nothing is stored, the control PDF uploads, and after Discard only the control is stored |
-| MA-1, MA-2 | pass (2026-12-13) | `@local-stack`, outside the nightly. Ported: the upload is `POST /_matrix/media/v3/upload`; the recipient's link holds an in-page copy (`blob:`), so its bytes are read inside the page and its `download` attribute gives the name. Open observation: the conversation's file listing answers `name: null` for the attachment although the file is stored under its name. |
+| MA-1, MA-2 | pass (2026-12-13) | `@local-stack`, outside the nightly. Ported: the upload is `POST /_matrix/media/v3/upload`; the recipient's link holds an in-page copy (`blob:`), so its bytes are read inside the page and its `download` attribute gives the name; the media address behind it serves the recipient the sent bytes and answers an outsider 404. Open observation: the conversation's file listing answers `name: null` for the attachment although the file is stored under its name. |
 
 The probe answered `NativeStorageOwner` for the admin's page with the privileges `post(id)` serves; it lived in an untracked copy of the spec and is not in the suite.

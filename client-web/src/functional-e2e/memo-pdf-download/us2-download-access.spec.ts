@@ -198,6 +198,13 @@ const NOT_FOUND = {
   contentDisposition: null,
 };
 
+/** A 404 carries its own reference number, an `X-Error-ID` that is a UUID. */
+const expectErrorReference = (res: PdfAnswer) =>
+  expect(
+    UUID_RE.test(res.headers['x-error-id'] ?? ''),
+    'the refusal carries a reference number'
+  ).toBe(true);
+
 /** Opens the callout dialog from its deep link, then the framing memo inside it. */
 async function openMemo(page: Page, memo: MemoFixture) {
   await page.goto(memo.calloutUrl);
@@ -218,6 +225,10 @@ async function openMemo(page: Page, memo: MemoFixture) {
  * Undoes what this run can undo: the callouts (with their memos), then the
  * disposable users' identities. Every step is attempted; any failure fails the
  * hook.
+ *
+ * PHOENIX GAP: the server has no Space deletion, so the two Spaces this walk
+ * seeds (one public, one private, run-unique names) stay behind, as do the
+ * Spaces of every other walk that seeds through TestScenarioFactory.
  */
 async function teardown() {
   const failures: string[] = [];
@@ -350,20 +361,22 @@ test.describe(
       // Precondition: the memo exists and a member downloads it, so the 404
       // below is the outsider's refusal and not a broken fixture.
       const reader = await signIn(browser, 'reader');
+      const allowed = await getPdf(reader, fixture.privateMemo.memoId);
       expect(
-        (await getPdf(reader, fixture.privateMemo.memoId)).status,
-        'a member downloads the private memo'
-      ).toBe(200);
+        {
+          status: allowed.status,
+          contentType: allowed.headers['content-type'],
+          start: allowed.bytes.subarray(0, 5).toString(),
+        },
+        'a member downloads the private memo as a PDF'
+      ).toEqual({ status: 200, contentType: 'application/pdf', start: '%PDF-' });
 
       const outsider = await signIn(browser, 'outsider');
 
       // Refused exactly like an unknown memo (AS3): a bare 404, nothing of the memo.
       const res = await getPdf(outsider, fixture.privateMemo.memoId);
       expect(refusal(res)).toEqual(NOT_FOUND);
-      expect(
-        UUID_RE.test(res.headers['x-error-id'] ?? ''),
-        'the refusal carries a reference number'
-      ).toBe(true);
+      expectErrorReference(res);
 
       // The private memo's page offers the outsider no Download PDF either.
       await outsider.goto(fixture.privateMemo.calloutUrl);
@@ -412,6 +425,7 @@ test.describe(
         '00000000-0000-4000-8000-000000000000'
       );
       expect(refusal(unknown)).toEqual(NOT_FOUND);
+      expectErrorReference(unknown);
       // The same answer AS1's refused non-member gets.
       const outsider = await signIn(browser, 'outsider');
       const refused = await getPdf(outsider, fixture.privateMemo.memoId);
@@ -420,6 +434,7 @@ test.describe(
       // UUID-shaped (so the gateway routes it to the download) but not a UUID.
       const malformed = await getPdf(reader, '0'.repeat(36));
       expect(refusal(malformed)).toEqual(NOT_FOUND);
+      expectErrorReference(malformed);
 
       // The gateway routes only a UUID-shaped id to the download; any other
       // path is not a download at all.
