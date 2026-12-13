@@ -23,7 +23,8 @@ import { editorOf, readWhiteboardDocument } from '../whiteboard-collaboration/wh
  *   - the share dialog's switch issues an OFFER of the role `guest-contributor` on the board (`createOffer`) and
  *     shows the link `/public/whiteboard/<id>#offer=<token>`; the token is returned once, when the offer is issued;
  *   - whoever opens the link exchanges the token (`POST /api/auth/offers/exchange`): a visitor with no session gets
- *     a GUEST session (its own actor, named "Guest"), a signed-in visitor keeps their session; either is granted
+ *     a GUEST session (its own actor; the room shows the name given at the prompt), a signed-in visitor keeps
+ *     their session; either is granted
  *     the offered role on the board, and the collaboration room admits them by that grant;
  *   - switching the board's toggle off revokes its offers, and turning the Space setting off removes them: the
  *     grants made through an offer go with it, at once (no policy cache in between).
@@ -193,8 +194,7 @@ export const enableBoardGuestAccess = async (
 };
 
 /**
- * The LEGACY join: open `url` with no name in the session, give `name` to the name prompt, and join. The Phoenix
- * client's public route has no name prompt (see G-3 in the spec), so only that skipped case calls this.
+ * The anonymous join: open `url` with no name in the session, give `name` to the name prompt, and join.
  */
 export const joinAsGuest = async (
   page: Page,
