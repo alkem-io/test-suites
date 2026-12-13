@@ -449,8 +449,16 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
       fullName
     );
     // The open guest page (G-3a) is already in the room; the new session is the one name that was not there before.
-    const before = peer.remoteUsernames();
-    expect(before, 'the guest from G-3a is in the room').toHaveLength(1);
+    // An earlier caller closes its page without waiting for the room to drop the session, so the baseline is taken
+    // only once the G-3a guest is alone in the room again. The budget covers the room's 30 s presence timeout.
+    const before = await peer.waitFor(
+      () => {
+        const now = peer.remoteUsernames();
+        return now.length === 1 ? now : undefined;
+      },
+      'only the guest from G-3a to be in the room',
+      { timeoutMs: 40_000 }
+    );
 
     const nonMember = await openPersonaPage(
       browser,
