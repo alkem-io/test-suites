@@ -245,16 +245,7 @@ test.describe('Space settings About — description limits (client-web#9972)', (
     );
   });
 
-  // Product defect client-web#10452 (2026-10-20): the About editors only count.
-  // Nothing says the text is over the limit, and Save goes through for What
-  // (the server allows 65,568) and Why (server 32,784), while Who is refused by
-  // the server and rendered as a generic alert. Expected, per the callout
-  // contract #10422 delivered for #9972: an inline over-limit error and no
-  // persisted save. Assertions below are the expected behaviour; drop the
-  // skip when #10452 lands.
-  // Re-checked 2026-12-07 on the Phoenix client (60a2f211f): still true. Run unskipped, AL-1b and AL-2b both fail
-  // at the inline error ("This text exceeds the length limits for this field." never shows); client-web#10452 is open.
-  test.skip('AL-1b What over 50,000: inline over-limit error, nothing persists (client-web#10452)', async ({
+  test('AL-1b What over 50,000: inline over-limit error, nothing persists (client-web#10452)', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -303,11 +294,7 @@ test.describe('Space settings About — description limits (client-web#9972)', (
     }
   });
 
-  // See AL-1b: same defect, client-web#10452. Why sits between the client
-  // limit and the server's (saved today); Who is pushed past the server limit
-  // too (generic alert + Retry today). Expected: the inline error in both
-  // cases, before any server round trip, and nothing persisted.
-  test.skip('AL-2b Why and Who over 32,000: inline over-limit error, nothing persists, no server error (client-web#10452)', async ({
+  test('AL-2b Why and Who over 32,000: inline over-limit error, nothing persists, no server error (client-web#10452)', async ({
     page,
   }) => {
     test.setTimeout(180_000);

@@ -524,7 +524,6 @@ test.describe('TL-04 template authoring', () => {
   test('TL-04b US2-AS1/AS2/AS4 — create with reorder + custom id, card/preview contract, stored ids, edit round-trip, offered by the picker, delete (FR-002/002b/002c)', async ({
     page,
   }) => {
-    test.skip(true, 'CLIENT DEFECT: the template edit form takes each value\'s "Custom id" from the choice UUID instead of its key (client src/domain/space/about/aboutFacets.ts mapClassificationFacets `id: value.id`, fed to the form by src/main/crdPages/templates/useTemplatesManager.ts edit), so the typed e2e024-custom-a reads back as a UUID, and saving sends those UUIDs as keys (NativeUpdateManagedTemplate), which makes Phoenix replace every value under a new id. A value without a custom id also gets its raw label as key ("e2e024 TL F"), not a slug (FR-002c; useTemplateForms.tsx nativeTemplateInit). The picker step is blocked as in SL-01 (PHOENIX DEFECT, Template.body null without kind). Seen 2026-12-07 on phoenix 78226a9 / client-web 60a2f211f. Create, reorder, card, preview and delete pass.');
     test.setTimeout(120_000);
     await gotoTemplatesSettings(page);
     const countBefore = await classificationSectionCount(page);
@@ -817,7 +816,6 @@ test.describe('TL-06 library import', () => {
   test('TL-06 "Select from library" pulls the platform SDGs into the Space library as an independent copy (FR-001, FR-005b)', async ({
     page,
   }) => {
-    test.skip(true, 'PHOENIX DEFECT + CLIENT DEFECT: the imported copy lists sdg-1 … sdg-17 as its labels (seed defect, see TL-01), and its value ids are the platform template\'s choice UUIDs instead of the template\'s stable ids (the import sends key = choice id: client src/main/crdPages/templates/useTemplatesManager.ts copy → useTemplateForms.tsx nativeTemplateInit). The picker step is blocked as in SL-01. Seen 2026-12-07 on phoenix 78226a9 / client-web 60a2f211f. Import, card, delete and the library check pass.');
     test.setTimeout(120_000);
     const preState = (await libraryTemplates(fixture.templatesSetId)).map(
       t => t.profile.displayName

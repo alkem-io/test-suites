@@ -36,7 +36,6 @@
 import { expect, test as baseTest, type Page } from '@playwright/test';
 import { TestUser } from '@alkemio/tests-lib';
 import { setOrganizationRoles, addOrganizationAssociate, createTestOrganization, OrganizationRole, type TestOrganization } from '../helpers/organization.helper';
-import { CLIENT_SERVER_CONTRACT_ROLE_LIMITS } from '../helpers/organization-skip-reasons';
 import { baseUrl, openPersonaPage } from '../helpers/space-access.helper';
 import {
   fillRoleToCap,
@@ -190,8 +189,6 @@ baseTest.describe('U5-AS3 — the row editor refuses the seventh Admin, the four
   baseTest('U5-AS3a (a) toggling Admin on for a seventh admin shows the Admin-limit message and grants nothing', async ({
     browser,
   }) => {
-    // Reproduced 2026-12-10: the server refuses correctly but the editor shows the generic toast, not the readable limit copy.
-    baseTest.skip(true, CLIENT_SERVER_CONTRACT_ROLE_LIMITS);
     await asActor(browser, async page => {
       await openAssociatesTab(page, orgAdminCap.nameID);
       const dialog = await openRowEditor(page, seventhAdmin.displayName);
@@ -211,8 +208,6 @@ baseTest.describe('U5-AS3 — the row editor refuses the seventh Admin, the four
   baseTest('U5-AS3b (b) toggling Owner on for a fourth owner shows the Owner-limit message and grants nothing', async ({
     browser,
   }) => {
-    // Reproduced 2026-12-10: the server refuses correctly but the editor shows the generic toast, not the readable limit copy.
-    baseTest.skip(true, CLIENT_SERVER_CONTRACT_ROLE_LIMITS);
     await asActor(browser, async page => {
       await openAssociatesTab(page, orgOwnerCap.nameID);
       const dialog = await openRowEditor(page, fourthOwner.displayName);
@@ -231,8 +226,6 @@ baseTest.describe('U5-AS3 — the row editor refuses the seventh Admin, the four
   baseTest('U5-AS3c (c) confirming Remove on the sole Owner shows the Owner-minimum message and removes nothing', async ({
     browser,
   }) => {
-    // Reproduced 2026-12-10: the server refuses correctly but the editor shows the generic toast, not the readable limit copy.
-    baseTest.skip(true, CLIENT_SERVER_CONTRACT_ROLE_LIMITS);
     await asActor(browser, async page => {
       await openAssociatesTab(page, orgSoleOwner.nameID);
       const dialog = await openRowEditor(page, soleOwner.displayName);

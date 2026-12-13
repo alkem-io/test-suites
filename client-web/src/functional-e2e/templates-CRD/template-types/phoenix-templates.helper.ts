@@ -27,13 +27,16 @@ export const readSpaceTemplates = async (
  * what Phoenix can: a Post template (kind RESPONSE_DEFAULT), Community guidelines (GUIDELINES) and a Classification
  * (CLASSIFICATION), each through `init`. Checked 2026-12-07 (client-web 60a2f211f, phoenix 78226a9).
  *
- * PHOENIX GAP + CLIENT GAP: a collaboration-tool template (kind POST) cannot be created from scratch.
- * `createTemplate(kind: POST)` without a `source` answers UNAVAILABLE — a POST template is only ever captured from a
- * live post ("Save as Template"; `source`) — so the page's "Add new → Create new" form refuses on Save with the toast
- * "This action is not available yet." (`useTemplateForms.onSubmit`: no capture source and no `nativeTemplateInit`).
+ * A collaboration-tool template can be created from scratch on the Templates page again (re-checked 2026-12-13,
+ * server-go 2a9ee18 + client-web c9d63ab99: 46 of the 71 callout-template cases pass). The 25 that do not fall in
+ * the three groups below; each was run on its own that day and its cause has not been traced yet.
  */
-export const COLLABORATION_TOOL_FROM_SCRATCH_GAP =
-  'PHOENIX GAP: createTemplate(kind: POST) without a source answers UNAVAILABLE (a collaboration-tool template is only captured from a live post); CLIENT GAP: the Templates page "Create new" form therefore answers Save with "This action is not available yet."';
+export const MEMO_FRAMING_TEMPLATE_GAP =
+  'NOT PASSING (2026-12-13, cause not traced): a template with Memo framing does not show its memo content in the template preview';
+export const MEMO_RESPONSE_TEMPLATE_GAP =
+  'NOT PASSING (2026-12-13, cause not traced): a template with Memos as responses does not open the default memo under its edited title';
+export const WHITEBOARD_RESPONSE_TEMPLATE_GAP =
+  'NOT PASSING (2026-12-13, cause not traced): a template with Whiteboards as responses offers no "Clear default" in its defaults dialog';
 
 /**
  * PHOENIX GAP + CLIENT GAP: a whiteboard template cannot be created. `createTemplate(kind: DOCUMENT)` answers

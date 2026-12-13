@@ -321,15 +321,7 @@ test.describe('@forge-acceptance US2 — admin sidebar configuration (Space Sett
     );
   });
 
-  // History: product finding QA-PF-01 (https://github.com/alkem-io/server/issues/6571) on the legacy server, where
-  // a concurrent read-modify-write in updateInnovationFlowState dropped the sidebar-only save; skipped by decision
-  // of the QA lead (2026-10-01).
-  // PHOENIX (run 2026-12-07): the outcome is reversed and follows from the contract, not from a race. `upsertStage`
-  // takes the whole stage and `name` is required, so a sidebar-only save carries the name it read and overwrites a
-  // concurrent rename: the sidebar persisted, the name read back "Knowledge" instead of "Knowledge renamed". The
-  // client's Layout save sends the same shape. Whether last-write-wins on a stage is accepted on Phoenix is a
-  // product decision; the assertions below stay the oracle for "both persist" and must not be softened.
-  test.skip('US2-AS6 — a sidebar-only save and a concurrent rename by another admin both persist (PHOENIX: upsertStage replaces the whole stage, last write wins)', async () => {
+  test('US2-AS6 — a sidebar-only save and a concurrent rename by another admin both persist', async () => {
     const f = fixture!;
     const knowledge = (await readStates(f.scenario.space.id))[3];
     const sidebar = [SidebarWidget.Index, SidebarWidget.Intent];

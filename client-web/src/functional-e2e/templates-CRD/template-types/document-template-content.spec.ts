@@ -50,7 +50,7 @@ import {
   seedOrganizationScenario,
   type PackScenario,
 } from '../../innovation-packs/innovation-packs.helpers';
-import { captureTemplate, COLLABORATION_TOOL_FROM_SCRATCH_GAP, readTemplateRows } from './phoenix-templates.helper';
+import { captureTemplate, readTemplateRows } from './phoenix-templates.helper';
 import { createPersonaTest, ensurePersonaState } from '../../fixtures/authenticated-session.fixture';
 import { fillTemplateForm } from './forms/template-form';
 import { sectionAddNewButton } from './section-helpers';
@@ -293,7 +293,6 @@ test.describe.serial('Document post templates — content travels into each post
   test('DT-1 — US1-S1: a document template is created in the browser from an uploaded doc.pdf; the saved template carries those bytes', async ({
     page,
   }) => {
-    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(150_000);
     await page.goto(`${baseUrl}/${scenario!.space.nameId}/settings/templates`);
     await page.getByRole('button', { name: /^Collaboration tools/ }).waitFor({ state: 'visible', timeout: 30_000 });

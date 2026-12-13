@@ -19,14 +19,13 @@
 // the creator: create the post, capture it, delete the post. "Responses = Documents" is the post's
 // response_kind 'document' with response_policy.allowed_document_types = the office document types the Create Post
 // dialog sends for that chip (client-web calloutBlueprint.ts RESPONSE_DOCUMENTS). RT-1 and MT-1 author a template
-// from scratch on the Templates page, which is not served (COLLABORATION_TOOL_FROM_SCRATCH_GAP).
+// from scratch on the Templates page.
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createPost, deletePost, readViewer, TestUser, UniqueIDGenerator, type Blueprint } from '@alkemio/tests-lib';
 import { must } from '../../helpers/lib-actor.helper';
 import {
   captureTemplate,
-  COLLABORATION_TOOL_FROM_SCRATCH_GAP,
   readTemplateRows,
   type TemplateRow,
 } from './phoenix-templates.helper';
@@ -229,7 +228,6 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
   });
 
   test('RT-1 — a template saved with Responses = Documents stores COLLABORA_DOCUMENT (server)', async ({ page }) => {
-    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(120_000);
     const dialog = await openCreateTemplateDialog(page);
     await fillTemplateForm(dialog, { displayName: NAMES.docResponses, description: 'Documents as responses', tags: ['roundtrip'] });
@@ -276,7 +274,6 @@ test.describe('Collaboration-tool templates: round-trip of what the form saved',
   });
 
   test('MT-1 — a Memo template\'s memo is owned by its creator, who may update its content', async ({ page }) => {
-    test.skip(true, COLLABORATION_TOOL_FROM_SCRATCH_GAP);
     test.setTimeout(120_000);
     const dialog = await openCreateTemplateDialog(page);
     await fillTemplateForm(dialog, { displayName: NAMES.memo, description: 'Memo framing', tags: ['roundtrip'] });
