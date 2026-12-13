@@ -1,5 +1,7 @@
 import {
   createDocument,
+  deleteDocument,
+  deletePost,
   DocDraftPurpose,
   DocType,
   downloadFile,
@@ -44,6 +46,7 @@ export const createMemoPost = async (
   actor: GraphqlActor
 ): Promise<MemoPost> => {
   const blueprint = postBlueprint({ displayName: calloutTitle, kind: PostKind.DOCUMENT }) as { nodes: unknown[] };
+  let draftId = '';
   if (markdown) {
     const draft = must(
       await createDocument(
@@ -60,6 +63,7 @@ export const createMemoPost = async (
       `memo draft "${memoTitle}"`
     ).createDocument.node as { id: string } | null;
     if (!draft?.id) throw new Error(`memo draft "${memoTitle}": no node`);
+    draftId = draft.id;
     blueprint.nodes.push({ key: 'content', parent: 'post', type: 'document', adopt: draft.id, role: 'CONTENT' });
   } else {
     blueprint.nodes.push({
@@ -71,12 +75,25 @@ export const createMemoPost = async (
       data: { has_content: false, role: 'content', doc_type: 'richtext', engine: 'yjs' },
     });
   }
-  const post = await createCalloutPost({ parent: spaceId, displayName: calloutTitle, blueprint }, actor);
-  const read = must(await readPost(post.id, actor), `post ${post.id}`).post;
-  const memoId = (read?.content as { document?: { id: string } } | null)?.document?.id;
-  if (!memoId) throw new Error(`memo post "${calloutTitle}" has no content document`);
-  if (!read?.url) throw new Error(`memo post "${calloutTitle}" has no url`);
-  return { calloutId: post.id, url: read.url, memoId };
+  let post: { id: string };
+  try {
+    post = await createCalloutPost({ parent: spaceId, displayName: calloutTitle, blueprint }, actor);
+  } catch (error) {
+    // The post never existed, so nothing adopted the draft: remove it (best effort) before failing.
+    if (draftId) await deleteDocument(draftId, actor).catch(() => undefined);
+    throw error;
+  }
+  try {
+    const read = must(await readPost(post.id, actor), `post ${post.id}`).post;
+    const memoId = (read?.content as { document?: { id: string } } | null)?.document?.id;
+    if (!memoId) throw new Error(`memo post "${calloutTitle}" has no content document`);
+    if (!read?.url) throw new Error(`memo post "${calloutTitle}" has no url`);
+    return { calloutId: post.id, url: read.url, memoId };
+  } catch (error) {
+    // The caller never learns the post's id, so it cannot clean it up: remove it (best effort) before failing.
+    await deletePost(post.id, actor).catch(() => undefined);
+    throw error;
+  }
 };
 
 /**
