@@ -6,9 +6,9 @@
 //   · `space.member` (signed-in member, sees the guest's drawing) · PRIVATE Space, own seed (journey 5's)
 //
 // Serial chain: the gate closed (G-1) → opened, link taken from the share dialog (G-2) → an anonymous guest follows
-// it and is in the room at once (G-3a) → the guest draws (G-4) → a signed-in user on the public route is not shown
-// by name (G-5) → the Space setting is turned off again and the same link refuses, at the page (G-6) and at the
-// room (G-7).
+// it and is in the room at once (G-3a), under the name given (G-3) → the guest draws (G-4) → a signed-in user on the
+// public route is shown by an anonymised name (G-5, G-5a) → the Space setting is turned off again and the same
+// link refuses, at the page (G-6) and at the room (G-7).
 //
 // The Space is PRIVATE, so neither the guest nor `non.space` can read the board through anything but the board's
 // guest offer: every "can read" below is the share, not the Space's visibility.
@@ -278,14 +278,15 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
 
   // KD-2 (test-suites#724, legacy): the room authorised joins through a 60 s policy cache, so a guest who followed
   // the link within a minute of the share was refused. Phoenix's room asks core for the grant at every handshake.
-  // The page this guest opens stays open: it is the chain's guest from here on.
+  // The page this guest opens stays open: it is the chain's guest from here on. The guest passes the name prompt
+  // first (G-3 pins the prompt and the name; this case pins the admission).
   test('G-3a a guest who follows the link right after it is shared is admitted to the board at once', async ({
     browser,
   }) => {
     const before = peer.remoteUsernames();
     guest = await openAnonymousPage(browser);
     const page = guest.page;
-    await page.goto(guestLink);
+    await joinAsGuest(page, guestLink, `${GUEST_NAME} first`);
     await expectGuestEditorReady(page);
     // Presence: the room holds one session more, the guest's (what the other collaborators see).
     const presented = await peer.waitFor(() => {
@@ -298,15 +299,10 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
     console.info(`G-3a observation: the room shows the anonymous guest as "${presented}"`);
   });
 
-  // The legacy public route asked an anonymous visitor for a name and presented them under it (spec 005: "Other
-  // participants will see this name"). On Phoenix nobody is asked: the offer exchange creates every guest actor
-  // as "Guest" (phoenix internal/adapter/postgres/queries/offer.sql `InsertOfferGuest`; no input carries a name),
-  // and the client's public page no longer mounts the name prompt (`JoinWhiteboardDialog`, dropped from
-  // `CrdPublicWhiteboardPage` in client-web#10709), so `alkemio_guest_name` is never written and every guest is
-  // presented under the fallback label (G-3a logs it). Whether a guest should still be able to name themselves is a
-  // product decision (FC-A1 retired the "mutable client-supplied guest name" as an IDENTITY, not as a label);
-  // until then this case cannot run. The join itself is G-3a.
-  test.skip('G-3 an anonymous guest opens the link, is asked for a name, and joins the board under that name (CLIENT GAP: the public route has no name prompt and a guest has no name; every guest is "Guest")', async ({
+  // The public route asks an anonymous visitor for a name and presents them under it (spec 005: "Other participants
+  // will see this name"). The Phoenix client dropped the prompt for a while (client-web#10709) and has it again
+  // (observed 2026-12-13, client-web c9d63ab99): the name is kept in `alkemio_guest_name` and shown to the room.
+  test('G-3 an anonymous guest opens the link, is asked for a name, and joins the board under that name', async ({
     browser,
   }) => {
     const named = await openAnonymousPage(browser);
@@ -442,7 +438,7 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
 
   /**
    * The signed-in non-member opens the guest link and joins; resolves with the name their session presents to the
-   * room (the one session the peer did not see before). Runs as G-5 and as the skipped G-5a.
+   * room (the one session the peer did not see before). Runs as G-5 and as G-5a.
    */
   const joinSignedInAndReadPresentedName = async (browser: Browser) => {
     const viewer = must(await readViewer(TestUser.NON_SPACE_MEMBER), 'readViewer(non.space)').viewer;
@@ -503,13 +499,9 @@ test.describe('W2 journey 5b — a whiteboard shared with guests', () => {
     }
   });
 
-  // KD-3 (test-suites#724), still open on the Phoenix client and now for a second reason: the public route no longer
-  // mounts the derivation at all. `useGuestSession` (which derives "First L" for a signed-in visitor) has no caller
-  // since client-web#10709, and it reads the user through the legacy API (`useCurrentUserLightQuery`) behind a check
-  // of `document.cookie` for `ory_kratos_session=`, which Phoenix's BFF session never sets. Nothing is stored under
-  // `alkemio_guest_name`, so the signed-in visitor is presented under the generic fallback, exactly like an anonymous
-  // guest (observed 2026-12-07: G-5 logs the name; expected "non S"). The full name does not leak (G-5).
-  test.skip('G-5a a signed-in user on the public route is shown by their anonymised name ("First L") (CLIENT GAP: the public route does not derive the anonymised name; a signed-in visitor is shown as the generic guest label)', async ({
+  // KD-3 (test-suites#724) is closed on the Phoenix client (observed 2026-12-13, client-web c9d63ab99): a signed-in
+  // visitor is presented under the derived "First L" name, which is also what `alkemio_guest_name` holds.
+  test('G-5a a signed-in user on the public route is shown by their anonymised name ("First L")', async ({
     browser,
   }) => {
     const { nonMember, page, presented, expected } =

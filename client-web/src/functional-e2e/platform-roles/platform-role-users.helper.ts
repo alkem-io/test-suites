@@ -49,6 +49,8 @@ export const platformRoleEmail = (role: PlatformRoleName): string => `${PLATFORM
 export const phoenixRoleOf = (role: PlatformRoleName): string => PLATFORM_ROLE_USERS[role][1];
 export const platformRoleActor = (role: PlatformRoleName): GraphqlActor => ({ email: platformRoleEmail(role) });
 
+const SEED_ATTEMPTS = 3;
+
 export type SeededPlatformRoleUsers = { userIds: Record<PlatformRoleName, string> };
 
 /**
@@ -60,15 +62,28 @@ export const seedPlatformRoleUsers = async (): Promise<SeededPlatformRoleUsers> 
   const contaminated: string[] = [];
   for (const role of PLATFORM_ROLE_NAMES) {
     const email = platformRoleEmail(role);
-    const [first, last] = PLATFORM_ROLE_USERS[role][0].split('.');
-    await ensureVerifiedIdentity(email, { first, last });
-    let viewer = must(await readViewer({ email }), `viewer of ${email}`).viewer;
-    userIds[role] = viewer.id;
     const wanted = phoenixRoleOf(role);
-    if (viewer.platformRoles.length !== 1 || viewer.platformRoles[0] !== wanted) {
-      must(await setPlatformRoles(viewer.id, [wanted], TestUser.GLOBAL_ADMIN), `grant ${wanted} to ${email}`);
-      viewer = must(await readViewer({ email }), `viewer of ${email}`).viewer;
+    // Several workers seed these shared users at the same moment, and the loser of a race is answered CONFLICT (the
+    // grant) or 404 (the verification). Every step is idempotent, so a lost race is settled by doing the user again.
+    const seedOne = async (): Promise<{ id: string; platformRoles: string[] }> => {
+      const [first, last] = PLATFORM_ROLE_USERS[role][0].split('.');
+      await ensureVerifiedIdentity(email, { first, last });
+      let viewer = must(await readViewer({ email }), `viewer of ${email}`).viewer;
+      if (viewer.platformRoles.length !== 1 || viewer.platformRoles[0] !== wanted) {
+        must(await setPlatformRoles(viewer.id, [wanted], TestUser.GLOBAL_ADMIN), `grant ${wanted} to ${email}`);
+        viewer = must(await readViewer({ email }), `viewer of ${email}`).viewer;
+      }
+      return viewer;
+    };
+    let viewer: { id: string; platformRoles: string[] } | undefined;
+    for (let attempt = 1; viewer === undefined; attempt += 1) {
+      try {
+        viewer = await seedOne();
+      } catch (error) {
+        if (attempt === SEED_ATTEMPTS) throw error;
+      }
     }
+    userIds[role] = viewer.id;
     if (viewer.platformRoles.length !== 1 || viewer.platformRoles[0] !== wanted) {
       contaminated.push(`${email} holds [${viewer.platformRoles.join(', ')}]`);
     }
