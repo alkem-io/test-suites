@@ -70,7 +70,7 @@ describe('Audit trail of an organisation\'s people', () => {
     const owner = await personIn(org, 'supact-owner', ['associate', 'owner']);
     const before = await rowsAbout(owner.id);
 
-    expect(errorCode(await setRoles(org.id, owner.id, ['associate'], org.admin.actor))).toBe('VALIDATION');
+    expect(errorCode(await setRoles(org.id, owner.id, ['associate'], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
     expect(await rolesOn(org.id, owner.id, org.admin.actor)).toEqual(['associate', 'owner']);
     expect(await rowsAbout(owner.id)).toHaveLength(before.length);
   });

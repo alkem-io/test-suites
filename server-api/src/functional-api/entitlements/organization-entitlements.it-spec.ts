@@ -136,7 +136,7 @@ describe('An organisation\'s account licence', () => {
 
     // Depends on the creations above: the account hosts a space.
     test('an organisation whose account hosts something cannot be deleted', async () => {
-      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, ADMIN))).toBe(PhoenixErrorCode.CONFLICT);
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, ADMIN))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect((await accountOf(org))!.id).toBe(accountId);
     });
   });

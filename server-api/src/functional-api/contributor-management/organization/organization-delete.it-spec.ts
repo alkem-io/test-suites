@@ -191,7 +191,7 @@ describe('Deleting an organisation (CM-36)', () => {
             : await createInnovationHub(account, { displayName: name, subdomain: name }, ADMIN);
         expect(created.error, JSON.stringify(created.error)).toBeUndefined();
 
-        expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+        expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
         expect(await exists(org.id)).toBe(true);
 
         expect((await deleteCatalogue(created.data!.createCatalogue.id, ADMIN)).error).toBeUndefined();
@@ -208,7 +208,7 @@ describe('Deleting an organisation (CM-36)', () => {
       const vc = await createAgent(await accountOf(org), { displayName: uid() }, ADMIN);
       expect(vc.error, JSON.stringify(vc.error)).toBeUndefined();
 
-      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect(await exists(org.id)).toBe(true);
     });
 
@@ -220,7 +220,7 @@ describe('Deleting an organisation (CM-36)', () => {
       await assignPlanByHarness(account, plus.id);
       await newSpace({ account });
 
-      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect(await exists(org.id)).toBe(true);
     });
   });

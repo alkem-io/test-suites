@@ -66,8 +66,8 @@ describe('Virtual Contributor', () => {
   // CM-25: "A user cannot be deleted while their account still hosts a Space, virtual contributor, innovation pack
   // or innovation hub." Refused for the user and for an admin alike (legacy: the generic refusal).
   test('should not delete user who hosts an account', async () => {
-    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, host.actor))).toBe('CONFLICT');
-    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN))).toBe('CONFLICT');
+    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, host.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
+    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN))).toBe('ACCOUNT_DELETION_BLOCKED');
     expect(await userExists(host.id)).toBe(true);
     expect((await agentAs(vcId, host.actor))?.account?.id).toEqual(host.accountId);
 

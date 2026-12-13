@@ -2,8 +2,9 @@
  * Applications to join a space (roleset knowledge: the application rules, RS-03).
  *
  * Phoenix: `apply(actor, target, answers)` creates an inbound MembershipRequest (state NEW); the lifecycle is
- * `respondToRequest(id, event)` — admin: approve / reject, then reopen / archive; the applicant's only event on a NEW
- * application is `reject` (withdraw). Applications are listed by `requests(resource)` (deciders only) and by
+ * `respondToRequest(id, event)` — admin: approve / reject / cancel, then reopen / archive; the applicant's events on a NEW
+ * application are `cancel` (withdraw: the request ends as CANCELLED and leaves the pending list; server-go 9d5f345,
+ * 10 December 2026) and `reject`. Applications are listed by `requests(resource)` (deciders only) and by
  * `viewer.pendingApplications` (the applicant). Applicants are throwaway users (personas are never mutated by a
  * membership they keep).
  */
@@ -162,17 +163,20 @@ describe('Application-flows', () => {
         expect.objectContaining({ id: request.id, state: RequestState.New, space: { id: baseScenario.subspace.id } }),
       ])
     );
-    // The decider sees the decision events; the applicant only the withdrawal.
-    expect((await spaceApplications(baseScenario.subspace.id)).find(a => a.id === request.id)?.nextEvents.sort()).toEqual(['approve', 'reject']);
-    expect(pending.find(a => a.id === request.id)?.availableEvents).toEqual(['reject']);
+    // The decider sees the decision events and the cancellation; the applicant the two ways out, never the approval.
+    expect((await spaceApplications(baseScenario.subspace.id)).find(a => a.id === request.id)?.nextEvents.sort()).toEqual(['approve', 'cancel', 'reject']);
+    expect([...(pending.find(a => a.id === request.id)?.availableEvents ?? [])].sort()).toEqual(['cancel', 'reject']);
     await deleteApplication(request.id, { session: user.session });
   });
 
   test('should return updated membershipUser applications', async () => {
     const request = (await createApplication(baseScenario.subspace.id, { session: user.session })).data!.apply.request!;
 
-    await deleteApplication(request.id, { session: user.session });
+    // The applicant withdraws with `cancel`: the request ends as CANCELLED and is no longer pending.
+    const withdrawn = await deleteApplication(request.id, { session: user.session }, 'cancel');
 
+    expect(withdrawn.error, JSON.stringify(withdrawn.error)).toBeUndefined();
+    expect(withdrawn.data!.respondToRequest.request!.state).toEqual('CANCELLED');
     expect((await pendingApplications(user)).map(a => a.id)).not.toContain(request.id);
   });
 

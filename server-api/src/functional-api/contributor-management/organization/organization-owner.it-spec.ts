@@ -56,8 +56,8 @@ describe('Organisation owner', () => {
     const org = await newOrganization();
     const only = await personIn(org, 'orgowner-only', ['associate', 'owner']);
 
-    expect(errorCode(await setRoles(org.id, only.id, ['associate'], org.admin.actor))).toBe('VALIDATION');
-    expect(errorCode(await setRoles(org.id, only.id, [], org.admin.actor))).toBe('VALIDATION');
+    expect(errorCode(await setRoles(org.id, only.id, ['associate'], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
+    expect(errorCode(await setRoles(org.id, only.id, [], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
     expect(await ownersOf(org)).toEqual([only.id]);
     expect(await rolesOn(org.id, only.id, org.admin.actor)).toEqual(['associate', 'owner']);
   });
