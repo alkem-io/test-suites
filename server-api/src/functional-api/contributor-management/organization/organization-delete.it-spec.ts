@@ -203,9 +203,10 @@ describe('Deleting an organisation (CM-36)', () => {
       }
     );
 
-    // A virtual contributor and a space cannot be deleted on Phoenix (PHOENIX GAP, seen 2026-12-08), so these two
-    // organisations stay; the refusal is what the cases prove. Control for both: the two cases above, where the same
-    // owner request goes through once the account is empty.
+    // These two organisations stay; the refusal is what the cases prove. Control for both: the two cases above, where
+    // the same owner request goes through once the account is empty. (On 2026-12-08 a virtual contributor and a space
+    // could not be deleted at all. Re-checked 2026-12-14 on develop 3f4861a: `parkActor(<virtual contributor>, KEPT)`
+    // and `deleteSpace(id)` are served, so the "emptied, then deleted" half could be written for these two as well.)
     test('an organisation whose account hosts a virtual contributor is not deleted', async () => {
       const { org, owner } = await organizationWithOwner();
       const vc = await createAgent(await accountOf(org), { displayName: uid() }, ADMIN);

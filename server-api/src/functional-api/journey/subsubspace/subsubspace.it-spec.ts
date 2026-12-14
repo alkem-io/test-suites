@@ -1,10 +1,11 @@
-import { PhoenixErrorCode, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { PhoenixErrorCode, readSpace, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { readSpaceNode, updateSpaceContext } from '../space/space.request.params';
 import { createSubspace, createSubspaceOrFail, subspaceVariablesData } from '../subspace/subspace.request.params';
+import { deleteSpace } from '../../orphan-free-deletion/_support/space-delete';
 import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
-// PHOENIX GAP: spaces cannot be deleted, so each case gets its own run-unique handle (legacy deleted in afterEach).
+// Each case gets its own run-unique handle: the sub-subspaces are not deleted after each case (legacy did).
 let seq = 0;
 
 let subsubspaceName = '';
@@ -79,10 +80,27 @@ describe('Opportunities', () => {
     expect(read?.about.displayName).toEqual(`${subsubspaceName} updated`);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
-  // mutation (only the `deletePreflight` read, FC-R1). Legacy: delete the sub-subspace; reading it answers nothing.
-  test.skip('should remove subsubspace and query the data', async () => {
-    expect.fail('no mutation deletes a space on Phoenix; write the case when one exists');
+  // Legacy: delete the sub-subspace; reading it answers nothing.
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: no `deleteSpace` in the schema). Re-checked 2026-12-14 on
+  // develop 3f4861a: `deleteSpace(id)` is served (schema/spaces_move.graphql; FC-R1 preflight, FC-R2).
+  test('should remove subsubspace and query the data', async () => {
+    // Arrange
+    subsubspaceId = await createSubspaceOrFail(subsubspaceName, subsubspaceNameId, baseScenario.subspace.id);
+    expect((await readSpaceNode(subsubspaceId))?.id, 'the subsubspace is readable before the delete').toEqual(subsubspaceId);
+
+    // Act
+    const deleted = await deleteSpace(subsubspaceId);
+
+    // Query Subsubspace data
+    const after = await readSpace(subsubspaceId, TestUser.GLOBAL_ADMIN);
+
+    // Assert: the same platform-admin read returned the sub-subspace before the delete, so a null node now means it
+    // is gone rather than refused (an absent node reads null without an error, FC-D36). Its parent still reads.
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data?.deleteSpace).toEqual({ deletedId: subsubspaceId, parent: { id: baseScenario.subspace.id } });
+    expect(after.error).toBeUndefined();
+    expect(after.data?.node).toBeNull();
+    expect((await readSpaceNode(baseScenario.subspace.id))?.id).toEqual(baseScenario.subspace.id);
   });
 
   test('should throw an error for creating subsubspace with same name/NameId on different subspaces', async () => {

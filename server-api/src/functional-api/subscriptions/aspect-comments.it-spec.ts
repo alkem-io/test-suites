@@ -17,10 +17,15 @@ import { receivedMessages, startReceiving } from './live-comments.helpers';
 /**
  * Rule: everyone following a post's comments receives every new comment live, from every sender, in order.
  *
- * Legacy: the `roomEvents(roomID)` GraphQL subscription. Phoenix has no GraphQL subscriptions (WP-LIVE1); a post's
- * comments are a native Matrix room and clients receive them through Matrix sliding sync (MSC4186 room subscription, see live-comments.helpers.ts). The
- * rule is proved on that transport: three receivers take a sync position, three senders comment on a response
- * (legacy "post on a callout"), and each receiver's sync delivers exactly those three comments with their senders.
+ * Legacy: the `roomEvents(roomID)` GraphQL subscription. Phoenix has no GraphQL subscription for room messages. It
+ * does have a Subscription type (re-checked 2026-12-14 on develop 3f4861a, server-go
+ * internal/adapter/graphql/schema/subscription.graphql: activityCreated, responseCreated, postChanged,
+ * forumDiscussionCreated, notificationsUnreadCount), and that file states the split: "rooms and conversations stay on
+ * Matrix"; `postChanged` follows the `post.changed.v1` fact (poll votes), not comments. A post's comments are a
+ * native Matrix room and clients receive them through Matrix sliding sync (MSC4186 room subscription, see
+ * live-comments.helpers.ts). The rule is proved on that transport: three receivers take a sync position, three
+ * senders comment on a response (legacy "post on a callout"), and each receiver's sync delivers exactly those three
+ * comments with their senders.
  */
 const senders = [TestUser.GLOBAL_ADMIN, TestUser.SPACE_ADMIN, TestUser.SPACE_MEMBER];
 const texts = ['GA test message on post', 'HA test message on post', 'HM test message on post'];

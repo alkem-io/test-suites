@@ -1,10 +1,11 @@
 import { PhoenixErrorCode, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { readSpaceNode } from '../space/space.request.params';
 import { createSubspace, subspacesOf } from './subspace.request.params';
+import { deleteSpace } from '../../orphan-free-deletion/_support/space-delete';
 import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
-// PHOENIX GAP: spaces cannot be deleted, so every test's subspace needs its own run-unique handle.
+// Every test's subspace gets its own run-unique handle: the subspaces are not deleted after each case (legacy did).
 let seq = 0;
 const nextHandle = (prefix: string) => `${prefix}-${uniqueId}-${++seq}`;
 
@@ -50,10 +51,23 @@ describe('Create subspace', () => {
     expect('handle' in created! && created.handle).toEqual(read?.handle);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
-  // mutation (only the `deletePreflight` read, FC-R1). Legacy: delete the subspace; the parent no longer lists it.
-  test.skip('should remove a subspace', async () => {
-    expect.fail('no mutation deletes a space on Phoenix; write the case when one exists');
+  // Legacy: delete the subspace; the parent no longer lists it.
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: no `deleteSpace` in the schema). Re-checked 2026-12-14 on
+  // develop 3f4861a: `deleteSpace(id)` is served (schema/spaces_move.graphql; FC-R1 preflight, FC-R2).
+  test('should remove a subspace', async () => {
+    // Arrange: the parent lists the subspace.
+    expect((await subspacesOf(baseScenario.space.id)).map(s => s.id)).toContain(subspaceId);
+
+    // Act
+    const deleted = await deleteSpace(subspaceId);
+
+    // Assert: the answer names the subspace and the parent it left; the parent no longer lists it, and it no longer
+    // reads. The parent itself is untouched.
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data?.deleteSpace).toEqual({ deletedId: subspaceId, parent: { id: baseScenario.space.id } });
+    expect((await subspacesOf(baseScenario.space.id)).map(s => s.id)).not.toContain(subspaceId);
+    expect(await readSpaceNode(subspaceId)).toBeUndefined();
+    expect((await readSpaceNode(baseScenario.space.id))?.id).toEqual(baseScenario.space.id);
   });
 
   test('should create 2 subspaces with different names and nameIDs', async () => {

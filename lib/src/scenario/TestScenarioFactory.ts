@@ -88,7 +88,9 @@ export const scenarioHandle = (name: string) =>
  * - a top-level space admits members only by invitation/application/join, so personas are invited with their
  *   roles and accept; subspaces get direct role grants (members of the parent only);
  * - every persona of a deeper level is first brought into the levels above it;
- * - spaces cannot be deleted (no deleteSpace yet): `cleanUp` is a no-op, and every handle is run-unique.
+ * - spaces are not deleted after a run: `cleanUp` is a deliberate no-op and every handle is run-unique. Phoenix
+ *   serves `deleteSpace(id)` since develop 3f4861a (re-checked 2026-12-14); turning clean-up on changes every suite,
+ *   so it stays off pending a decision.
  */
 export class TestScenarioFactory {
   static async createBaseScenario(config: ScenarioConfig): Promise<ScenarioModel> {
@@ -101,7 +103,10 @@ export class TestScenarioFactory {
     return model;
   }
 
-  /** Spaces cannot be deleted in Phoenix yet; kept so specs keep their afterAll shape. */
+  /**
+   * A deliberate no-op, kept so specs keep their afterAll shape. Phoenix serves `deleteSpace(id)` since develop
+   * 3f4861a (re-checked 2026-12-14); clean-up stays off pending a decision, because it changes every suite.
+   */
   static async cleanUpBaseScenario(_model?: ScenarioModel): Promise<void> {
     return;
   }

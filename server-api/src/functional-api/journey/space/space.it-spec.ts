@@ -1,4 +1,4 @@
-import { TestUser, UniqueIDGenerator, PhoenixErrorCode, readHostedOnAccount, readSpace } from '@alkemio/tests-lib';
+import { TestUser, UniqueIDGenerator, PhoenixErrorCode, listSpaces, readHostedOnAccount, readSpace, unwrap } from '@alkemio/tests-lib';
 import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '@alkemio/tests-lib/legacy/scenario';
 import {
   createSpaceAndGetData,
@@ -7,6 +7,7 @@ import {
   updateSpaceNameId,
 } from './space.request.params';
 import { newOrganization } from '../../roleset/_support/organizations';
+import { deleteSpace } from '../../orphan-free-deletion/_support/space-delete';
 import { assignPlanByHarness, getLicensePlanByName } from '../../license/license.params.request';
 
 const uniqueId = UniqueIDGenerator.getID();
@@ -22,12 +23,18 @@ const spaceNameId = 'space-namei' + uniqueId;
 const scenarioConfig: TestScenarioNoPreCreationConfig = {
   name: 'space',
 };
+/** A fresh organisation whose account carries the plus plan. */
+const newHost = async () => {
+  const organization = (await newOrganization()).id;
+  const account = ((await readHostedOnAccount(organization, TestUser.GLOBAL_ADMIN)).data!.node as { account: { id: string } }).account.id;
+  const [plus] = await getLicensePlanByName('ACCOUNT_LICENSE_PLUS');
+  await assignPlanByHarness(account, plus.id);
+  return { organization, account };
+};
+
 beforeAll(async () => {
   await TestScenarioFactory.createBaseScenarioEmpty(scenarioConfig);
-  organizationId = (await newOrganization()).id;
-  accountId = ((await readHostedOnAccount(organizationId, TestUser.GLOBAL_ADMIN)).data!.node as { account: { id: string } }).account.id;
-  const [plus] = await getLicensePlanByName('ACCOUNT_LICENSE_PLUS');
-  await assignPlanByHarness(accountId, plus.id);
+  ({ organization: organizationId, account: accountId } = await newHost());
 });
 
 describe('Space entity', () => {
@@ -76,10 +83,27 @@ describe('Space entity', () => {
   });
 
   // Legacy: delete a fresh space, then `spaces` no longer lists it.
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted — the schema has no deleteSpace
-  // mutation (phoenix/internal/adapter/graphql/schema/space_writes.graphql); only the `deletePreflight` read is
-  // served (FC-R1). Nothing to call, so there is no body.
-  test.skip('should remove space', () => {
-    expect.fail('not written: needs a space deletion');
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: no `deleteSpace` in the schema). Re-checked 2026-12-14 on
+  // develop 3f4861a: `deleteSpace(id)` is served (schema/spaces_move.graphql; FC-R1 preflight, FC-R2).
+  test('should remove space', async () => {
+    // Arrange: a fresh top-level space on an account of its own (the three spaces above use up the shared account's
+    // allowance), so the account's list of spaces is exactly this one (the
+    // platform-wide list is paged and the stack holds more spaces than a page).
+    const host = await newHost();
+    const spaceIdTwo = await createSpaceBasicDataOrFail(spaceName + 'd', spaceNameId + 'd', host.account);
+    const listed = async () =>
+      unwrap(await listSpaces(TestUser.GLOBAL_ADMIN, { account: host.account }), 'list spaces').spaces.edges.map(e => e.node.id);
+    expect(await listed()).toEqual([spaceIdTwo]);
+
+    // Act
+    const deleted = await deleteSpace(spaceIdTwo);
+
+    // Assert: the answer names the deleted space, `spaces` no longer lists it and it no longer reads. The space on
+    // the other account is untouched.
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data?.deleteSpace.deletedId).toEqual(spaceIdTwo);
+    expect(await listed()).toEqual([]);
+    expect((await readSpace(spaceIdTwo, TestUser.GLOBAL_ADMIN)).data?.node).toBeNull();
+    expect(spaceNodeOf(await readSpace(spaceId, TestUser.GLOBAL_ADMIN))?.id).toEqual(spaceId);
   });
 });

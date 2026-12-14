@@ -7,9 +7,12 @@
  * space's `handle`. Every function returns the lib's `{ data } | { error }` result; the data is Phoenix-shaped
  * (`readSpace` → `data.node`, `createSpace` → `data.createSpace.node`, `listSpaces` → `data.spaces.edges[].node`).
  *
- * PHOENIX GAP (functions kept so callers compile, each answers an error result without calling the server):
- * - `deleteSpace`: Phoenix has no deleteSpace mutation (only the `deletePreflight` read, FC-R1).
- * - `updateSpaceVisibility`: no mutation changes a space's status (ACTIVE / DEMO / INACTIVE / ARCHIVED).
+ * Functions kept so callers compile, each answers an error result without calling the server:
+ * - `deleteSpace`: a deliberate no-op. Phoenix serves `deleteSpace(id)` since develop 3f4861a (re-checked
+ *   2026-12-14; a space with a live subspace is refused with CONFLICT). This stub is what the suites' shared
+ *   clean-up calls, and turning it on changes every suite, so it stays off pending a decision. A case that proves
+ *   deletion uses `orphan-free-deletion/_support/space-delete.ts`.
+ * - `updateSpaceVisibility` (PHOENIX GAP): no mutation changes a space's status (ACTIVE / DEMO / INACTIVE / ARCHIVED).
  */
 import {
   Audience,
@@ -140,9 +143,13 @@ export const getPrivateSpaceData = (nameId = spaceNameId, role: GraphqlActor = T
 
 export const spaceId = async (): Promise<string | undefined> => (await getSpaceData()).data?.node?.id;
 
-/** PHOENIX GAP: no deleteSpace mutation (only `deletePreflight`, FC-R1). */
+/**
+ * A deliberate no-op: answers an error result without calling the server. Phoenix serves `deleteSpace(id)` since
+ * develop 3f4861a (re-checked 2026-12-14), but the suites' shared clean-up calls this function, so real deletion stays
+ * off here pending a decision. To delete a space in a case, use `orphan-free-deletion/_support/space-delete.ts`.
+ */
 export const deleteSpace = async (_spaceId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
-  phoenixGap('spaces cannot be deleted (no deleteSpace mutation)');
+  phoenixGap('shared clean-up does not delete spaces (deleteSpace exists since 3f4861a; use _support/space-delete.ts)');
 
 /** PHOENIX GAP: no mutation changes a space's status (legacy adminUpdateSpaceVisibility). */
 export const updateSpaceVisibility = async (

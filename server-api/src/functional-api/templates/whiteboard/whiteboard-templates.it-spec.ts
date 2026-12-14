@@ -8,16 +8,10 @@ import { OrganizationWithSpaceModel, TestScenarioFactory } from '@alkemio/tests-
  * TPL-04 (a library counts its templates per kind), TPL-08 (delete), TPL-11 (a whiteboard template starts empty unless
  * copied from a whiteboard).
  *
- * PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a DOCUMENT template cannot be made in any way the API offers.
- * - authored: `createTemplate(scope: <space>, kind: DOCUMENT, about: { displayName })` answers UNAVAILABLE, with or
- *   without `init: { section }` (core: "this template kind needs a structural body", internal/app/template_write.go
- *   validateTemplateInit; the document member of `TemplateInitInput` the contract names is not in the schema —
- *   phoenix specs/000-domain-model/templates.md §9 last paragraph);
- * - captured: `createTemplate(…, kind: DOCUMENT, source: <a whiteboard document, or its post>)` answers UNAVAILABLE
- *   (internal/app/template_capture.go: "createTemplate from a document source is not built yet (WP-W5)"). Only
- *   SPACE and POST sources are captured.
- * With no whiteboard template to delete, the Delete case stays skipped too (deleteTemplate itself is served and is
- * proven on the other kinds: post-templates 'Delete Post template', space-templates 'Delete subspace template').
+ * Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: `createTemplate(kind: DOCUMENT)` answered UNAVAILABLE, authored
+ * or captured). Re-checked 2026-12-14 on develop 3f4861a: an authored DOCUMENT template is made with
+ * `init: { document: { docType: EXCALIDRAW } }` (phoenix schema/templates.graphql TemplateDocumentInitInput,
+ * internal/app/template_write.go validateTemplateInit), and it holds one whiteboard of its own.
  * A whiteboard POST saved as a template is a POST template (legacy callout template), not this kind.
  */
 let templateId = '';
@@ -28,26 +22,56 @@ describe('WHITEBOARD templates - CRUD', () => {
     baseScenario = await TestScenarioFactory.createBaseScenario({ name: 'templates-whiteboard', space: {} });
   });
 
-  // PHOENIX GAP: createTemplate(kind: DOCUMENT) answers UNAVAILABLE, authored or captured (header).
-  test.skip('Create Whiteboard template', async () => {
-    const countBefore = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
-    const resCreateTemplate = await createWhiteboardTemplate(baseScenario.space.templateSetId);
-    const whiteboardData = resCreateTemplate?.data?.createTemplate;
-    templateId = whiteboardData?.id ?? '';
-    const countAfter = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
-    const templateData = (await GetTemplateById(templateId)).data?.lookup.template;
-    expect(countAfter).toEqual((countBefore as number) + 1);
-    expect(whiteboardData).toEqual(expect.objectContaining({ id: templateData?.id, type: templateData?.type }));
+  // As legacy: each case removes the template it made (the library is the scenario's own space).
+  afterEach(async () => {
+    if (templateId) await deleteTemplate(templateId);
+    templateId = '';
   });
 
-  // PHOENIX GAP: no whiteboard template can be created (header), so there is none to delete.
-  test.skip('Delete Whiteboard template', async () => {
-    const created = await createWhiteboardTemplate(baseScenario.space.templateSetId);
-    templateId = created?.data?.createTemplate.id ?? '';
+  test('Create Whiteboard template', async () => {
+    // Arrange
     const countBefore = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
-    const remove = await deleteTemplate(templateId);
+    expect(countBefore).toEqual(expect.any(Number));
+
+    // Act
+    const resCreateTemplate = await createWhiteboardTemplate(baseScenario.space.templateSetId);
+    expect(resCreateTemplate.error, JSON.stringify(resCreateTemplate.error)).toBeUndefined();
+    const whiteboardData = resCreateTemplate.data.createTemplate;
+    templateId = whiteboardData.id;
     const countAfter = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
+    const templateData = (await GetTemplateById(templateId)).data?.lookup.template;
+
+    // Assert (TPL-04, TPL-11): the library counts one more whiteboard template; it reads back as created, as a
+    // DOCUMENT template that holds one whiteboard.
+    expect(countAfter).toEqual((countBefore as number) + 1);
+    expect(templateData).toMatchObject({
+      id: templateId,
+      type: 'DOCUMENT',
+      profile: { displayName: 'Default WHITEBOARD template title', description: 'Default whiteboard template to default innovation pack' },
+    });
+    expect(whiteboardData).toEqual(expect.objectContaining({ id: templateData.id, type: templateData.type }));
+    expect(whiteboardData.documents.map((document: { docType: string }) => document.docType)).toEqual(['EXCALIDRAW']);
+  });
+
+  test('Delete Whiteboard template', async () => {
+    // Arrange
+    const created = await createWhiteboardTemplate(baseScenario.space.templateSetId);
+    expect(created.error, JSON.stringify(created.error)).toBeUndefined();
+    const createdId: string = created.data.createTemplate.id;
+    templateId = createdId;
+    const countBefore = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
+    expect(countBefore).toEqual(expect.any(Number));
+    expect((await GetTemplateById(createdId)).data?.lookup.template?.id).toEqual(createdId);
+
+    // Act
+    const remove = await deleteTemplate(createdId);
+    templateId = '';
+    const countAfter = await getWhiteboardTemplatesCount(baseScenario.space.templateSetId);
+
+    // Assert (TPL-08): the answer names the template, the library counts one less and the template no longer reads.
+    expect(remove.error, JSON.stringify(remove.error)).toBeUndefined();
+    expect(remove.data.deleteTemplate.id).toEqual(createdId);
     expect(countAfter).toEqual((countBefore as number) - 1);
-    expect((remove as any)?.data?.deleteTemplate.id).toEqual(templateId);
+    expect((await GetTemplateById(createdId)).data?.lookup.template).toBeNull();
   });
 });
