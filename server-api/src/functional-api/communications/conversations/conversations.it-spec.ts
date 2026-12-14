@@ -182,7 +182,7 @@ describe('Update Conversation', () => {
     expect((await myConversations(as(B))).find(c => c.roomId === room)?.name).toBe('Kept name');
   });
 
-  // PRODUCT RULING P20 (provisional, 2026-12-09): a conversation picture is set "only by uploading a picture", never by
+  // PRODUCT RULING P20 (confirmed 2026-12-14): a conversation picture is set "only by uploading a picture", never by
   // a web address. Phoenix follows it: the picture must be uploaded media, any other address is refused.
   test('should fail to set an avatar that is not uploaded media', async () => {
     const room = await group(A, [B], 'No web avatar');

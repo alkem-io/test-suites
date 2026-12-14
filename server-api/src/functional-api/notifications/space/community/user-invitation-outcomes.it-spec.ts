@@ -7,6 +7,9 @@
  * its place, so a co-admin is told exactly once. The invitee who accepted is welcomed (NTF-31). Parent spaces joined
  * on the way in still get the ordinary "joined".
  *
+ * PRODUCT RULING P17 (confirmed 2026-12-14): the new member always gets the welcome, "both when their application is
+ * accepted and when they accept an invitation"; nobody is told about their own action; the admins are told.
+ *
  * Phoenix purposes: `space_admin_community_invitation_response` (the outcome; the word "accepted" / "declined" is in
  * the e-mail subject, the in-app row names the space, the invitee and the request), `member_joined` (the ordinary
  * "joined"), `user_membership_space_community_joined` (the welcome).

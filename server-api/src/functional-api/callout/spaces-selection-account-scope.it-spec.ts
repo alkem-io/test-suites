@@ -19,8 +19,10 @@
  * - the picker (legacy `accountSpaces`) is `spaces(filter: { accountOf: <host space> })`;
  * - a top-level space changes account with `transfer(id, account)`; a subspace leaves with `moveSpace`.
  *
- * PRODUCT RULING P24 (provisional, 2026-12-09): a spaces-collection callout holds "only the direct subspaces of its
- * own space"; "any space" was not chosen.
+ * PRODUCT RULING P24 (confirmed 2026-12-14): a spaces-collection callout holds "only the direct subspaces of its
+ * own space"; "any space" was not chosen. It stands for now: Product wants "any space" later, after UX work
+ * (PRODUCT-ISSUES P24). The ruling's words ("direct subspaces") and the spec (084: any space of the same account,
+ * case 4) differ; that was not settled in the second review and case 4 follows the spec.
  *
  * PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, no row in phoenix specs/000-domain-model/
  * functional-changes.md): the boundary is enforced when the collection is READ, not when the selection is WRITTEN.

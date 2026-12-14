@@ -271,7 +271,7 @@ export const describePromotion = (title: string) =>
       });
 
       // JRN-35: "It keeps its URL name (with a number added when the name is taken)".
-      // PRODUCT RULING P11 (provisional, 2026-12-09): "The promotion goes through and the name gets a number (-1, -2)."
+      // PRODUCT RULING P11 (confirmed 2026-12-14): "The promotion goes through and the name gets a number (-1, -2)."
       // PHOENIX DEFECT against the ruling (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
       // top-level space already has the URL name; no ledger row covers it.
       test.skip('a promotion whose URL name is taken at the top level succeeds with a numbered name', async () => {

@@ -241,7 +241,7 @@ describe('Subspace sidebar - template flows follow their level', () => {
   });
 });
 
-// PRODUCT RULING P12 (provisional, 2026-12-09): "Every phase keeps its own sidebar; a subspace shows the first phase's."
+// PRODUCT RULING P12 (confirmed 2026-12-14): "Every phase keeps its own sidebar; a subspace shows the first phase's."
 // Not chosen: "one sidebar per subspace" — "the phase sidebars are lost when the subspace is promoted or used as a
 // template".
 // PHOENIX DEFECT against the ruling (file header; seen 2026-12-08 on develop 78226a9): a subspace has ONE list.
@@ -306,6 +306,8 @@ describe('Subspace sidebar - community and activity widgets', () => {
   });
 });
 
+// PRODUCT RULING P12 (confirmed 2026-12-14), on the first case: when the first phase is deleted, "the sidebar should
+// then remain as is".
 describe('Subspace sidebar - deleting a phase', () => {
   test('deleting the first phase of an L1 flow hands its list to the new first phase', async () => {
     // Arrange

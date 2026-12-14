@@ -191,7 +191,7 @@ describe('Organization associate invitations', () => {
       expect(await rolesOf(org, invitee.id)).toEqual(['associate']);
     });
 
-    // PRODUCT RULING P3 (provisional, 2026-12-09): "Yes, the role is given on accept if the limits allow." Not chosen:
+    // PRODUCT RULING P3 (confirmed 2026-12-14): "Yes, the role is given on accept if the limits allow." Not chosen:
     // "invite as member first, give the role afterwards".
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): an invitation cannot offer Admin or Owner
     // — the outcome is NOT_ALLOWED and no invitation is made. Legacy 061 US1-AS5 / US2-AS6 and 090 A-01: the inviter

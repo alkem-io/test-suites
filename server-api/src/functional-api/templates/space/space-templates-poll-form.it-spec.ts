@@ -14,7 +14,7 @@
  * `updateCollaborationFromSpaceTemplate` with addCallouts is `applyTemplate(target, template, 'add')`.
  * Where Phoenix differs from a rule the rule stays as the assertion in a skipped case with its label.
  *
- * PRODUCT RULING P13 (provisional, 2026-12-09): "polls and forms start open, without votes or answers, and forms get
+ * PRODUCT RULING P13 (confirmed 2026-12-14): "polls and forms start open, without votes or answers, and forms get
  * fresh question ids." Not chosen: "keep their open or closed state". For the Form this replaces R25's "the state is
  * copied as it is": a Form that was CLOSED in the source is OPEN in the template and in every space made from it. Its
  * other settings still travel as they are. Phoenix copies the poll status, the Form state and the question ids; those
@@ -152,7 +152,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(sourcePosts[names.poll].room?.id).toBeTruthy();
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): polls start open, without votes.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): polls start open, without votes.
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
   // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
   // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
@@ -174,7 +174,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): "forms get fresh question ids".
+  // PRODUCT RULING P13 (confirmed 2026-12-14): "forms get fresh question ids".
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
   // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
   // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
@@ -193,7 +193,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open; "keep their open or closed state" was not chosen.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open; "keep their open or closed state" was not chosen.
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
   // passed): the template's copy of a CLOSED Form is CLOSED — its policy reads `accept_new: false`.
   test.skip('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
@@ -295,7 +295,7 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     expect(copy.form.room?.id).toBeTruthy();
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09) confirms TPL-27: polls and forms start open.
+  // PRODUCT RULING P13 (confirmed 2026-12-14) confirms TPL-27: polls and forms start open.
   // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
   // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
   // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
@@ -309,7 +309,7 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     expect((await postAs(poll.id))!.content.totalVotes).toBe(1);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open, also the one that was CLOSED in the source.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open, also the one that was CLOSED in the source.
   // PHOENIX DEFECT against the ruling: the state travels with the template (see the template case above).
   test.skip('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
     const { closedForm } = await fixturePosts(created.id);

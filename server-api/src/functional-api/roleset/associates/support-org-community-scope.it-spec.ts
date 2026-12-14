@@ -5,7 +5,7 @@
  * demotes and removes members, decides applications and revokes invitations — but never adds anybody directly and
  * never touches the organisation's profile, settings or application form.
  *
- * PRODUCT RULING P2 (provisional, 2026-12-09): "Everything an organisation admin can do, but never adding someone
+ * PRODUCT RULING P2 (confirmed 2026-12-14): "Everything an organisation admin can do, but never adding someone
  * directly and never acting on itself." Not chosen: "Support adds people directly."
  *
  * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN,
@@ -85,7 +85,7 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, support.id, org.admin.actor)).toEqual([]);
     });
 
-    // PRODUCT RULING P2 (provisional, 2026-12-09): "never acting on itself".
+    // PRODUCT RULING P2 (confirmed 2026-12-14): "never acting on itself".
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the
     // organisation and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
     // (invite, self-approve, self-promote). Runs on its own Support user so the shared one stays outside.
@@ -114,7 +114,7 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // PRODUCT RULING P2 (provisional, 2026-12-09): "everything an organisation admin can do".
+  // PRODUCT RULING P2 (confirmed 2026-12-14): "everything an organisation admin can do".
   // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for
   // Platform Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications,
   // A-07 revoke an invitation). No ledger row covers the narrowing.

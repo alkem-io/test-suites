@@ -116,7 +116,7 @@ describe('Plans', () => {
       expect((await deletePlan(plan.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     });
 
-    // PRODUCT RULING P15 (provisional, 2026-12-09): a License Manager assigns a plan "on any space. It sees the name and
+    // PRODUCT RULING P15 (confirmed 2026-12-14): a License Manager assigns a plan "on any space. It sees the name and
     // licence, not the content." Not chosen: "only spaces it can read".
     // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop d455e66): on a space the License Manager cannot
     // read, the assignment is answered NOT_FOUND; on a public space it works (platform-roles A12 runs there).
@@ -137,9 +137,9 @@ describe('Plans', () => {
       expect(taken.error, JSON.stringify(taken.error)).toBeUndefined();
     });
 
-    // PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9): after assignPlan the space's entitlements
-    // change, but `Space.planAssignments` still reads [] for the platform admin. ENT-19: the plans held can be seen.
-    test.skip('the space lists the plan it holds, and no longer after it is taken away', async () => {
+    // ENT-19: the plans held can be seen. Passes on the new server since develop 470be13 (2026-12-14); on 78226a9
+    // `Space.planAssignments` read [] after assignPlan.
+    test('the space lists the plan it holds, and no longer after it is taken away', async () => {
       const plan = await newPlan('SPACE');
       const assignment = await give(plan.id, spaceId);
       expect((await assignmentsOf(spaceId)).map(a => a.id)).toContain(assignment.id);

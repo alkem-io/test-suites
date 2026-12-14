@@ -132,7 +132,7 @@ describe('Organization associates — an organisation with two admins and an own
       });
     });
 
-    // PRODUCT RULING P22 (provisional, 2026-12-09): "The invitee and the admins are told which role was not given."
+    // PRODUCT RULING P22 (confirmed 2026-12-14): "The invitee and the admins are told which role was not given."
     // (P3: the offered role is given on accept if the limits allow.)
     // PHOENIX DEFECT against the rulings (seen 2026-12-08 on develop 78226a9): an invitation cannot offer Owner — `invite` with roles
     // ['associate', 'owner'] answers NOT_ALLOWED and makes no invitation (pinned in

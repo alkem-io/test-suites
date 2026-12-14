@@ -80,7 +80,7 @@ describe('Organisation owner', () => {
     expect(await ownersOf(org)).toEqual([user.id]);
     expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate', 'owner']);
   });
-  // PRODUCT RULING P5 (provisional, 2026-12-09): from outside the organisation its Admin and Owner roles are managed by
+  // PRODUCT RULING P5 (confirmed 2026-12-14): from outside the organisation its Admin and Owner roles are managed by
   // "only Platform Support, for existing members or invitees". Not chosen: "nobody from outside" — "an organisation
   // without an admin can then never be repaired".
   describe('from outside the organisation (ruling P5)', () => {

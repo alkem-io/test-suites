@@ -785,7 +785,7 @@ export const CAPABILITIES: readonly Capability[] = [
     surface: 'deleteOrganization',
     kind: 'mutation',
     owners: ['PLATFORM_SUPPORT'],
-    // PRODUCT RULING P1 (provisional, 2026-12-09): "its admin, its owner and Platform Support"; "also Content Full
+    // PRODUCT RULING P1 (confirmed 2026-12-14): "its admin, its owner and Platform Support"; "also Content Full
     // Access" was not chosen, so 027 A6's accepted exception for that role is withdrawn.
     acceptedExtra: [],
     requirement: { basis: 'named' },

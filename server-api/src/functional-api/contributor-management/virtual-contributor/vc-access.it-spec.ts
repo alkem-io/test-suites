@@ -13,7 +13,7 @@
  * model card and the account it belongs to. A viewer without that read gets no error: those fields come back empty.
  * The profile is `about.displayName`.
  *
- * PRODUCT RULING P9 (provisional, 2026-12-09): "Public: everybody. Account: the host's space members. Hidden: the
+ * PRODUCT RULING P9 (confirmed 2026-12-14): "Public: everybody. Account: the host's space members. Hidden: the
  * account admin and Content Full Access." — CM-46 as written.
  *
  * PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): the visibility does not change who reads. Whatever it is
