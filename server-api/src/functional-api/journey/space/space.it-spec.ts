@@ -3,11 +3,11 @@ import { TestScenarioFactory, TestScenarioNoPreCreationConfig } from '@alkemio/t
 import {
   createSpaceAndGetData,
   createSpaceBasicDataOrFail,
+  deleteSpace,
   spaceNodeOf,
   updateSpaceNameId,
 } from './space.request.params';
 import { newOrganization } from '../../roleset/_support/organizations';
-import { deleteSpace } from '../../orphan-free-deletion/_support/space-delete';
 import { assignPlanByHarness, getLicensePlanByName } from '../../license/license.params.request';
 
 const uniqueId = UniqueIDGenerator.getID();

@@ -25,6 +25,7 @@ import {
 import { platformUser } from '../_support/platform-users';
 import { newSpace } from '../journey/conversion/move.support';
 import { getSpaceData, spaceNodeOf } from '../journey/space/space.request.params';
+import { getSpaceLicenseSubscriptions } from '../license/license.params.request';
 
 const uid = () => `plan${UniqueIDGenerator.getID()}`.toLowerCase();
 const created: string[] = [];
@@ -180,24 +181,72 @@ describe('Plans', () => {
       expect((await revokePlan(assignment.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     });
 
-    // PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9; ruled a fault by the QA lead on
-    // 2026-12-07): a disabled plan is accepted by assignPlan — it answers a new assignment.
-    test.skip('a disabled plan cannot be given', async () => {
-      const plan = await newPlan('SPACE', false);
-      expect((await assignPlan({ plan: plan.id, target: spaceId }, TestUser.GLOBAL_ADMIN)).error).toBeDefined();
-      expect((await assignmentsOf(spaceId)).map(a => a.plan.id)).not.toContain(plan.id);
+    // The two cases below read what a plan GIVES on a space of their own: a space entitlement is a flag, on when it
+    // is listed with a null or positive limit (`Space.entitlements`). FC-L1 (signed 2026-10-20): only the assignments
+    // of ENABLED plans count, and "duplicate/overlapping grants do not add capacity twice".
+    const FLAG = 'space-flag-memo-signing';
+    const flagPlan = async (enabled: boolean) => {
+      const input = { name: uid(), scope: 'SPACE' as any, tier: 'qa', sortOrder: 99, enabled, entitlements: [{ entitlement: FLAG, quantity: null }] };
+      const res = await upsertPlan(input, TestUser.GLOBAL_ADMIN);
+      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      created.push(res.data!.upsertPlan.id);
+      return { ...input, id: res.data!.upsertPlan.id };
+    };
+    const flagsOf = async (space: string): Promise<{ name: string; limit: number | null }[]> => {
+      const res = await getSpaceLicenseSubscriptions(space, TestUser.GLOBAL_ADMIN);
+      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      return (res.data!.node!.entitlements ?? []).filter(e => e.name === FLAG).map(e => ({ name: e.name, limit: e.limit }));
+    };
+    const flagOn = async (space: string) => (await flagsOf(space)).some(e => e.limit === null || e.limit > 0);
+
+    // Product decision 2026-12-14 (page entry N4): "The new behaviour is accepted" — a disabled plan can be given to
+    // a Space; "it gives nothing". (Before: the QA lead had judged on 2026-12-07 that it must be refused, and this
+    // case was skipped as a defect.) No knowledge rule covers it; the nearest, ENT-14, needs a line for it.
+    // State transition on the plan's switch: disabled → held but gives nothing; enabled → the same assignment gives.
+    test('a disabled plan can be given and gives nothing until it is enabled', async () => {
+      const target = await newSpace({ account: admin.accountId });
+      const plan = await flagPlan(false);
+      expect(await flagOn(target.id)).toBe(false);
+
+      const res = await assignPlan({ plan: plan.id, target: target.id }, TestUser.GLOBAL_ADMIN);
+
+      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      given.push(res.data!.assignPlan.id);
+      // A new space already holds the plans given to every space; this plan is held once beside them.
+      expect((await assignmentsOf(target.id)).filter(a => a.plan.id === plan.id).map(a => a.id)).toEqual([res.data!.assignPlan.id]);
+      expect(await flagOn(target.id), 'a disabled plan gives nothing').toBe(false);
+      // Control: the same assignment gives the flag once the plan is enabled, so "nothing" above is the switch.
+      const { id, name, scope, entitlements } = plan;
+      expect((await upsertPlan({ id, name, scope, enabled: true, entitlements }, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+      expect(await flagOn(target.id)).toBe(true);
     });
 
-    // UNSIGNED DEVIATION (seen 2026-12-07, again 2026-12-08, on develop 78226a9): giving the same plan to the same
-    // space twice answers two assignments with different ids. No rule says whether the second must be refused or
-    // answer the first (ENT-14 only says a given plan can be taken away once) — NEEDS A RULING; the body holds the
-    // weaker statement both readings share: the space never holds the plan twice.
-    test.skip('the same plan given twice to one space', async () => {
-      const plan = await newPlan('SPACE');
-      const first = await give(plan.id, spaceId);
-      const second = await assignPlan({ plan: plan.id, target: spaceId }, TestUser.GLOBAL_ADMIN);
-      if (second.data) given.push(second.data.assignPlan.id);
-      expect(second.error !== undefined || second.data!.assignPlan.id === first.id).toBe(true);
+    // Product decision 2026-12-14 (page entry N5): "The new behaviour is accepted" — the same plan given twice to
+    // one Space makes two assignments; "the second adds nothing". (Before: an unsigned deviation that waited on a
+    // ruling.) ENT-14 ("a given plan can be taken away once") holds per assignment; the knowledge needs a line for
+    // the duplicate.
+    test('the same plan given twice to one space makes two assignments, and the second adds nothing', async () => {
+      const target = await newSpace({ account: admin.accountId });
+      const plan = await flagPlan(true);
+      const first = await give(plan.id, target.id);
+      const afterFirst = await flagsOf(target.id);
+      expect(await flagOn(target.id)).toBe(true);
+
+      const second = await give(plan.id, target.id);
+
+      expect(second.id).not.toBe(first.id);
+      const held = async () => (await assignmentsOf(target.id)).filter(a => a.plan.id === plan.id).map(a => a.id).sort();
+      expect(await held()).toEqual([first.id, second.id].sort());
+      // The flag is listed once and is unchanged.
+      expect(await flagsOf(target.id)).toEqual(afterFirst);
+      expect(afterFirst).toHaveLength(1);
+      // Each assignment is taken away on its own; the flag stays while one of them is left, and goes with the last.
+      expect((await revokePlan(first.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+      expect(await held()).toEqual([second.id]);
+      expect(await flagOn(target.id)).toBe(true);
+      expect((await revokePlan(second.id, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+      expect(await held()).toEqual([]);
+      expect(await flagOn(target.id)).toBe(false);
     });
   });
 });

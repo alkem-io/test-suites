@@ -6,7 +6,7 @@ import { readSpaceNode, updateSpaceContext } from '../space/space.request.params
 import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();
-// PHOENIX GAP: spaces cannot be deleted, so every test's subspace gets its own run-unique handle.
+// Every test's subspace gets its own run-unique handle: they are deleted when the file ends (setupTests.ts), not after each case.
 let seq = 0;
 let subspaceHandle = '';
 

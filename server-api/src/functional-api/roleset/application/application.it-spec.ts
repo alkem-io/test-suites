@@ -117,10 +117,9 @@ describe('Application', () => {
 
   // CM-26: "A deletion removes, all together, the user's invitations, applications, profile, …" (legacy: the count
   // of the space's applications is back to what it was before the user applied).
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): `parkActor(user, SCRUB)` succeeds, but the application stays
-  // in `requests(resource)` in state NEW with `actor: null` — an open application from nobody. Read three times over
-  // 5 s: unchanged.
-  test.skip('should return applications after user is removed', async () => {
+  // Holds on develop 3f4861a (2026-12-14): parking a user closes their open requests (actor_lifecycle.sql
+  // FinishParkingRequests). On 78226a9 the application stayed NEW with `actor: null`.
+  test('should return applications after user is removed', async () => {
     const user = await newApplicant();
     const open = async () => (await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New).map(a => a.id);
     const request = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;

@@ -1,16 +1,30 @@
-// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
-// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
-// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
-// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // Security keys as a second factor, and the passkey sign-in beside them, with
 // a CDP virtual authenticator standing in for the hardware (Chromium only).
 // A real hardware key is walked by a person on acceptance.
+//
+// Ported to server-go on 2026-12-14 (develop 3f4861a). The audit trail is read
+// through GraphQL as a Platform Audit Reader, and what the server says of a
+// sign-in through the browser's own session: no store is read.
 import { expect, test, type Page } from '@playwright/test';
-import { authenticationAuditRows, clearAddressCounters, createThrowawayUser, credentialTypes, deleteThrowawayUsers, errorCodes, readSecondFactorRequirement, resetSecondFactor, secondFactorCredentialsLeft, totpCode, type ThrowawayUser } from '@alkemio/tests-lib';
+import { PlatformRole } from '@alkemio/tests-lib';
+import {
+  authenticationAuditRows,
+  errorCodes,
+  resetSecondFactor,
+} from '../../../../server-api/src/functional-api/second-factor/_support/graphql';
+import {
+  credentialTypes,
+  secondFactorCredentialsLeft,
+} from '../../../../server-api/src/functional-api/second-factor/_support/kratos';
+import {
+  createThrowawayUser,
+  deleteThrowawayUsers,
+  type ThrowawayUser,
+} from '../../../../server-api/src/functional-api/second-factor/_support/throwaway';
+import { totpCode } from '../../../../server-api/src/functional-api/second-factor/_support/totp';
 import { navigateToLoginPageFromMenu } from '../authentication/login-page-objects';
-import { sessionActor } from '../helpers/lib-actor.helper';
 import {
   COPY,
   addVirtualAuthenticator,
@@ -20,18 +34,21 @@ import {
   expectSignedIn,
   expectStaysAbsent,
   freshPage,
+  handleOf,
   logOut,
-  nameIdOf,
   openSecurityTab,
-  roleTokens,
+  removeRoleUser,
   secondStepCodeField,
   secondStepHeading,
-  storedSignIn,
+  seedRoleUser,
+  sessionSecondFactor,
   submitPassword,
   submitSecondStep,
+  type RoleUser,
 } from './second-factor.helpers';
 
-let tokens: { support: string; usersAdmin: string };
+let support: RoleUser | undefined;
+let auditReader: RoleUser | undefined;
 const users: ThrowawayUser[] = [];
 
 /**
@@ -46,56 +63,67 @@ const ADD_PASSKEY = 'Add passkey';
 /** The settings hook's record of a member's own security-key change. */
 const observedKeyRows = async (user: ThrowawayUser): Promise<number> =>
   (
-    await authenticationAuditRows({ userId: user.userId, outcome: 'observed' })
-  ).filter(
-    row => (row.details as { method?: string } | null)?.method === 'webauthn'
-  ).length;
+    await authenticationAuditRows(
+      { subjectId: user.userId, action: 'second_factor_changed' },
+      auditReader!.actor
+    )
+  ).filter(row => row.payload?.method === 'webauthn').length;
 
 /**
- * The server's session carries the second factor, not only a sign-in, and
- * counted the one way to pass the second step the member holds (D55). The
- * member is covered by no rule, so the requirement asks nothing of them, and
- * with one way it no longer reads `satisfied: true`: the stored session is
- * what tells this sign-in from a password one.
+ * The session carries the second factor, not only a sign-in, and counted the
+ * one way to pass the second step the member holds (D55): `satisfied` is the
+ * second step, `secondWayNeeded` the count of one. The member is covered by
+ * no rule, so nothing is asked of them by a date.
  */
-const expectOneWaySecondFactorSession = async (page: Page) => {
-  expect(await storedSignIn(page)).toEqual({ acr: 'aal2', ways: 1 });
-  const status = await readSecondFactorRequirement(await sessionActor(page));
-  expect(status.body.data?.me.secondFactorRequirement).toMatchObject({
+const expectOneWaySecondFactorSession = async (page: Page, method: string) => {
+  const session = await sessionSecondFactor(page);
+  expect(session).toMatchObject({
     covered: false,
-    satisfied: false,
-    secondWayNeeded: false,
+    deadline: null,
+    satisfied: true,
+    secondWayNeeded: true,
   });
+  expect(session.authMethods).toContain(method);
 };
 
 /** Bounded as the API track's totp and lookup_secret rows are. */
-const ROW_BOUND = { timeout: 10_000, message: 'webauthn: settings hook did not run' };
+const ROW_BOUND = {
+  timeout: 10_000,
+  message: 'webauthn: settings hook did not run',
+};
 
 test.describe('US3 — security keys', () => {
-  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.skip(
     ({ browserName }) => browserName !== 'chromium',
     'the virtual authenticator is a Chromium DevTools Protocol feature'
   );
 
   test.beforeAll(async () => {
-    tokens = await roleTokens();
+    support = await seedRoleUser(PlatformRole.SUPPORT, 'support');
+    auditReader = await seedRoleUser(PlatformRole.AUDIT_READER, 'audit');
   });
 
   test.afterAll(async () => {
-    await deleteThrowawayUsers(users, tokens.usersAdmin);
+    await deleteThrowawayUsers(users);
+    await removeRoleUser(support);
+    await removeRoleUser(auditReader);
   });
 
-  test.beforeEach(async () => {
-    await clearAddressCounters();
-  });
-
-  test('US3-AS1/AS2 a named key is listed with "Remove", the next sign-in offers it, and it signs in', async ({
+  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a), the server's: registering a security key in Security fails.
+  // Sent: "Add a security key" with a name, the virtual authenticator answering the ceremony (POST
+  // /ory/kratos/public/self-service/settings, 303). Came back: Kratos' error page, 500 "Unable to create WebAuthn
+  // credential: Error validating origin", and Kratos admin holds no key. The local stack sets the relying party's
+  // origin for the passkey method only (server-go deploy/local/compose.yml:
+  // SELFSERVICE_METHODS_PASSKEY_CONFIG_RP_ORIGINS; deploy/dev/kratos/kratos.yml gives webauthn an rp id and no
+  // origin), so the passkey walk below passes and a second-factor key cannot be added. The rule: a named key is
+  // listed with "Remove". Everything after the registration (the key at the second step, the audit rows, the
+  // removal) is written against server-go and has never run.
+  test.skip('US3-AS1/AS2 a named key is listed with "Remove", the next sign-in offers it, and it signs in', async ({
     browser,
   }) => {
     const user = await createThrowawayUser('seckey');
     users.push(user);
-    const nameId = await nameIdOf(user);
+    const handle = await handleOf(user);
     const keyName = `Desk key ${user.identityId.slice(0, 8)}`;
 
     const { context, page } = await freshPage(browser);
@@ -103,14 +131,16 @@ test.describe('US3 — security keys', () => {
       await addVirtualAuthenticator(page);
       await submitPassword(page, user.email);
       await expectSignedIn(page);
-      await openSecurityTab(page, nameId);
+      await openSecurityTab(page, handle);
 
       const keys = block(page, COPY.securityKeysTitle);
       await expect(keys.getByText(COPY.noKeys, { exact: true })).toBeVisible();
       await keys
         .getByRole('textbox', { name: COPY.keyName, exact: true })
         .fill(keyName);
-      await keys.getByRole('button', { name: COPY.addKey, exact: true }).click();
+      await keys
+        .getByRole('button', { name: COPY.addKey, exact: true })
+        .click();
 
       await expect(keys.getByText(keyName, { exact: true })).toBeVisible();
       await expect(
@@ -139,7 +169,7 @@ test.describe('US3 — security keys', () => {
       await useKey.click();
       await expectSignedIn(page);
       // A security key is one way to pass the second step.
-      await expectOneWaySecondFactorSession(page);
+      await expectOneWaySecondFactorSession(page, 'webauthn');
 
       // Remove the key again. The enrolment's count is held for the whole
       // bound first, so a late duplicate of its row cannot stand in for the
@@ -151,7 +181,7 @@ test.describe('US3 — security keys', () => {
         await observedKeyRows(user),
         'webauthn: a row written after the bound, which would count for the removal'
       ).toBe(1);
-      await openSecurityTab(page, nameId);
+      await openSecurityTab(page, handle);
       await keys
         .getByRole('button', { name: COPY.removeKey(keyName), exact: true })
         .click();
@@ -159,7 +189,9 @@ test.describe('US3 — security keys', () => {
         name: COPY.removeKeyTitle(keyName),
       });
       await expect(dialog).toBeVisible();
-      await dialog.getByRole('button', { name: COPY.remove, exact: true }).click();
+      await dialog
+        .getByRole('button', { name: COPY.remove, exact: true })
+        .click();
       await expect(dialog).toBeHidden();
       await expect(keys.getByText(COPY.noKeys, { exact: true })).toBeVisible();
       await expect(keys.getByText(keyName, { exact: true })).toHaveCount(0);
@@ -172,12 +204,16 @@ test.describe('US3 — security keys', () => {
     }
   });
 
-  test('US2-AS5 a support reset removes a security key', async ({
+  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a), the server's: the same refused registration as
+  // US3-AS1/AS2 above (500 "Error validating origin" from Kratos' webauthn method on the local stack), so the member
+  // never holds a key for the reset to remove. The reset itself is written against server-go and has never run here;
+  // the API track proves it for an authenticator app and recovery codes.
+  test.skip('US2-AS5 a support reset removes a security key', async ({
     browser,
   }) => {
     const user = await createThrowawayUser('resetkey');
     users.push(user);
-    const nameId = await nameIdOf(user);
+    const handle = await handleOf(user);
     const keyName = `Lost key ${user.identityId.slice(0, 8)}`;
 
     const { context, page } = await freshPage(browser);
@@ -185,12 +221,14 @@ test.describe('US3 — security keys', () => {
       await addVirtualAuthenticator(page);
       await submitPassword(page, user.email);
       await expectSignedIn(page);
-      await openSecurityTab(page, nameId);
+      await openSecurityTab(page, handle);
       const keys = block(page, COPY.securityKeysTitle);
       await keys
         .getByRole('textbox', { name: COPY.keyName, exact: true })
         .fill(keyName);
-      await keys.getByRole('button', { name: COPY.addKey, exact: true }).click();
+      await keys
+        .getByRole('button', { name: COPY.addKey, exact: true })
+        .click();
       await expect(keys.getByText(keyName, { exact: true })).toBeVisible();
       // Before the reset the identity holds the key, so its absence after
       // the reset is the reset's doing.
@@ -201,11 +239,9 @@ test.describe('US3 — security keys', () => {
       await context.close();
     }
 
-    const reset = await resetSecondFactor(
-      user.userId,
-      { bearerToken: tokens.support },
-      { invalidatePassword: false }
-    );
+    const reset = await resetSecondFactor(user.userId, support!.actor, {
+      invalidatePassword: false,
+    });
     expect(errorCodes(reset)).toEqual([]);
     expect(
       reset.body.data?.adminResetUserSecondFactor.removedCredentialTypes
@@ -220,15 +256,17 @@ test.describe('US3 — security keys', () => {
     // the word the sign-in page's passkey control is matched on.
     const user = await createThrowawayUser('pwless');
     users.push(user);
-    const nameId = await nameIdOf(user);
+    const handle = await handleOf(user);
 
     const { context, page } = await freshPage(browser);
     try {
       await addVirtualAuthenticator(page);
       await submitPassword(page, user.email);
       await expectSignedIn(page);
-      await openSecurityTab(page, nameId);
-      await page.getByRole('button', { name: ADD_PASSKEY, exact: true }).click();
+      await openSecurityTab(page, handle);
+      await page
+        .getByRole('button', { name: ADD_PASSKEY, exact: true })
+        .click();
       await expect
         .poll(() => credentialTypes(user.identityId))
         .toContain('passkey');
@@ -240,7 +278,7 @@ test.describe('US3 — security keys', () => {
       await expectSignedIn(page);
       await expect(secondStepHeading(page)).toHaveCount(0);
 
-      await openSecurityTab(page, nameId);
+      await openSecurityTab(page, handle);
       const secret = await enrolAuthenticatorOnPage(page);
       await expect(
         block(page, COPY.authenticatorTitle).getByText(
@@ -262,7 +300,7 @@ test.describe('US3 — security keys', () => {
       await submitSecondStep(page, secondStepCodeField(page), totpCode(secret));
       await expectSignedIn(page);
       // The passkey that began this sign-in is not counted: one way, the app.
-      await expectOneWaySecondFactorSession(page);
+      await expectOneWaySecondFactorSession(page, 'totp');
     } finally {
       await context.close();
     }

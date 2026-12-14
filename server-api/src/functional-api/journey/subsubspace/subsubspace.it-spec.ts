@@ -1,7 +1,6 @@
 import { PhoenixErrorCode, readSpace, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
-import { readSpaceNode, updateSpaceContext } from '../space/space.request.params';
+import { deleteSpace, readSpaceNode, updateSpaceContext } from '../space/space.request.params';
 import { createSubspace, createSubspaceOrFail, subspaceVariablesData } from '../subspace/subspace.request.params';
-import { deleteSpace } from '../../orphan-free-deletion/_support/space-delete';
 import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } from '@alkemio/tests-lib/legacy/scenario';
 
 const uniqueId = UniqueIDGenerator.getID();

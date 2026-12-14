@@ -36,10 +36,13 @@ describe('Organization email invitation — the unregistered invitee is emailed 
   // e-mail invitation below is the control that mail to an unregistered address flows.
   // The invitation is cancelled in afterAll and the organization is never deleted (an open e-mail invitation on a
   // deleted organization stalls the invitation queue).
-  // Skipped, waits on a decision (PR test-suites#802): server-go sends this mail with the subject
-  // "Invitation to associate with <organisation>"; the case expects the old platform's wording,
-  // "You are invited to join <organisation> on Alkemio". Un-skip with the ruled wording.
-  test.skip('one email on the organization template: subject names the organization only, body names the inviter, the offered role, the escaped message and the invitations link; no in-app row; resend sends exactly one more', async () => {
+  // Wording (QA lead, 2026-12-14: the tests keep the OLD platform's wording). The old template is alkem-io/notifications
+  // develop 18a7226 service/src/email-templates/user.organization.associate.invitation.platform.received.js: subject
+  // "You are invited to join <organisation> on Alkemio", body "<inviter> has invited you to join <organisation> on
+  // Alkemio as <role>.", the message, and a "Sign up to respond" button to the invitations page. The case was skipped
+  // from 2026-12-11 while server-go sent "Invitation to associate with <organisation>"; on develop 3f4861a (after
+  // server-go #113, "Restore legacy notification email and push copy") it sends the old wording, so it runs.
+  test('one email on the organization template: subject names the organization only, body names the inviter, the offered role, the escaped message and the invitations link; no in-app row; resend sends exactly one more', async () => {
     const org = await newOrganization();
     const email = `org-invitee-${uniqueId}@alkem.io`;
     const message = `Join <us> & "them" ${uniqueId}`;
@@ -51,11 +54,16 @@ describe('Organization email invitation — the unregistered invitee is emailed 
     sent.push({ id: outcome.request!.id, by: org.admin.actor });
 
     await expect.poll(async () => (await mailsTo(email, since)).map(m => m.subject), { timeout: 90_000, interval: 2_000 }).toEqual([subject]);
-    const text = mailText((await mailsTo(email, since))[0]);
+    const mail = (await mailsTo(email, since))[0];
+    const text = mailText(mail);
+    expect(text).toContain(`has invited you to join ${org.name} on Alkemio as`);
     expect(text).toContain('associate');
     expect(text).toContain('Join &lt;us&gt; &amp;');
     expect(text).not.toContain('Join <us>');
-    expect(text).toMatch(/invitations/);
+    // The call to action is the platform's invitations entry point: the old template's "Sign up to respond" button
+    // links to it (`href="{{invitationsURL}}"`), so it is read from the mail's links, not from its text.
+    expect(text).toContain('Sign up to respond');
+    expect(mail.links.some(l => /\/home\?dialog=invitations$/.test(l)), JSON.stringify(mail.links)).toBe(true);
 
     expect((await resendInvitation(outcome.request!.id, org.admin.actor)).error).toBeUndefined();
     await expect.poll(async () => (await mailsTo(email, since, subject)).length, { timeout: 90_000, interval: 2_000 }).toBe(2);

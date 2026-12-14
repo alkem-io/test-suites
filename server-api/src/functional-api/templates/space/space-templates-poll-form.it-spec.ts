@@ -257,26 +257,49 @@ describe('R25 — a Form inside a template content space never accepts responses
     expect((await postAs(openPoll.id))!.content.totalVotes).toBe(0);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a template cannot be refreshed from a space. The signed contract
-  // names it `updateTemplate(id, source)` (phoenix specs/000-domain-model/templates.md §5.2; FC-D11), but the schema's
-  // `updateTemplate(id, about, tags, settings, init)` has no `source` argument: the request below answers HTTP 422
-  // VALIDATION (unknown argument).
-  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
-    // A space template with no Form: made from a subspace that holds none.
+  // Refreshing a template from a space is served since the schema's `UpdateTemplateInput` has `source` (FC-D11,
+  // signed 2026-11-15: "updateTemplate atomically replaces the whole template body from the source"; re-checked
+  // 2026-12-14 on develop 3f4861a). Until then this was a PHOENIX GAP (seen 2026-12-08 on develop 78226a9), and the
+  // call was sent as `updateTemplate(id:, source:)`, which the server answers 422; it is `updateTemplate(input:)`.
+  /** A space template made from a subspace with no Form, then refreshed from the fixture source; the refreshed body's id. */
+  const refreshedFromSource = async () => {
     const plain = await newSpace({ parent: space.id });
     const target = await captureTemplate({ scope: space.id, kind: 'SPACE', source: plain.id, displayName: `upd-from-space-${uid()}` });
     expect(Object.values(await postsByName(target.body.id)).map(p => p.contentKind)).not.toContain('form');
 
     const updated = await execute<any, any>(
-      'mutation RefreshTemplate($id: UUID!, $source: UUID!) { updateTemplate(id: $id, source: $source) { node { id ... on Template { body { id } } } } }' as any,
+      'mutation RefreshTemplate($id: UUID!, $source: UUID!) { updateTemplate(input: { id: $id, source: $source }) { node { id ... on Template { body { id } } } } }' as any,
       { id: target.id, source: source.id },
       ADMIN
     );
     expect(updated.error, JSON.stringify(updated.error)).toBeUndefined();
+    expect((updated.data as any).updateTemplate.node.id).toBe(target.id);
+    return (updated.data as any).updateTemplate.node.body.id as string;
+  };
 
-    const form = (await postsByName((updated.data as any).updateTemplate.node.body.id))[names.form];
+  // FC-D11: the whole body is replaced from the source — the Form the template did not have is there afterwards,
+  // with the source's questions, a post of its own and no response.
+  test('a template refreshed from a space by updateTemplate(source) takes over the Form of the source', async () => {
+    const form = (await postsByName(await refreshedFromSource()))[names.form];
+
     expect(form, 'the refreshed template holds the Form').toBeDefined();
+    expect(form.id).not.toBe(sourcePosts[names.form].id);
+    expect(formShape(form)).toEqual(formShape(sourcePosts[names.form]));
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a Form that came into a template by a refresh takes a
+  // response, as the captured one above does. Sent `updateTemplate(input: { id: <a space template with no Form>,
+  // source: <the fixture space> })` as the platform admin: answered, and the template holds the Form. Then
+  // `submitCalloutFormResponse` on that Form with valid answers: accepted, no error (the case expects VALIDATION or
+  // FORBIDDEN). The rule (TPL-13; product, 2026-12-14, page entry N2): a form inside a template takes no answers.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
+  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+    const form = (await postsByName(await refreshedFromSource()))[names.form];
+    expect(form, 'the refreshed template holds the Form').toBeDefined();
+
     const result = await submitFormResponseRaw(form.id, answersTo(form), ADMIN, 'members');
+
     expect([PhoenixErrorCode.VALIDATION, PhoenixErrorCode.FORBIDDEN]).toContain(errorCode(result));
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });

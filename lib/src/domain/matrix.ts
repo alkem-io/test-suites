@@ -46,11 +46,31 @@ export type MatrixEvent = {
   unsigned?: Record<string, any>;
 };
 
+/**
+ * One client instance ("tab") per platform session. Core admits at most 30 instances per session within 72 hours
+ * (server-go internal/config/policy.go, matrix.session.max_devices / device_idle) and answers the next one 403
+ * `io.alkemio.client_instance_limit` "too many active chat tabs". The shared personas keep one session for a whole
+ * run, so a new instance per `matrixClient()` call exhausted the limit late in a long run
+ * (callout/lock-state/close-state-callouts, full nightly run of 2026-12-14).
+ */
+const sessionInstances = new Map<string, string>();
+const instanceFor = (cookie: string) => {
+  let instance = sessionInstances.get(cookie);
+  if (!instance) sessionInstances.set(cookie, (instance = randomUUID()));
+  return instance;
+};
+
 /** A Matrix client acting as one platform actor. */
 export class MatrixClient {
-  private readonly instance = randomUUID();
+  private readonly ownInstance?: string;
 
-  constructor(private readonly actor: GraphqlActor) {}
+  /** `separateTab`: an instance of its own, for a case that needs two tabs of one session. */
+  constructor(
+    private readonly actor: GraphqlActor,
+    options: { separateTab?: boolean } = {}
+  ) {
+    if (options.separateTab) this.ownInstance = randomUUID();
+  }
 
   async request<T = any>(method: string, path: string, body?: unknown): Promise<MatrixResponse<T>> {
     const cookie = await resolveActorCookie(this.actor);
@@ -59,7 +79,7 @@ export class MatrixClient {
       headers: {
         origin: testConfig.baseUrl,
         'x-alkemio-client': 'web',
-        'x-alkemio-client-instance': this.instance,
+        'x-alkemio-client-instance': this.ownInstance ?? instanceFor(cookie ?? ''),
         ...(cookie ? { cookie } : {}),
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
@@ -219,4 +239,5 @@ export class MatrixClient {
   }
 }
 
-export const matrixClient = (actor: GraphqlActor) => new MatrixClient(actor);
+export const matrixClient = (actor: GraphqlActor, options: { separateTab?: boolean } = {}) =>
+  new MatrixClient(actor, options);

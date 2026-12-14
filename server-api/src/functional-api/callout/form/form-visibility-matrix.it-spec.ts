@@ -141,10 +141,14 @@ type Reader = {
   gap?: string;
 };
 
-// PHOENIX GAP (seen 2026-12-08 on develop 78226a9: the grant still answers VALIDATION): spaces-reader can only be held by a service-profile user (app/membership_roles.go:301 "spaces-reader
-// requires a service profile"), and the service_profile attribute is set only when an admin creates the user
-// (app/create_graph.go:225) — a self-registered disposable user cannot be marked through the API, so
-// setPlatformRoles(user, ['spaces-reader']) answers VALIDATION.
+// PHOENIX GAP (first seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still open): spaces-reader can only be held by a service
+// actor or a user carrying the `core.service_profile` marker (app/membership_roles.go:378 "spaces-reader requires a service profile";
+// sqlc MembershipServiceRoleEligible), and the marker is written only when the server seeds its boot catalogue
+// (app/create_graph.go:244, called from bootstrap/bootstrap.go:214 — no GraphQL mutation creates a user with it). Probed on a fresh
+// registered user: setPlatformRoles(user, ['spaces-reader']) → VALIDATION "invalid"; setSettings(user, "core", "service_profile", true) →
+// FORBIDDEN for the platform admin persona, a fresh roles-admin and the user itself; setAttribute(same) → UNAVAILABLE for the first two;
+// the grant after those → VALIDATION again. The only holder on a stack is the boot-seeded spaces-reader@alkem.io, a shared account
+// (platform-roles/_support/global-setup.ts uses it read-only); these rows are for DISPOSABLE holders, so they stay placeholders.
 const SPACES_READER_GAP = 'spaces-reader needs a service profile';
 
 const disposables = new Map<DisposableRole, TestUserAccount>();

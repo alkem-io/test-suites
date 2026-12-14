@@ -118,9 +118,11 @@ export const postGraphqlRawAs = async <TData = unknown>(
 };
 
 /**
- * PHOENIX GAP: Phoenix serves no memo PDF route — `GET /api/private/rest/memo/<id>/pdf` answers 501
- * `unsupported_endpoint` (every `/api/private/rest/*` path does). Kept so the skipped cases read as before.
+ * The legacy memo PDF route, `GET /api/private/rest/memo/<id>/pdf`, is not served by Phoenix (501
+ * `unsupported_endpoint`). A document's PDF is at `GET /api/private/rest/document/<id>/pdf` (FC-DOC-PDF; re-checked
+ * 2026-12-14 on develop 3f4861a) and is tested in unavailable-entity.it-spec.ts ('memo PDF'). Nothing calls this any
+ * more; kept so an old import fails with a pointer and not with a missing export.
  */
 export const getMemoPdf = async (_memoId: string, _user: TestUser): Promise<RawResponse> => {
-  throw new Error('PHOENIX GAP: no memo PDF REST route on Phoenix');
+  throw new Error('the legacy memo PDF route is not served; use GET /api/private/rest/document/<id>/pdf (unavailable-entity.it-spec.ts)');
 };

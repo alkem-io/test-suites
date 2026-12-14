@@ -17,6 +17,28 @@ export const releaseHolders = async (holders: Holder[]) => {
   for (const h of holders.filter(Boolean)) await setPlatformRoles(h.id, [], TestUser.GLOBAL_ADMIN);
 };
 
+/**
+ * The name a platform role is shown by in a notification (NTF-23: "shows the role by its name", a label and never the
+ * raw slug). The table is the legacy one (server `src/platform/platform-role/platform.role.display.labels.ts`), written
+ * out here so that it does not follow whatever the server under test happens to render.
+ */
+export const ROLE_LABEL: Record<PlatformRole, string> = {
+  [PlatformRole.ROLES_ADMIN]: 'Platform Roles Admin',
+  [PlatformRole.OPERATIONS_ADMIN]: 'Platform Operations Admin',
+  [PlatformRole.USERS_ADMIN]: 'Platform Users Admin',
+  [PlatformRole.SETTINGS_ADMIN]: 'Platform Settings Admin',
+  [PlatformRole.RESOURCE_ADMIN]: 'Platform Resource Admin',
+  [PlatformRole.CONTENT_FULL_ACCESS]: 'Platform Content Full Access',
+  [PlatformRole.SUPPORT]: 'Platform Support',
+  [PlatformRole.LICENSE_MANAGER]: 'Platform License Manager',
+  [PlatformRole.SPACES_READER]: 'Platform Spaces Reader',
+  [PlatformRole.AUDIT_READER]: 'Platform Audit Reader',
+  [PlatformRole.FEATURE_BETA_TESTER]: 'Feature Beta Tester',
+  [PlatformRole.FEATURE_VIRTUAL_ASSISTANT]: 'Feature Virtual Assistant',
+  [PlatformRole.FEATURE_ORGANIZATION_CREATOR]: 'Feature Organization Creator',
+  [PlatformRole.FEATURE_VC_CAMPAIGN]: 'Feature VC Campaign',
+};
+
 /** The roles none of the platform-admin mails is routed to (a sample of the legacy "never a recipient" list). */
 export const NOT_ROUTED_ROLES = [
   PlatformRole.ROLES_ADMIN,

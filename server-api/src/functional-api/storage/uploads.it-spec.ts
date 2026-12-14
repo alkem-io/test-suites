@@ -123,17 +123,27 @@ describe('Upload document', () => {
   test('upload same file twice', async () => {
     const ref1 = await uploadOnReference('image.png', refId);
     const first = ref1.data?.uploadFileOnReference?.id;
+    expect(first).toBeTruthy();
+    // While the reference holds it, the first upload is a file of its own.
+    expect(await referenceFileId(refId)).toEqual(first);
+
     const ref2 = await uploadOnReference('image.png', refId);
     const second = ref2.data?.uploadFileOnReference?.id ?? '';
     documentId = second;
 
-    // FC-F2 (CHANGED, signed): identical bytes uploaded twice stay two files (legacy deduplicated them into one
-    // document); the reference holds the latest one and both are served.
-    expect(first).toBeTruthy();
+    // FC-F2 (CHANGED, signed): identical bytes uploaded twice are two files (legacy deduplicated them into one
+    // document, MED-25); the reference holds the latest one.
     expect(second).not.toEqual(first);
     expect(await referenceFileId(refId)).toEqual(second);
-    expect((await downloadFile(first!, TestUser.GLOBAL_ADMIN)).status).toBe(200);
-    await deleteDocument(first!, TestUser.GLOBAL_ADMIN);
+    expect((await downloadFile(second, TestUser.GLOBAL_ADMIN)).status).toBe(200);
+    // FC-F1 (CHANGED, signed; extended 2026-12-09, S09-FILE-ROW-ONLY-WHILE-OWNED): a file exists only while its owner
+    // uses it. The reference was the first file's only use, so pointing it at the second upload removes the first
+    // file: it is no longer served (403, as any file without a live owner, FC-D34) and there is nothing left to delete.
+    // The first file is read here for the first time: one read moments before its removal answers 404 while the file
+    // container still holds its "may read" verdict (seen 2026-12-14 on develop 3f4861a), 403 after.
+    expect((await downloadFile(first!, TestUser.GLOBAL_ADMIN)).status).toBe(403);
+    const deleteFirst = await deleteDocument(first!, TestUser.GLOBAL_ADMIN);
+    expect(deleteFirst.error?.errors.map(e => e.code)).toEqual(['NOT_FOUND']);
   });
 
   test('delete pdf file', async () => {
@@ -184,10 +194,17 @@ describe('Upload document', () => {
       const res = await uploadOnReference('image.png', refId2);
       documentEndPoint = res.data?.uploadFileOnReference?.uri || 'not found';
       documentId = getLastPartOfUrl(documentEndPoint);
+      // The reference holds the file (and "read uploaded file" above proves such a file is served): the refusal below
+      // is the removal's doing. Not downloaded first: a file read moments before its removal answers 404, not 403,
+      // while the file container still holds its "may read" verdict (seen 2026-12-14 on develop 3f4861a).
+      expect(await referenceFileId(refId2)).toEqual(documentId);
       await deleteReferenceOnProfile(refId2);
-      // The file stays attached to the space's bucket after its reference link is removed.
+      // FC-F1 (CHANGED, signed; extended 2026-12-09, S09-FILE-ROW-ONLY-WHILE-OWNED): the reference was the file's only
+      // use, so the file goes with it and is no longer served — 403, as any file without a live owner (FC-D34).
+      // Legacy kept the file in the profile's bucket and served it (MED-24).
       const documentAccess = await downloadFile(documentId, TestUser.GLOBAL_ADMIN);
-      expect(documentAccess.status).toEqual(200);
+      expect(documentAccess.status).toEqual(403);
+      documentId = '';
     });
   } else {
     test.skip('read uploaded file', async () => {});
@@ -221,9 +238,13 @@ describe('Upload document', () => {
     await deleteReferenceOnProfile(refId);
     refId = '';
 
+    // FC-F1 (CHANGED, signed; extended 2026-12-09, S09-FILE-ROW-ONLY-WHILE-OWNED): the file went with the reference
+    // that was its only use, so deleting it afterwards finds nothing. Legacy kept the file and this delete returned it
+    // (MED-24); the legacy title is kept.
     const resDelete = await deleteDocument(documentId, TestUser.GLOBAL_ADMIN);
 
-    expect(resDelete?.data?.deleteDocument.id).toEqual(documentId);
+    expect(resDelete.data?.deleteDocument == null, 'no document is returned: the file is already gone').toBe(true);
+    expect(resDelete.error?.errors.map(e => e.code)).toEqual(['NOT_FOUND']);
     documentId = '';
   });
 });

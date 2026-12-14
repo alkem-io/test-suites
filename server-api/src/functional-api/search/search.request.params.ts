@@ -1,17 +1,40 @@
  
 /**
- * PHOENIX GAP (WP-SRCH1): Phoenix does not serve GraphQL `search` nor `adminSearchIngestFromScratch`.
- * Evidence: `POST /api/private/graphql {"query":"{ search(searchData:{terms:[\"x\"]}) { __typename } }"}` answers
- * `{"errors":[{"message":"invalid","extensions":{"code":"VALIDATION"}}]}`; no `search` field in
- * phoenix/internal/adapter/graphql/schema/*.graphql; phoenix/specs/006-notifications-activity-search assigns the
- * index and query to work pack WP-SRCH1. Every helper below keeps its legacy name for the skipped suites and throws.
+ * ENVIRONMENT GAP (search is not switched on in the local stack), re-checked 2026-12-14 on server-go develop 3f4861a.
  *
- * Also here: the legacy helpers of other areas the search suites called (space settings/visibility/location,
- * organization and user writes, post creation) — skipped with the area, so they are placeholders too rather than
- * imports of another area's (Phoenix-ported) helpers.
+ * The server serves search now (WP-SRCH1/SRCH2): `search(input: SearchInput!): [SearchBucket!]!` in
+ * server-go internal/adapter/graphql/schema/search.graphql, and a full re-index as `ops(command: "reindex")`
+ * (admin.graphql). The service is mounted only when ELASTICSEARCH_URL is set (internal/config/search.go: "An empty
+ * URL disables search"); the local stack (`server-go-local`) runs without the opt-in `search` compose profile, so
+ * the core container has ELASTICSEARCH_URL empty and there is no Elasticsearch container. Evidence, 2026-12-14:
+ * `POST /api/private/graphql {"query":"{ search(input:{terms:[\"qa\"]}) { category total } }"}` answers
+ * `{"errors":[{"message":"unavailable","path":["search"],"extensions":{"code":"UNAVAILABLE"}}],"data":null}`
+ * (resolver/search.go: `mounted(r.Svc.Search)`). Until a stack runs with `--profile search` and
+ * ELASTICSEARCH_URL=http://elasticsearch:9200 (server-go deploy/local/README.md), no search case can pass or fail
+ * for the right reason, so the helpers below still throw and the two suites stay skipped with their titles kept.
+ *
+ * When the suites are ported, the signed differences from legacy to write the cases against
+ * (phoenix specs/000-domain-model/functional-changes.md):
+ * - one `search` root answering buckets (`category`, `total`, `cursor`, `hits { node score matched space parentPost }`)
+ *   instead of `spaceResults` / `actorResults` / `contributionResults`;
+ * - FC-SRCH1-INCREMENTAL: a change is findable within about a minute with no full re-ingest — poll with a bound,
+ *   never `adminSearchIngestFromScratch` + a fixed delay;
+ * - FC-SRCH1-FACE-TIER-FILTER, FC-D16, FC-D23: which hits a reader gets (READ_META for spaces and actors, READ on
+ *   content and its ancestors) — the per-role counts of the legacy tables change with it;
+ * - FC-SRCH1-RANK-SCORE-TOTAL: `total` is the readable count (null with a scope), `score` is 1/position;
+ * - FC-SRCH1-CANDIDATE-CEILING, FC-SRCH1-NO-TYPO-TOLERANCE, FC-SRCH1-NO-SECTION-TYPE-FILTER;
+ * - GAP-SRCH-SPACE-WRITES (open): a deleted space leaves the index only with the retirement fact of WP-W2D.
+ *
+ * Also here: the legacy helpers of other areas the search suites called (space settings/visibility/location, space
+ * create and delete, organization and user writes, post creation). They are placeholders ONLY because the suites
+ * are skipped, not because the server lacks them: every one is served on develop 3f4861a, and all but one have a
+ * ported helper (`deleteSpace` / `deleteSpaceTree` and `updateSpace` in lib/src/domain/spaces.ts, the journey/space,
+ * contributor-management and callout/post request params). Import those when the suites are ported. The one without:
+ * `updateSpaceVisibility` — the server has `setSpaceStatus(id, event)` (schema/space_writes.graphql), while
+ * journey/space/space.request.params.ts still carries it as a placeholder.
  */
 const gap = async (..._args: any[]): Promise<any> => {
-  throw new Error('PHOENIX GAP (WP-SRCH1): GraphQL search is not served by Phoenix');
+  throw new Error('ENVIRONMENT GAP: search is not switched on in this stack (ELASTICSEARCH_URL is empty); the search suites are not ported');
 };
 
 export const searchIngestTimeoutMs = () => 120_000;

@@ -34,33 +34,19 @@ export const addressCountersExpireAt: () => Promise<number | null> = gap(
 );
 
 /*
- * The legacy names the four `*.measure.ts` files import. Those files are measurements, not cases; they are not ported
- * and run in no project, and they keep compiling against these placeholders. The cases use the real helpers in
- * `kratos.ts`, `graphql.ts`, `sessions.ts`, `throwaway.ts` and `live.ts`.
+ * The legacy names `subscription-cost.measure.ts` imports. That file is a measurement, not a case; it cannot be built
+ * on server-go as designed (reasons in its own header), runs nowhere, and keeps compiling against these placeholders.
+ * The other three measurements were ported on 2026-12-14 and use the real helpers in `kratos.ts` and `graphql.ts`.
  */
-const notPorted = gap('the measurement files are not ported to Phoenix');
+const notPorted = gap('subscription-cost.measure.ts is not ported to Phoenix');
 export const awaitLive: any = notPorted;
 export const clearAddressCounters: any = notPorted;
 export const createPrivateRoom: any = notPorted;
-export const createSettingsFlow: any = notPorted;
-export const credentialTypes: any = notPorted;
-export const enrolTotp: any = notPorted;
 export const eventually: any = notPorted;
-export const isInvalidCodeVerdict: any = notPorted;
-export const kratosErrorId: any = notPorted;
-export const loginWithPassword: any = notPorted;
-export const passwordLogin: any = notPorted;
 export const postToRoom: any = notPorted;
-export const recoveryCodesOf: any = notPorted;
 export const setOrganizationRule: any = notPorted;
-export const startSecondStep: any = notPorted;
-export const submitSettings: any = notPorted;
-export const submitWrongTotp: any = notPorted;
 export const subscribeToRoom: any = notPorted;
-export const whoami: any = notPorted;
 export const withThrowawayOrganization: any = notPorted;
 export const queryHarnessDb = <_T = any>(..._args: any[]): any => notPorted();
-export type KratosAnswer = any;
 export type RoomSubscription = any;
-export type SecondStep = any;
 export type ThrowawayUser = any;

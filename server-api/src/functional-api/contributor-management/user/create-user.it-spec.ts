@@ -35,7 +35,8 @@ describe('Create User', () => {
     expect(data?.user).toEqual(userData);
   });
 
-  // CM-05: "First name, last name … display name … are at most 128 characters. A longer value is refused."
+  // CM-05: "First name, last name … display name … are at most 128 characters. A longer value is refused." (The
+  // limits are 64 and 63 since the product decision of 2026-12-14, see the boundary cases below; 148 is over both.)
   // Legacy sent a 150-character display name; in Phoenix the name is the two registration names, so the long value
   // goes in as the first name. Control: the same call with a short name creates the user ('should create a user').
   test('should throw error - create user with LONG NAME', async () => {
@@ -49,15 +50,32 @@ describe('Create User', () => {
     expect(listed.data!.actors.edges).toHaveLength(0);
   });
 
-  // PRODUCT RULING P26 (provisional, 2026-12-09): "At most 128 characters, as today" — for the first name and the phone.
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): CM-05 puts the limit at 128 characters; Phoenix's
-  // registration form (deploy/dev/kratos/identity.schema.json) stops a first name at 64, so a 100- or 128-character
-  // name is refused (400). CM-05 is itself open (Q-CM-05), and no row of functional-changes.md sets the new limit.
-  test.skip('a first name of exactly 128 characters is accepted', async () => {
-    const firstName = 'a'.repeat(128);
-    const res = await createUser({ firstName });
+  // Product decision 2026-12-14 (page entry V3): "The server's limits stand: 64 for the first name, 63 for the
+  // last. Ruling P26 is amended." (Before: P26, provisional, kept CM-05's 128 for the first name, and this case
+  // expected a 128-character first name to be accepted.) Signed on the server as FC-SIGNUP-NAME-LIMIT (2026-11-30):
+  // the two together fit the 128 of the full name. CM-05 still reads "at most 128" for the first and last name.
+  // Boundary value analysis on both limits: the longest accepted value and the first refused one.
+  test('a first name of 64 and a last name of 63 characters are accepted', async () => {
+    const [firstName, lastName] = ['a'.repeat(64), 'b'.repeat(63)];
+
+    const res = await createUser({ firstName, lastName });
+
     expect(res.error).toBeUndefined();
-    expect(res.data?.createUser.profile.displayName.startsWith(firstName)).toBe(true);
+    expect(res.data?.createUser.profile.displayName).toEqual(`${firstName} ${lastName}`);
+  });
+
+  test.each`
+    which           | names
+    ${'first name'} | ${{ firstName: 'a'.repeat(65) }}
+    ${'last name'}  | ${{ lastName: 'b'.repeat(64) }}
+  `('a $which one character over its limit is refused and no user is created', async ({ names }) => {
+    const email = `name-limit-${UniqueIDGenerator.getID()}@alkem.io`;
+
+    await expect(createUser({ email, ...names })).rejects.toThrow(/registration of .* failed \(400\)/);
+
+    const listed = await listActors({ email }, TestUser.GLOBAL_ADMIN);
+    expect(listed.error).toBeUndefined();
+    expect(listed.data!.actors.edges).toHaveLength(0);
   });
 
   // Phoenix: Kratos's registration form refuses the malformed address; no user is created.

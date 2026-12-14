@@ -50,7 +50,7 @@ import { deleteTemplate } from '@functional-api/templates/template.request.param
 import { updatesRoomOf } from '@functional-api/communications/communication.params';
 import { clientFor } from '@functional-api/communications/conversations/conversation.request.params';
 import { expectGone, expectNoLiveDescendants, expectReadable } from './_support/owned-records';
-import { deleteSpace } from './_support/space-delete';
+import { deleteSpace } from '@functional-api/journey/space/space.request.params';
 
 const uniqueId = UniqueIDGenerator.getID();
 const tag = (what: string) => `ofd-${what}-${uniqueId}`;

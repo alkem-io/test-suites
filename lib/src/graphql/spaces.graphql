@@ -267,6 +267,17 @@ mutation SetCurrentStage($space: UUID!, $stage: UUID!) {
   }
 }
 
+# Moves the space under the tombstones node: it no longer reads, lists or holds an account slot. A space with a
+# live subspace is refused with CONFLICT (deletePreflight: CHILD_SPACES), so subspaces go first.
+mutation DeleteSpace($id: UUID!) {
+  deleteSpace(id: $id) {
+    deletedId
+    parent {
+      id
+    }
+  }
+}
+
 query DeletePreflight($id: UUID!) {
   deletePreflight(id: $id) {
     allowed

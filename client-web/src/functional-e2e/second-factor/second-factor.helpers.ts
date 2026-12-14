@@ -1,7 +1,3 @@
-// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
-// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
-// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
-// @ts-nocheck
 import {
   errors,
   expect,
@@ -13,10 +9,31 @@ import {
   type Page,
   type Request,
 } from '@playwright/test';
-import { readBffSession, readMyUser, seedPlatformRoleUsers, clearAddressCounters, testConfig, testConfiguration, totpCode, type ThrowawayUser } from '@alkemio/tests-lib';
+import {
+  readViewer,
+  registerTestUser,
+  setPlatformRoles,
+  testConfig,
+  TestUser,
+  type GraphqlActor,
+} from '@alkemio/tests-lib';
+// The API track's helpers, used as they are: one implementation of the Kratos
+// calls, the RFC 6238 codes, the raw GraphQL documents and the throwaway
+// users and organisations for both tracks.
+import {
+  errorCodes,
+  readSecondFactorRequirement,
+  readServedUser,
+  type SecondFactorRequirement,
+} from '../../../../server-api/src/functional-api/second-factor/_support/graphql';
+import {
+  deleteThrowawayUser,
+  type ThrowawayUser,
+} from '../../../../server-api/src/functional-api/second-factor/_support/throwaway';
+import { totpCode } from '../../../../server-api/src/functional-api/second-factor/_support/totp';
 import { TIERS } from '../../../config/playwright.shared';
 import { grantCookieConsent } from '../helpers/cookies.helper';
-import { must } from '../helpers/lib-actor.helper';
+import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { fillSecret } from '../helpers/login.helper';
 import { openSettingsSection } from '../helpers/settings-section.helper';
 import { navigateToLoginPageFromMenu } from '../authentication/login-page-objects';
@@ -83,7 +100,7 @@ export const COPY = {
   recoveryActive: 'You have recovery codes.',
   removeRecovery: 'Remove recovery codes',
   removeRecoveryTitle: 'Remove your recovery codes?',
-  securityKeysTitle: 'Security keys',
+  securityKeysTitle: 'Passkeys and security keys',
   keyName: 'Name of the key',
   addKey: 'Add a security key',
   noKeys: 'No security keys added yet.',
@@ -103,36 +120,32 @@ export const COPY = {
 } as const;
 
 /**
- * What the server keeps for this browser's own session: the sign-in's `acr`
- * and how many ways to pass the second step it counted (D55, read from Kratos
- * at sign-in). Read over loopback Redis by the session id in the browser's
- * signed cookie, so it is this sign-in's record and no other's. Only those
- * two fields leave this function: the record holds live tokens.
+ * What the server says of this browser's own sign-in, read through the
+ * browser's session cookie: the requirement as the server evaluates it for
+ * this session, and the methods the sign-in used.
+ *
+ * On server-go `satisfied` is "this sign-in passed the second step" and
+ * `secondWayNeeded` is "it counted fewer than two ways to pass it" (the count
+ * the server took from Kratos at the sign-in), for a member a rule covers and
+ * for one no rule covers alike. So `satisfied: true, secondWayNeeded: true`
+ * is a second-factor sign-in that counted one way, and `secondWayNeeded:
+ * false` beside it is one that counted two. The legacy walks read the same
+ * two facts from the session record in Redis (`acr`, `second_factor_ways`);
+ * no store is read here.
  */
-export const storedSignIn = async (
+export const sessionSecondFactor = async (
   pageOrContext: Page | BrowserContext
-): Promise<{ acr: string | null; ways: number | null }> => {
-  const context =
-    'context' in pageOrContext ? pageOrContext.context() : pageOrContext;
-  const { sessionCookieName } = testConfiguration.oidc;
-  const cookie = (
-    await context.cookies(testConfiguration.endPoints.server)
-  ).find(c => c.name === sessionCookieName);
-  expect(
-    cookie !== undefined,
-    `the browser holds no ${sessionCookieName} cookie`
-  ).toBe(true);
-  // express-session's value: `s:<id>.<signature>`, URI-encoded.
-  const value = decodeURIComponent(cookie!.value);
-  expect(value.startsWith('s:'), 'the session cookie is not a signed one').toBe(
-    true
-  );
-  const stored = await readBffSession(value.slice(2, value.lastIndexOf('.')));
-  expect(
-    stored !== null,
-    'the server holds no session for the browser cookie'
-  ).toBe(true);
-  return { acr: stored!.acr ?? null, ways: stored!.second_factor_ways ?? null };
+): Promise<SecondFactorRequirement & { authMethods: string[] }> => {
+  const actor = await sessionActor(pageOrContext);
+  const requirement = await readSecondFactorRequirement(actor);
+  expect(requirement.status).toBe(200);
+  expect(errorCodes(requirement)).toEqual([]);
+  const served = await readServedUser(actor);
+  expect(errorCodes(served)).toEqual([]);
+  return {
+    ...requirement.body.data!.viewer.secondFactorRequirement,
+    authMethods: served.body.data!.viewer.session.authMethods,
+  };
 };
 
 /** A fresh browser session with cookie consent granted up front. */
@@ -144,23 +157,53 @@ export const freshPage = async (
   return { context, page: await context.newPage() };
 };
 
-/** The role tokens a walk acts with, read with the counters cleared around it. */
-export const roleTokens = async (): Promise<{
-  support: string;
-  usersAdmin: string;
-}> => {
-  await clearAddressCounters();
-  const { tokens } = await seedPlatformRoleUsers();
-  await clearAddressCounters();
-  return {
-    support: tokens.PLATFORM_SUPPORT,
-    usersAdmin: tokens.PLATFORM_USERS_ADMIN,
-  };
+/** A user holding exactly one platform role, signed in by address on first use. */
+export type RoleUser = { userId: string; actor: GraphqlActor };
+
+/**
+ * A throwaway registration granted exactly `role` by the global admin: the
+ * Platform Support that resets a member, the Platform Audit Reader that reads
+ * the audit trail. Remove it with `removeRoleUser`.
+ */
+export const seedRoleUser = async (
+  role: string,
+  tag: string
+): Promise<RoleUser> => {
+  const user = await registerTestUser({
+    prefix: `sf-ui-${tag}`,
+    name: { first: 'role', last: tag },
+  });
+  const granted = await setPlatformRoles(
+    user.id,
+    [role],
+    TestUser.GLOBAL_ADMIN
+  );
+  if (granted.error) {
+    throw new Error(
+      `second-factor: grant ${role} failed: ${JSON.stringify(granted.error)}`
+    );
+  }
+  return { userId: user.id, actor: { email: user.email } };
 };
 
-export const nameIdOf = async (user: ThrowawayUser): Promise<string> =>
-  must(await readMyUser({ bearerToken: user.token }), `read ${user.email}`).me
-    .user!.nameID;
+/** Takes the role back, then removes the user. */
+export const removeRoleUser = async (
+  user: RoleUser | undefined
+): Promise<void> => {
+  if (!user) return;
+  await setPlatformRoles(user.userId, [], TestUser.GLOBAL_ADMIN);
+  await deleteThrowawayUser(user);
+};
+
+/** The user's handle: the `/user/<handle>/…` segment of their own pages. */
+export const handleOf = async (user: ThrowawayUser): Promise<string> => {
+  const actor = must(await readViewer(user.actor), `read ${user.email}`).viewer
+    .actor as { handle?: string | null } | null;
+  if (!actor?.handle) {
+    throw new Error(`second-factor: ${user.email} has no handle`);
+  }
+  return actor.handle;
+};
 
 /** The password step from the header's "Log in" link. */
 export const submitPassword = async (
@@ -305,10 +348,10 @@ export const signInAgainFromRefusalPage = async (
 /** The user's own Security tab, scrolled to the two-step section. */
 export const openSecurityTab = async (
   page: Page,
-  nameId: string
+  handle: string
 ): Promise<Locator> => {
   await page.goto(
-    `${baseUrl}/user/${nameId}/settings/security#two-step-verification`
+    `${baseUrl}/user/${handle}/settings/security#two-step-verification`
   );
   await openSettingsSection(page, COPY.sectionTitle);
   return block(page, COPY.authenticatorTitle);

@@ -7,7 +7,7 @@
  */
 import { createSpace, PhoenixErrorCode, registerTestUser, TestUser, UniqueIDGenerator, type TestUserAccount } from '@alkemio/tests-lib';
 import { assignPlanByHarness, getLicensePlanByName } from '../license/license.params.request';
-import { deleteSpace } from '../orphan-free-deletion/_support/space-delete';
+import { deleteSpace } from '../journey/space/space.request.params';
 import { availableEntitlements, canCreate, getMyEntitlementsQuery } from './entitlements-request.params';
 
 const uniqueId = UniqueIDGenerator.getID();

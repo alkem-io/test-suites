@@ -6,6 +6,7 @@ import { TestUser as Persona, type TestUser } from '../scenario/test.user';
 import { TestUserManager } from '../scenario/TestUserManager';
 import {
   TestScenarioFactory as PhoenixScenarioFactory,
+  deleteScenarioSpaces,
   scenarioHandle,
   type ScenarioSpace,
   type ScenarioSpaceConfig,
@@ -25,8 +26,9 @@ import {
  * - callouts are posts (`collaboration.callout*Id` are post ids);
  * - `organization` is an empty placeholder (the scenario does not create one: `seedScenarioOrganization` in
  *   client-web does). Spaces are hosted on the admin persona's account, or on `config.account` when a walk passes
- *   an organization's account (`seedOrganizationHostedScenario`); `cleanUpBaseScenario` is a no-op (`deleteSpace`
- *   exists in the lib, a walk that must remove its Spaces calls it).
+ *   an organization's account (`seedOrganizationHostedScenario`); `cleanUpBaseScenario` deletes the scenario's own space tree
+ *   where the suite has switched it on (`TestScenarioFactory.deleteSpacesOnCleanUp`: server-api does, in its
+ *   setupTests.ts) and is a no-op elsewhere.
  */
 
 export const SpacePrivacyMode = { Public: 'PUBLIC', Private: 'PRIVATE' } as const;
@@ -295,9 +297,20 @@ export class TestScenarioFactory {
     return this.createBaseScenario({ name: config.name });
   }
 
-  /** A no-op: the walk that created Spaces or organizations removes them (`deleteSpace`, `parkActor`). */
-  static async cleanUpBaseScenario(_model?: OrganizationWithSpaceModel): Promise<void> {
-    return;
+  /**
+   * Whether `cleanUpBaseScenario` deletes. Off unless a suite switches it on: server-api does (verified there on
+   * 2026-12-14, develop 3f4861a); the client-web walks have not been run with it.
+   */
+  static deleteSpacesOnCleanUp = false;
+
+  /**
+   * Deletes the scenario's top-level Space with every subspace under it at that moment, as the platform admin, when
+   * `deleteSpacesOnCleanUp` is on. It never throws (what stays is logged), so it cannot fail a file or replace a
+   * case's own failure. Nothing outside the scenario's tree is touched; a scenario without a Space is left alone.
+   */
+  static async cleanUpBaseScenario(model?: OrganizationWithSpaceModel): Promise<void> {
+    if (!this.deleteSpacesOnCleanUp || !model?.space?.id) return;
+    await deleteScenarioSpaces(model.name, model.space.id);
   }
 }
 

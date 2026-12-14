@@ -172,9 +172,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
     });
 
     // Legacy "a Platform Users Admin gets the full view of a user account, HIDDEN VC included, and still resolves the
-    // account". PHOENIX DEFECT (seen 2026-12-07, again 2026-12-08, on develop 78226a9): for these roles the account's `hosted.agents`
-    // is empty while its packs are all there; the host and the platform admin see the three VCs.
-    test.skip.each([
+    // account". Holds on develop 3f4861a (2026-12-14); on 78226a9 the account's `hosted.agents` was empty for these roles.
+    test.each([
       ['Platform Users Admin', PlatformRole.USERS_ADMIN],
       ['Platform Resource Admin', PlatformRole.RESOURCE_ADMIN],
     ])('a %s gets the full view of a user account, HIDDEN VC included, and still resolves the account', async (_label, role) => {

@@ -38,7 +38,7 @@ import { downloadFile, PostKind, readFiles, readPost, readSpace, readSpacePosts,
 import { createCallout, createResponse, must } from '@functional-api/callout/phoenix-posts.helpers';
 import { newSpace } from '@functional-api/journey/conversion/move.support';
 import { expectGone, expectReadable } from './_support/owned-records';
-import { deleteSpace } from './_support/space-delete';
+import { deleteSpace } from '@functional-api/journey/space/space.request.params';
 
 const ADMIN = TestUser.GLOBAL_ADMIN;
 const PDF = readFileSync(nodePath.join(__dirname, '..', 'storage', 'files-to-upload', 'doc.pdf'));

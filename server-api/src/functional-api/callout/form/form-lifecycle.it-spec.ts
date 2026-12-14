@@ -152,7 +152,8 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
     form = await newForm('single', { responseMode: SINGLE });
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): the one-response limit is not held under concurrency.
+  // PHOENIX DEFECT (server-go#25, open; seen 2026-12-08 on develop 78226a9): the one-response limit is not held under
+  // concurrency.
   // The submit counts the member's responses and then inserts, with no lock on the Form or the member
   // (phoenix internal/app/content_create.go responseCapacity → CountActorResponses, then the insert). What usually
   // stops the second insert is not the limit but the handle: a response has no title, so every response of a Form
@@ -162,6 +163,10 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
   // (handles "response", "response-1"); the nightly run of 2026-12-07 hit it in this case ("expected 2 to be 1").
   // Spec 080 FR-014 / R19a (callout knowledge CAL-44): "one-per-member is a hard promise even under concurrency".
   // The case passes most of the time, so it is skipped rather than left to flake.
+  // Re-checked 2026-12-14 on develop 3f4861a: it passed with the skip lifted, by timing — the defect is still there.
+  // Since server-go c031cbb (10 December 2026) the count and the insert are one statement (create_graph.sql
+  // InsertGraphBodyPost), with no lock; the server's own docs/spaces-and-content.md says "Concurrent statements can
+  // still both see unfilled capacity before either commits."
   test.skip('five parallel submits by one member store exactly one response', async () => {
     const attempts = await Promise.all(
       Array.from({ length: 5 }, () =>

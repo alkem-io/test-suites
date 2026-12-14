@@ -75,7 +75,8 @@ describe('Conversation-message notifications — read state cancels the digest (
 
       expect(mails.map(m => m.subject)).toEqual([`${three.displayName} sent you 3 messages`]);
       const text = mailText(mails[0]);
-      expect(text).toContain(`${three.displayName} (3)`);
+      // The old platform's row, `<b><name></b> — <count>` (wording and source: conversation-messages-digest.it-spec.ts).
+      expect(text).toContain(`${three.displayName} — 3`);
       expect(text).not.toContain(one.displayName);
       expect(text).not.toContain(two.displayName);
       const chatLinks = mails[0].links.filter(l => l.includes('/?chat='));

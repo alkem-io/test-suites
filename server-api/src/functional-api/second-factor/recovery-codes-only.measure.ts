@@ -7,13 +7,14 @@
  *
  * Copy the `[second-factor D2]` line into second-factor-test-plan.md.
  */
-import { createSettingsFlow, credentialTypes, kratosErrorId, loginWithPassword, recoveryCodesOf, submitSettings, whoami } from './_support/phoenix-gap';
+import { createSettingsFlow, credentialTypes, kratosErrorId, loginWithPassword, recoveryCodesOf, submitSettings, whoami } from './_support/kratos';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
 
-// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
-test.skip('D2 recovery codes with no other factor', async () => {
+// Ported to server-go 2026-12-14 (develop 3f4861a): the native Kratos flows behind the gateway and the Kratos admin
+// read of the credential types (never their secrets), a throwaway identity. The line logs the NUMBER of codes only.
+test('D2 recovery codes with no other factor', async () => {
   const user = await throwawayUser('codesonly');
   const session = await loginWithPassword(user.email);
   const flowId = await createSettingsFlow(session.sessionToken);

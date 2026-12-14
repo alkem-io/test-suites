@@ -81,10 +81,9 @@ afterAll(async () => {
 });
 
 describe('Form presentation — never in a notification', () => {
-  // PHOENIX GAP: no form-response receipt mail is sent. Evidence (2026-12-03): the member submitted a response to
-  // a published Form post; waitForMail({ to: space.member@alkem.io, subject: <post name>, since }) timed out after
-  // 60 s, and Swarmail held no mail about the Form for any recipient (only space-created / registration mails).
-  test.skip('the receipt for a titled Form names the Post, not the Form title or description', async () => {
+  // The receipt is sent on develop 3f4861a (purpose `user_collaboration_callout_form_response_receipt`; enabled
+  // 2026-12-14). On 2026-12-03 no mail about a Form was sent at all.
+  test('the receipt for a titled Form names the Post, not the Form title or description', async () => {
     const titleMarker = `form-title-${uniqueId}`;
     const descriptionMarker = `form-description-${uniqueId}`;
     const form = await newForm('mail', { title: titleMarker, description: descriptionMarker });
@@ -94,7 +93,9 @@ describe('Form presentation — never in a notification', () => {
     await respond(form);
 
     // Positive control: the receipt to the submitter arrives and names the Post (scoped by its run-unique name).
-    const receipt = await waitForMail({ to: memberEmail, subject: form.displayName, since }, 60_000);
+    // The subject is the receipt's own ("<space> - Your response to "<post>" was received"), so a mail about the
+    // Form's publication cannot stand in for it.
+    const receipt = await waitForMail({ to: memberEmail, subject: `Your response to "${form.displayName}" was received`, since }, 60_000);
     expect(receipt.subject).toContain(form.displayName);
     // Every mail about this Form since the mark (receipt + any admin mail) carries neither marker.
     const text = (m: Mail) => `${m.subject}\n${m.html ?? ''}\n${m.text ?? ''}`;

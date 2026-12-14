@@ -35,7 +35,16 @@ const statementCount = async (): Promise<number | null> => {
   }
 };
 
-// PHOENIX GAP: Phoenix has no second factor; this measurement cannot run against it.
+// NOT PORTED, cannot be built on server-go as designed (re-checked 2026-12-14 on develop 3f4861a):
+// - there is no room subscription: rooms are Matrix, and the one GraphQL subscription a member has is their own
+//   `notificationsUnreadCount` (`_support/live.ts`), so "one post delivered to a hundred sockets of one room" has no
+//   counterpart;
+// - what it measures — the session re-checked before every delivered event — is not done by server-go: a socket is
+//   admitted once and not checked again (the open defect of `reset` US2-AS5 subscription and D37), so there is no
+//   per-event cost to measure until that changes;
+// - a hundred cookie sessions were fabricated in the session store (`mintBffSession`), and the statement count was
+//   read from the database; specs here make sessions by real sign-ins only and read no store.
+// It keeps compiling against the placeholders of `_support/phoenix-gap.ts` and stays skipped.
 test.skip('R22 a hundred cookie sockets on one room under a rule in grace', async () => {
   const admin = await throwawayUser('costadmin');
   const members: ThrowawayUser[] = [];

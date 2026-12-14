@@ -1,7 +1,7 @@
 import { unwrap } from '../client/graphql';
 import type { GraphqlActor } from '../client/actor';
 import { Audience } from '../generated/graphql';
-import { createSpace, readSpace, setSpaceAudience, updateSpaceSettings } from '../domain/spaces';
+import { createSpace, deleteSpaceTree, readSpace, setSpaceAudience, updateSpaceSettings } from '../domain/spaces';
 import { addToSpaceByInvitation, addToSubspace, SpaceRole } from '../domain/membership';
 import { createPost } from '../domain/posts';
 import { PostKind } from '../domain/blueprint';
@@ -79,6 +79,21 @@ const LEVEL_PERSONAS: { members: TestUser[]; admins: TestUser[] }[] = [
 export const scenarioHandle = (name: string) =>
   `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 18).replace(/^-+|-+$/g, '')}-${UniqueIDGenerator.getID()}`;
 
+/** The scenario clean-up itself: deletes the tree under `rootId` as the platform admin, logs what stayed, never throws. */
+export const deleteScenarioSpaces = async (name: string, rootId: string): Promise<void> => {
+  try {
+    const { deleted, failed } = await deleteSpaceTree(rootId, TestUser.GLOBAL_ADMIN);
+    if (failed.length > 0) {
+      LogManager.getLogger().warn(
+        `[scenario] ${name}: clean-up deleted ${deleted.length} space(s), ${failed.length} stayed: ` +
+          failed.map(space => `${space.id} ${space.reason}`).join('; '),
+      );
+    }
+  } catch (e) {
+    LogManager.getLogger().warn(`[scenario] ${name}: clean-up of ${rootId} failed: ${e}`);
+  }
+};
+
 /**
  * Builds a space tree with communities through the API, the way a user would.
  *
@@ -88,9 +103,10 @@ export const scenarioHandle = (name: string) =>
  * - a top-level space admits members only by invitation/application/join, so personas are invited with their
  *   roles and accept; subspaces get direct role grants (members of the parent only);
  * - every persona of a deeper level is first brought into the levels above it;
- * - spaces are not deleted after a run: `cleanUp` is a deliberate no-op and every handle is run-unique. Phoenix
- *   serves `deleteSpace(id)` since develop 3f4861a (re-checked 2026-12-14); turning clean-up on changes every suite,
- *   so it stays off pending a decision.
+ * - `cleanUpBaseScenario` deletes the scenario's own space tree (`deleteSpace(id)`, served since develop 3f4861a),
+ *   and nothing else. A suite that switches on `trackCreatedSpaces` (server-api does) deletes every other space a
+ *   file created when the file ends (`deleteCreatedSpaces`). Every handle is run-unique, so a space that stays
+ *   does not disturb a later run.
  */
 export class TestScenarioFactory {
   static async createBaseScenario(config: ScenarioConfig): Promise<ScenarioModel> {
@@ -104,11 +120,13 @@ export class TestScenarioFactory {
   }
 
   /**
-   * A deliberate no-op, kept so specs keep their afterAll shape. Phoenix serves `deleteSpace(id)` since develop
-   * 3f4861a (re-checked 2026-12-14); clean-up stays off pending a decision, because it changes every suite.
+   * Deletes the scenario's top-level space with every subspace under it at that moment (the ones a case added
+   * included; one a case moved out of the tree stays), as the platform admin. For a hook that runs after the
+   * cases: it never throws, so it cannot fail a file or replace a case's own failure. What stays is logged.
    */
-  static async cleanUpBaseScenario(_model?: ScenarioModel): Promise<void> {
-    return;
+  static async cleanUpBaseScenario(model?: ScenarioModel): Promise<void> {
+    if (!model?.space?.id) return;
+    await deleteScenarioSpaces(model.name, model.space.id);
   }
 
   private static async createLevel(

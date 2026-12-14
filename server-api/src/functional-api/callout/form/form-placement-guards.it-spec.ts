@@ -130,7 +130,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // PHOENIX GAP: spaces cannot be deleted (no-op).
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 

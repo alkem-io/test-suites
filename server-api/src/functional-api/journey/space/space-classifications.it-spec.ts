@@ -6,7 +6,7 @@
  *
  * One scenario per file: an L0 Space (+ one L1) with `spaceAdmin` as admin and
  * `spaceMember` as a plain member. Every entry and template the cases create
- * hangs off that tree. PHOENIX GAP: spaces cannot be deleted, so nothing is torn down (handles are run-unique).
+ * hangs off that tree. The Spaces are deleted when the file ends (setupTests.ts); handles are run-unique.
  *
  * Phoenix model (see the request params): an entry is a `Classification` copied from a CLASSIFICATION template; a
  * value has a per-entry UUID `id` and a caller-chosen vocabulary `key`; errors are generic codes (FORBIDDEN /

@@ -7,12 +7,10 @@
  * space's `handle`. Every function returns the lib's `{ data } | { error }` result; the data is Phoenix-shaped
  * (`readSpace` → `data.node`, `createSpace` → `data.createSpace.node`, `listSpaces` → `data.spaces.edges[].node`).
  *
- * Functions kept so callers compile, each answers an error result without calling the server:
- * - `deleteSpace`: a deliberate no-op. Phoenix serves `deleteSpace(id)` since develop 3f4861a (re-checked
- *   2026-12-14; a space with a live subspace is refused with CONFLICT). This stub is what the suites' shared
- *   clean-up calls, and turning it on changes every suite, so it stays off pending a decision. A case that proves
- *   deletion uses `orphan-free-deletion/_support/space-delete.ts`.
- * - `updateSpaceVisibility` (PHOENIX GAP): no mutation changes a space's status (ACTIVE / DEMO / INACTIVE / ARCHIVED).
+ * `deleteSpace` deletes one space (`deleteSpace(id)`, served since develop 3f4861a; a space with a live subspace is
+ * refused with CONFLICT, so subspaces go first). A scenario's whole tree goes with `cleanUpBaseScenario`.
+ *
+ * `updateSpaceVisibility` changes a space's status (ACTIVE / DEMO / INACTIVE / ARCHIVED) with `setSpaceStatus(id, event)`.
  */
 import {
   Audience,
@@ -20,10 +18,13 @@ import {
   TestUser,
   TestUserManager,
   createSpace,
+  deleteSpace as deleteSpaceInPhoenix,
   listSpaces,
   readSpace,
   resolveUrl,
   setSpaceAudience,
+  setSpaceStatus,
+  SpaceStatusEvent,
   unwrap,
   updateSpace,
   UniqueIDGenerator,
@@ -144,19 +145,39 @@ export const getPrivateSpaceData = (nameId = spaceNameId, role: GraphqlActor = T
 export const spaceId = async (): Promise<string | undefined> => (await getSpaceData()).data?.node?.id;
 
 /**
- * A deliberate no-op: answers an error result without calling the server. Phoenix serves `deleteSpace(id)` since
- * develop 3f4861a (re-checked 2026-12-14), but the suites' shared clean-up calls this function, so real deletion stays
- * off here pending a decision. To delete a space in a case, use `orphan-free-deletion/_support/space-delete.ts`.
+ * Deletes one space: `data.deleteSpace` names `deletedId` and the former `parent` (the platform for a top-level
+ * space). A space with a live subspace is refused with CONFLICT (`deletePreflight` lists the blocker as
+ * CHILD_SPACES): delete the subspaces first.
  */
-export const deleteSpace = async (_spaceId: string, _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
-  phoenixGap('shared clean-up does not delete spaces (deleteSpace exists since 3f4861a; use _support/space-delete.ts)');
+export const deleteSpace = (spaceId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
+  deleteSpaceInPhoenix(spaceId, userRole);
 
-/** PHOENIX GAP: no mutation changes a space's status (legacy adminUpdateSpaceVisibility). */
+const STATUS_EVENT: Record<SpaceVisibility, string> = {
+  [SpaceStatus.Active]: SpaceStatusEvent.Activate,
+  [SpaceStatus.Demo]: SpaceStatusEvent.Demo,
+  [SpaceStatus.Inactive]: SpaceStatusEvent.Deactivate,
+  [SpaceStatus.Archived]: SpaceStatusEvent.Archive,
+};
+/**
+ * Legacy adminUpdateSpaceVisibility, as Phoenix's `setSpaceStatus(id, event)` (schema/space_writes.graphql; a
+ * top-level space only, under ACCOUNT_LICENSE_MANAGE): the event that leads to `visibility`. DEMO, INACTIVE and
+ * ARCHIVED are reached by `demo`, `deactivate` and `archive` from any other status; ACTIVE by `restore` from ARCHIVED
+ * and by `activate` from DEMO or INACTIVE, so the status is read first (as the platform admin persona, who reads an
+ * archived space). No event leads from a status to itself: asking for the status the space already has is answered
+ * by the server (an error result), not hidden here. Answers `data.setSpaceStatus { id status }`.
+ */
 export const updateSpaceVisibility = async (
-  _spaceId: string,
-  _visibility: SpaceVisibility,
-  _userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
-) => phoenixGap('a space status (visibility) cannot be changed (no mutation)');
+  spaceId: string,
+  visibility: SpaceVisibility,
+  userRole: GraphqlActor = TestUser.GLOBAL_ADMIN
+) => {
+  let event: string = STATUS_EVENT[visibility];
+  if (visibility === SpaceVisibility.Active) {
+    const current = spaceNodeOf(await readSpace(spaceId, TestUser.GLOBAL_ADMIN))?.status;
+    event = current === SpaceStatus.Archived ? SpaceStatusEvent.Restore : SpaceStatusEvent.Activate;
+  }
+  return setSpaceStatus(spaceId, event, userRole);
+};
 
 /** Renames a space's URL handle (legacy nameID): `updateSpace(handle)`. */
 export const updateSpaceNameId = (spaceId: string, nameId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) =>

@@ -17,6 +17,15 @@
  * come a further quiet period later; no message is sent that could arm one, and the file does not wait that long.
  * Written and skipped, PHOENIX GAP: the two groups and the two tracks (the group e-mail window is 20 minutes) and the
  * max-delay cap (30 minutes).
+ *
+ * Wording (QA lead, 2026-12-14: the tests keep the OLD platform's wording). Read from alkem-io/notifications develop
+ * 18a7226: the subject is built in service/src/services/notification/notification.email.payload.builder.service.ts
+ * (createConversationDigestSubjectLine: "<name> sent you a message", "<name> sent you <n> messages", "<n> new messages
+ * from <k> people", "New message in <group>", "<n> new messages in <group>", "<n> new messages in <k> conversations"),
+ * and a row of the body is `<b><name></b> — <count>`
+ * (service/src/email-templates/conversation.message.template.blocks.js), read here as "<name> — <count>". The rows
+ * were asserted as "<name> (<count>)" until 2026-12-14, the wording of server-go before its #113 ("Restore legacy
+ * notification email and push copy").
  */
 import { type Mail } from '@alkemio/tests-lib';
 import { mailText } from '../notification.helpers';
@@ -73,7 +82,7 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
 
       expect(mails.map(m => m.subject)).toEqual([`${burstSender.displayName} sent you 5 messages`]);
       expect(mails[0].receivedMs - burstLastSentMs, 'the digest came before the quiet period was over').toBeGreaterThanOrEqual(w.direct.email.quiet * 1_000 - EARLY_MARGIN_MS);
-      expect(mailText(mails[0])).toContain(`${burstSender.displayName} (5)`);
+      expect(mailText(mails[0])).toContain(`${burstSender.displayName} — 5`);
       expect(mails[0].links.some(l => l.includes(chatLink(burstRoom))), JSON.stringify(mails[0].links)).toBe(true);
 
       // Still exactly one once the control's digest, armed after the burst, has arrived.
@@ -90,8 +99,8 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
 
       expect(mails.map(m => m.subject)).toEqual(['5 new messages from 2 people']);
       const text = mailText(mails[0]);
-      expect(text).toContain(`${first.displayName} (2)`);
-      expect(text).toContain(`${second.displayName} (3)`);
+      expect(text).toContain(`${first.displayName} — 2`);
+      expect(text).toContain(`${second.displayName} — 3`);
       for (const room of [firstRoom, secondRoom]) expect(mails[0].links.some(l => l.includes(chatLink(room))), JSON.stringify(mails[0].links)).toBe(true);
     }, 480_000);
   });
@@ -115,8 +124,8 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
 
       expect(mails.map(m => m.subject)).toEqual(['5 new messages in 2 conversations']);
       const text = mailText(mails[0]);
-      expect(text).toContain(`${one} (2)`);
-      expect(text).toContain(`${two} (3)`);
+      expect(text).toContain(`${one} — 2`);
+      expect(text).toContain(`${two} — 3`);
       for (const room of [roomOne, roomTwo]) expect(mails[0].links.some(l => l.includes(chatLink(room))), JSON.stringify(mails[0].links)).toBe(true);
     }, 1_500_000);
   });

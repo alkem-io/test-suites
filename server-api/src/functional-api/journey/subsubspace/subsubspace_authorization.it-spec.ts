@@ -8,7 +8,7 @@ import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } f
  * asserted the SPACE_ADMIN credential returned by assignRoleToUser; here the roles are read back with `members`.
  */
 const uniqueId = UniqueIDGenerator.getID();
-// PHOENIX GAP: spaces cannot be deleted, so each case creates its sub-subspace under a run-unique handle.
+// Each case creates its sub-subspace under a run-unique handle: they are deleted when the file ends (setupTests.ts), not after each case.
 let seq = 0;
 
 const subsubspaceName = `op-dname${uniqueId}`;
