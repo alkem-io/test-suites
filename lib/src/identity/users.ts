@@ -3,7 +3,7 @@ import { loginWithPassword, type Session } from '../client/session';
 import { execute, unwrap } from '../client/graphql';
 import { SetSettingsDocument, ViewerDocument } from '../generated/graphql';
 import { UniqueIDGenerator } from '../utils/uniqueId';
-import { registerVerifiedIdentity, type NameTraits } from './kratos';
+import { deleteIdentity, registerVerifiedIdentity, type NameTraits } from './kratos';
 
 export type TestUserAccount = {
   email: string;
@@ -35,23 +35,29 @@ export const registerTestUser = async (
   const password = options.password ?? testConfig.password;
   const identity = await registerVerifiedIdentity(email, options.name ?? { first: 'QA', last: 'User' }, password);
   if (!identity) throw new Error(`registerTestUser: ${email} already has an identity`);
-  const session = await loginWithPassword(email, password);
-  const viewer = unwrap(await execute(ViewerDocument, {}, { session }), `viewer of ${email}`).viewer;
-  if (!viewer.actor || !viewer.account) throw new Error(`registerTestUser: core has no user for ${email}`);
-  if (!options.forumMail) {
-    const prefs = { forum_discussion: { email: false } };
-    unwrap(
-      await execute(SetSettingsDocument, { id: viewer.id, namespace: 'core', name: 'notification_prefs', value: prefs }, { session }),
-      `forum-discussion e-mail off for ${email}`,
-    );
+  try {
+    const session = await loginWithPassword(email, password);
+    const viewer = unwrap(await execute(ViewerDocument, {}, { session }), `viewer of ${email}`).viewer;
+    if (!viewer.actor || !viewer.account) throw new Error(`registerTestUser: core has no user for ${email}`);
+    if (!options.forumMail) {
+      const prefs = { forum_discussion: { email: false } };
+      unwrap(
+        await execute(SetSettingsDocument, { id: viewer.id, namespace: 'core', name: 'notification_prefs', value: prefs }, { session }),
+        `forum-discussion e-mail off for ${email}`,
+      );
+    }
+    return {
+      email,
+      password,
+      identityId: identity.identityId,
+      id: viewer.id,
+      accountId: viewer.account.id,
+      handle: (viewer.actor as { handle?: string }).handle ?? null,
+      session,
+    };
+  } catch (error) {
+    // The caller never learns the identity's id, so it cannot clean it up: remove it (best effort) before failing.
+    await deleteIdentity(identity.identityId).catch(() => undefined);
+    throw error;
   }
-  return {
-    email,
-    password,
-    identityId: identity.identityId,
-    id: viewer.id,
-    accountId: viewer.account.id,
-    handle: (viewer.actor as { handle?: string }).handle ?? null,
-    session,
-  };
 };
