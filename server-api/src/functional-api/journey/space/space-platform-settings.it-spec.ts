@@ -283,6 +283,7 @@ describe('Update space platform settings', () => {
       // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
       // archived space — `node` is null, as for any member. JRN-34 keeps the licence and the About for the account
       // admin (legacy `space.service.authorization.ts:884-992`); no row in functional-changes.md changes that.
+      // Issue: alkem-io/server-go#173 (filed 2026-12-14).
       test.skip('User role: "account admin" (the host), reads the licence and the About only', async () => {
         expect(await privilegesOf(root.id, host.actor)).toEqual(sorted('READ_LICENSE', 'READ_META'));
       });

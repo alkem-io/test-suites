@@ -101,6 +101,7 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
   // read back from config.notificationKinds), about 21.5 minutes for this case. Written in full and never run:
   // unverified against the server.
   describe('US2-AS6: unread in two groups aggregates into ONE email', () => {
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('ONE email lists both groups with their own counts', async () => {
       const [owner, member] = await Promise.all(['Twogroups', 'Ingroups'].map(named));
       await mailMe(member);
@@ -124,6 +125,7 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
   // digest, 1200 s after the message (seed, as above), about 21.5 minutes for this case. Written in full and never
   // run: unverified against the server.
   describe('US2-AS7: the direct and group email tracks run on independent schedules', () => {
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('two emails arrive, each on its own track, and the direct one is not held back by the longer group window', async () => {
       const [sender, recipient] = await Promise.all(['Twotracks', 'Ontracks'].map(named));
       await mailMe(recipient);
@@ -149,6 +151,7 @@ describe('Conversation-message notifications — debounce & digest (R4)', () => 
   // migrations/0001_initial.up.sql, read back from config.notificationKinds), about 31.5 minutes for this case.
   // Written in full and never run: unverified against the server.
   describe('US1-AS7 / SC-009: the max-delay cap bounds a debounce that never settles', () => {
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('an email still arrives within the max delay while messages keep resetting the quiet period', async () => {
       const [sender, recipient] = await Promise.all(['Restless', 'Patient'].map(named));
       await mailMe(recipient);

@@ -1,23 +1,36 @@
 /**
- * A member's own change to their second factor is recorded in the audit
- * trail — the standing proof that Kratos' settings hooks run for totp and
- * lookup_secret. Plan: ./second-factor-test-plan.md.
- * Needs this feature's kratos-webhooks build (KRATOS_WEBHOOKS_IMAGE): on the
- * released image the hook's route does not exist and the red is the
- * environment's. The webauthn hook is the browser track's (security-key.spec.ts).
+ * A member's own change to their second factor is recorded in the audit trail — the standing proof that Kratos'
+ * settings hooks run for totp and lookup_secret. Plan: ./second-factor-test-plan.md.
+ *
+ * Phoenix (re-checked 2026-12-14 on server-go develop 3f4861a): Kratos' `settings.after.{totp,lookup_secret,webauthn}`
+ * hooks call core (deploy/dev/kratos/hooks.json → /internal/kratos/second-factor-changed), which writes one
+ * `authentication` audit entry with action `second_factor_changed` per hook call
+ * (internal/app/identity_capture_factor.go). The entries are read through the API (`auditEntries`, as the run's
+ * Platform Audit Reader), never from the database. The hook path's known holes are ledger row
+ * GAP-ID1N-SECOND-FACTOR-DURABLE-CHANGE. The webauthn hook is the browser track's (security-key.spec.ts).
  */
-import { authenticationAuditRows, disableRecoveryCodes, enrolTotp, generateRecoveryCodes, loginWithPassword, loginWithTotp, removeTotp, type AuthenticationAuditRow, type ThrowawayUser } from './_support/phoenix-gap';
-import { secondFactorCases } from './_support/cases';
+import { delay } from '@alkemio/tests-lib';
+import { authenticationAuditRows, type AuthenticationAuditRow } from './_support/graphql';
+import {
+  disableRecoveryCodes,
+  enrolTotp,
+  generateRecoveryCodes,
+  loginWithPassword,
+  loginWithTotp,
+  removeTotp,
+} from './_support/kratos';
+import { roleUsers, secondFactorCases } from './_support/cases';
+import type { ThrowawayUser } from './_support/throwaway';
 
 const throwawayUser = secondFactorCases();
 const ROW_BOUND_MS = 10_000;
 
 const observedRows = async (user: ThrowawayUser, method: string) =>
   (
-    await authenticationAuditRows({ userId: user.userId, outcome: 'observed' })
-  ).filter((r: any) => (r.details as { method?: string } | null)?.method === method);
+    await authenticationAuditRows({ subjectId: user.userId, action: 'second_factor_changed' }, roleUsers().auditReader.actor)
+  ).filter(r => r.payload?.method === method);
 
-/** Polls loopback SQL until `count` rows for `method` exist, within the bound. */
+/** Polls the audit trail until `count` entries for `method` exist, within the bound. */
 const awaitObservedRows = async (
   user: ThrowawayUser,
   method: string,
@@ -29,61 +42,43 @@ const awaitObservedRows = async (
     if (rows.length >= count) return rows;
     if (Date.now() > deadline) {
       throw new Error(
-        `${method}: settings hook did not run — ${rows.length} of ${count} 'observed' rows within ${ROW_BOUND_MS} ms`
+        `${method}: settings hook did not run — ${rows.length} of ${count} 'second_factor_changed' entries within ${ROW_BOUND_MS} ms`
       );
     }
-    await new Promise(r => setTimeout(r, 250));
+    await delay(250);
   }
 };
 
 /**
- * Holds `count` rows for `method` until the bound has passed since `since`,
- * the end of the change that wrote the last of them. Without it a late
- * duplicate of that row would stand in for the next change's missing one.
+ * Holds `count` entries for `method` until the bound has passed since `since`, the end of the change that wrote the
+ * last of them. Without it a late duplicate of that entry would stand in for the next change's missing one.
  */
-const holdObservedRows = async (
-  user: ThrowawayUser,
-  method: string,
-  count: number,
-  since: number
-): Promise<void> => {
-  const left = since + ROW_BOUND_MS - Date.now();
-  if (left > 0) await new Promise(r => setTimeout(r, left));
-  expect(
-    (await observedRows(user, method)).length,
-    `${method}: a row written after the bound, which would count for the next change`
-  ).toBe(count);
-};
-
-/** Every key an observed row's details may carry: nothing names an address. */
-const DETAILS_KEYS = ['method', 'observedAt', 'requestContext', 'sourceFlowId'];
-
-const expectRowShape = (row: AuthenticationAuditRow, user: ThrowawayUser) => {
-  expect(row.subjectUserId).toBe(user.userId);
-  expect(row.initiatorUserId).toBe(user.userId);
-  expect(row.initiatorRole).toBe('self');
-  expect(JSON.stringify(row.details)).not.toContain(user.email);
-  const keys = Object.keys(row.details ?? {});
-  expect(keys).toEqual(expect.arrayContaining(['method', 'observedAt']));
-  expect(keys.filter(key => !DETAILS_KEYS.includes(key))).toEqual([]);
-  const context = (row.details as { requestContext?: Record<string, unknown> })
-    .requestContext;
-  if (context !== undefined) {
-    expect(Object.keys(context)).toEqual(['userAgent']);
-    expect(String(context.userAgent).length).toBeLessThanOrEqual(256);
+const holdObservedRows = async (user: ThrowawayUser, method: string, count: number, since: number): Promise<void> => {
+  for (;;) {
+    expect(
+      (await observedRows(user, method)).length,
+      `${method}: an entry written after its change, which would count for the next change`
+    ).toBe(count);
+    if (Date.now() >= since + ROW_BOUND_MS) return;
+    await delay(500);
   }
 };
 
-// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
-// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
-// whole file is skipped with its case titles kept.
-describe.skip('Second factor — a member’s own change is recorded', () => {
+const expectRowShape = (row: AuthenticationAuditRow, user: ThrowawayUser) => {
+  expect(row.subjectId).toBe(user.userId);
+  expect(row.initiatorId).toBe(user.userId);
+  expect(row.initiatorRole).toBe('self');
+  expect(row.outcome).toBe('completed');
+  // The entry names the method and nothing else: no address, no request context.
+  expect(JSON.stringify(row.payload)).not.toContain(user.email);
+  expect(Object.keys(row.payload)).toEqual(['method']);
+};
+
+describe('Second factor — a member’s own change is recorded', () => {
   test('US2-AS12 enrolling and removing an authenticator, generating and removing recovery codes: one observed row each', async () => {
     const user = await throwawayUser('record');
 
-    const secret = await enrolTotp(
-      (await loginWithPassword(user.email)).sessionToken
-    );
+    const secret = await enrolTotp((await loginWithPassword(user.email)).sessionToken);
     const enrolled = Date.now();
     const [enrolment] = await awaitObservedRows(user, 'totp', 1);
     expect(await observedRows(user, 'totp')).toHaveLength(1);

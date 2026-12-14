@@ -122,6 +122,7 @@ describe('Deleting an organisation (CM-36)', () => {
     // organisation's admin is refused (FORBIDDEN, SCRUB and KEPT). FC-I3 names the "organization owner" where it
     // limits the mode, but no row takes the right from the admin; and since a new organisation's creator is an admin
     // and never an owner (FC-D02a), a person who creates an organisation cannot delete it until an owner is appointed.
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('the admin of the organisation deletes it', async () => {
       const org = await newOrganization();
 
@@ -137,6 +138,7 @@ describe('Deleting an organisation (CM-36)', () => {
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): Platform Support is
     // refused (FORBIDDEN); the Platform Users Admin deletes instead (next case). FC-I3 says "platform admin" without
     // naming the role.
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('Platform Support deletes an organisation', async () => {
       const org = await newOrganization();
       const support = await platformUser('orgdel-support', PlatformRole.SUPPORT);
@@ -152,6 +154,7 @@ describe('Deleting an organisation (CM-36)', () => {
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): a Platform Users Admin
     // deletes an organisation it has no part in (`parkActor(org, SCRUB)` answers the organisation, and it reads null
     // afterwards). Spec 027 gives user deletion to the Users Admin (A5) and organisation deletion to Support (A6).
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('a Platform Users Admin is refused', async () => {
       const { org, owner } = await organizationWithOwner();
       const usersAdmin = await platformUser('orgdel-ua', PlatformRole.USERS_ADMIN);

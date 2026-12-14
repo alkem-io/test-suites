@@ -101,6 +101,7 @@ describe('Application', () => {
   // or approved into both communities (RS-69, combined flow). Both are running cases in
   // hierarchy-parity/application-hierarchy-parity.it-spec.ts ('setting-disabled guard', 'combined flow'); checked
   // 2026-12-08. The title stays so the legacy case is not lost; there is nothing left to write here.
+  // Re-checked 2026-12-14 on develop 3f4861a: unchanged — both cases are still there and not skipped.
   test.skip('should throw error for APPROVING subspace application, when user is not space member', () => {});
 
   test('User should not be able to approve own application', async () => {

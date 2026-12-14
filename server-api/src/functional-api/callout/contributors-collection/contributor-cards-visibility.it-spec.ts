@@ -119,6 +119,7 @@ describe('FR-032 — PUBLIC space, user information follows space visibility', (
   });
 
   // PHOENIX DEFECT against ruling P25 (file header): came back contributors null, contributorDetails null, counts null.
+  // Issue: alkem-io/server-go#172 (filed 2026-12-14).
   test.skip('Edge case "Anonymous visitors of a public space" — anonymous sees the member’s enriched card', async () => {
     const seen = await seenBy('anonymous');
 
@@ -163,6 +164,7 @@ describe('FR-032 — PUBLIC space, user information "members only"', () => {
 
   // PHOENIX DEFECT against ruling P25 (file header): a visitor gets null lists and null counts under either setting, so this cell
   // would pass for the wrong reason (null is not "zero cards, counted 0") and has no positive control.
+  // Issue: alkem-io/server-go#172 (filed 2026-12-14).
   test.skip('SC-009 — anonymous: zero People cards and a People count of 0', async () => {
     const seen = await seenBy('anonymous');
 

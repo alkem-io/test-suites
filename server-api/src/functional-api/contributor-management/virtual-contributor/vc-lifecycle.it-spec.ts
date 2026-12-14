@@ -1,5 +1,5 @@
 /**
- * Virtual contributors: create, update, knowledge conversion (contributor-management knowledge CM-45, CM-50;
+ * Virtual contributors: create, update, knowledge conversion, delete (contributor-management knowledge CM-45, CM-50;
  * account knowledge ACC-04, ACC-05, ACC-10; entitlements ENT-15).
  *
  * Phoenix: `createAgent(account, blueprint)`, `updateAgent(id, config, knowledge, listed, searchVisibility)` and
@@ -11,15 +11,27 @@ import {
   createAgent,
   createSpace,
   errorCode,
+  execute,
+  invite,
+  listActors,
+  parkActor,
+  ParkMode,
   PhoenixErrorCode,
+  PlatformRole,
   readAdminNode,
+  readMembers,
+  readRequests,
   registerTestUser,
+  RequestEvent,
+  respondToRequest,
   TestUser,
   TestUserManager,
   UniqueIDGenerator,
   updateAgent,
+  type GraphqlActor,
   type TestUserAccount,
 } from '@alkemio/tests-lib';
+import { platformUser } from '../../_support/platform-users';
 
 const uid = () => `vc${UniqueIDGenerator.getID()}`.toLowerCase();
 
@@ -140,9 +152,78 @@ describe('Virtual contributor lifecycle', () => {
     });
   });
 
+  // CM-50: "Deleting a virtual contributor (by the account admin or Platform Content Full Access) removes, all
+  // together, its profile, every invitation sent to it, its AI persona, its memberships and its knowledge base."
+  // "A deleted contributor must not linger in a community's pending list."
   describe('delete', () => {
-    // PHOENIX GAP (seen 2026-12-07 on develop 78226a9): `parkActor` answers VALIDATION for a virtual contributor in
-    // both modes — the server declares removal modes for users, guests and organisations only. CM-50.
-    test.skip('a virtual contributor is deleted with its profile, invitations, AI persona, memberships and knowledge', () => {});
+    // Re-checked 2026-12-14 on develop 3f4861a: the 2026-12-07 gap is closed in part. `parkActor(vc, KEPT)` is carried
+    // out for the account's host (it answered VALIDATION on 78226a9), and that is the deletion this case drives.
+    // `parkActor(vc, SCRUB)` answers SCRUB_NOT_AVAILABLE ("Data removal is not available for this actor type") for the
+    // host and for the platform admin, so the data itself is kept by the server; FC-I3 (signed) names both modes for a
+    // virtual contributor. The AI persona and the knowledge base cannot be read apart from the contributor through
+    // the API (`Agent.knowledge` reads null for an `owned` one), so their removal is not asserted here.
+    test('a virtual contributor is deleted with its profile, invitations, AI persona, memberships and knowledge', async () => {
+      const host = await platformUser('vc-del-host', PlatformRole.FEATURE_BETA_TESTER);
+      const name = uid();
+      const space = await createSpace({ account: host.accountId, handle: name, displayName: name }, host.actor);
+      expect(space.error, JSON.stringify(space.error)).toBeUndefined();
+      const spaceId = space.data!.createSpace.node.id;
+      const hosted = async () => {
+        const displayName = uid();
+        const res = await createAgent(host.accountId, { displayName, knowledgeSource: 'owned' }, host.actor);
+        expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+        return { id: res.data!.createAgent.node.id, displayName };
+      };
+      const invitedTo = async (agent: string) => {
+        const sent = (await invite(spaceId, { actors: [agent] }, host.actor)).data?.invite[0];
+        expect(sent?.outcome).toBe('SENT');
+        return sent!.request!.id;
+      };
+      const exists = async (id: string, reader: GraphqlActor) => {
+        const res = await execute<any, any>('query VcExists($id: UUID!) { node(id: $id) { id } }' as any, { id }, reader);
+        expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+        return res.data.node?.id === id;
+      };
+      const listed = async (agent: { id: string; displayName: string }) =>
+        (await listActors({ terms: agent.displayName }, TestUser.GLOBAL_ADMIN)).data!.actors.edges.some(e => e.node.id === agent.id);
+      const membersOfSpace = async () => (await readMembers(spaceId, host.actor)).data!.members.edges.map(e => e.node.actor.id);
+      const requestState = async (id: string) =>
+        (await readRequests({ resource: spaceId }, host.actor)).data!.requests.edges.find(e => e.node.id === id)?.node.state;
+
+      // One contributor with an open invitation, one that is a member of the space.
+      const invited = await hosted();
+      const member = await hosted();
+      const openInvitation = await invitedTo(invited.id);
+      expect((await respondToRequest(await invitedTo(member.id), RequestEvent.ACCEPT, host.actor)).error).toBeUndefined();
+      expect(await requestState(openInvitation)).toBe('INVITED');
+      expect(await membersOfSpace()).toContain(member.id);
+      for (const agent of [invited, member]) {
+        expect(await exists(agent.id, 'anonymous')).toBe(true);
+        expect(await listed(agent)).toBe(true);
+      }
+
+      // Somebody who has no part in the account is refused (the server answers as if there were no such actor), and
+      // nothing changes.
+      expect(errorCode(await parkActor(invited.id, ParkMode.Kept, { session: plainUser.session }))).toBe(PhoenixErrorCode.NOT_FOUND);
+      expect(await exists(invited.id, host.actor)).toBe(true);
+
+      for (const agent of [invited, member]) {
+        const res = await parkActor(agent.id, ParkMode.Kept, host.actor);
+        expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+        expect(res.data!.parkActor).toEqual({ id: agent.id, mode: 'KEPT' });
+      }
+
+      // Its profile: gone for its host, the platform admin and a visitor, and from the list of contributors.
+      for (const agent of [invited, member]) {
+        for (const reader of [host.actor, TestUser.GLOBAL_ADMIN, 'anonymous'] as GraphqlActor[]) {
+          expect(await exists(agent.id, reader)).toBe(false);
+        }
+        expect(await listed(agent)).toBe(false);
+      }
+      // Its invitation: no longer open in the space that sent it. Its membership: no longer a member.
+      await expect.poll(() => requestState(openInvitation), { timeout: 15_000 }).not.toBe('INVITED');
+      await expect.poll(membersOfSpace, { timeout: 15_000 }).not.toContain(member.id);
+      expect(await membersOfSpace()).not.toContain(invited.id);
+    });
   });
 });

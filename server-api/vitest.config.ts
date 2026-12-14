@@ -103,6 +103,10 @@ export default defineConfig({
       project('notifications-community', [
         'src/functional-api/notifications/community/**/*.it-spec.ts',
       ]),
+      // The chat-message files and the reactions file spend their time waiting for a digest or a window (about five
+      // minutes a case). Each uses throwaway users of its own, so they run side by side: `test:notifications:waiting`
+      // (measured 2026-12-14: 10 minutes against 27 one after the other, same results). Everything else under
+      // notifications/ stays one file at a time: `test:notifications:rest`. `test:notifications` runs both.
       project('notifications-messaging', [
         'src/functional-api/notifications/messaging/**/*.it-spec.ts',
       ]),

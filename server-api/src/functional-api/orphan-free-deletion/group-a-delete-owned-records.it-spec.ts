@@ -11,7 +11,7 @@
  * Phoenix delete paths (seen 2026-12-08 on develop 78226a9): `deleteStage` (innovation-flow state), `deletePost`
  * (callouts incl. polls, responses, forum discussions), `deleteTemplate`, `deleteCatalogue` (an innovation pack) and
  * `parkActor(id, SCRUB)` (a user; phoenix functional-changes FC-I3, signed: the id stays as a "Deleted user", the
- * person's data goes). PHOENIX GAP: no `deleteSpace` — GA-4.
+ * person's data goes). `deleteSpace` (GA-4) is served since the re-check of 2026-12-14 on develop 3f4861a.
  * GA-5, GA-7 and GA-8 read the API only.
  */
 import {
@@ -22,6 +22,7 @@ import {
   deletePost,
   deleteStage,
   execute,
+  matrixRoomId,
   parkActor,
   ParkMode,
   PostKind,
@@ -29,10 +30,14 @@ import {
   readPlatformConfig,
   readPost,
   readSpace,
+  readTemplateDefaults,
+  readTemplates,
   readUserSettings,
+  setTemplateDefault,
   TestUser,
   TestUserManager,
   UniqueIDGenerator,
+  updateSpace,
   updateSpaceSettings,
   upsertStage,
 } from '@alkemio/tests-lib';
@@ -42,7 +47,10 @@ import { plainUser } from '@functional-api/_support/platform-users';
 import { newSpace, requestsOn } from '@functional-api/journey/conversion/move.support';
 import { captureTemplate, postsByName, templateIds } from '@functional-api/templates/template-capture.support';
 import { deleteTemplate } from '@functional-api/templates/template.request.params';
+import { updatesRoomOf } from '@functional-api/communications/communication.params';
+import { clientFor } from '@functional-api/communications/conversations/conversation.request.params';
 import { expectGone, expectNoLiveDescendants, expectReadable } from './_support/owned-records';
+import { deleteSpace } from './_support/space-delete';
 
 const uniqueId = UniqueIDGenerator.getID();
 const tag = (what: string) => `ofd-${what}-${uniqueId}`;
@@ -123,11 +131,52 @@ describe('Orphan-free deletion - group A policies (server#6614, #6678)', () => {
     await expectNoLiveDescendants(callout.id, 4, 'deleted callout');
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a space cannot be deleted. Sent `mutation { deleteSpace(id: …) {
-  // deletedId } }` as the platform admin: HTTP 422, code VALIDATION — the field is not in the schema (the delete
-  // mutations are deletePost, deleteStage, deleteTemplate, deleteCatalogue, deleteDocument, deleteFile, deleteLink).
-  // Only `deletePreflight(id)` exists, a read. No body: there is no operation to call.
-  test.skip('GA-4 - deleting a space deletes the policies of its guidelines, innovation flow and states, communication and updates room, templates manager, defaults, set and templates', () => {});
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: no `deleteSpace` in the schema). Re-checked 2026-12-14 on
+  // develop 3f4861a: `deleteSpace(id)` is served. On Phoenix the guidelines are a field of the space and a flow
+  // state is read through its space, so both go with the space node; the library (templates, their bodies, the
+  // default for new subspaces) and the Matrix space with its updates room are checked on their own.
+  test('GA-4 - deleting a space deletes the policies of its guidelines, innovation flow and states, communication and updates room, templates manager, defaults, set and templates', async () => {
+    const space = await newSpace({ account: (await TestUserManager.user(TestUser.GLOBAL_ADMIN)).accountId });
+    must(await updateSpace(space.id, { guidelines: { value: 'Be kind.' } } as any, TestUser.GLOBAL_ADMIN), 'write guidelines');
+    const before = must(await readSpace(space.id, TestUser.GLOBAL_ADMIN), 'read space').node as any;
+    expect(before.guidelines, 'the space has guidelines').toBeTruthy();
+    expect((await stagesOf(space.id)).length, 'the flow has states').toBeGreaterThan(0);
+    // The library: a callout template, a guidelines template, and a space template that is the default for new
+    // subspaces (made from a subspace, which is deleted first: a space with a live subspace is not deleted).
+    const callout = await createCallout(space.id, { displayName: tag('space-callout'), responseKind: PostKind.TEXT }, TestUser.GLOBAL_ADMIN);
+    const calloutTemplate = await captureTemplate({ scope: space.id, kind: 'POST', source: callout.id, displayName: tag('space-callout-template') });
+    const guidelines = await guidelinesTemplate(space.id, tag('space-guidelines-template'));
+    const subspace = await newSpace({ parent: space.id });
+    const spaceTemplate = await captureTemplate({ scope: space.id, kind: 'SPACE', source: subspace.id, displayName: tag('space-default-template') });
+    must(await setTemplateDefault(space.id, 'subspace_default', TestUser.GLOBAL_ADMIN, { template: spaceTemplate.id }), 'set the subspace default');
+    const defaults = must(await readTemplateDefaults(space.id, TestUser.GLOBAL_ADMIN), 'template defaults').templateDefaults;
+    expect(defaults.find(entry => entry.slot === 'subspace_default')?.template?.id).toBe(spaceTemplate.id);
+    // Communication: the space's Matrix space and the updates room under it.
+    const matrixSpace = await matrixRoomId(space.id);
+    const hierarchyOf = () => clientFor(TestUser.GLOBAL_ADMIN).request('GET', `/v1/rooms/${encodeURIComponent(matrixSpace)}/hierarchy`);
+    const updatesRoom = await updatesRoomOf(space, space.displayName);
+    expect((await hierarchyOf()).body.rooms.map((room: { room_id: string }) => room.room_id)).toContain(updatesRoom);
+    const owned = [space.id, callout.id, await roomOf(callout.id), calloutTemplate.id, calloutTemplate.body.id, guidelines, spaceTemplate.id, spaceTemplate.body.id];
+    await expectReadable(owned);
+
+    // The subspace first, as a space of its own ...
+    const subspaceDeleted = await deleteSpace(subspace.id);
+    expect(subspaceDeleted.error, JSON.stringify(subspaceDeleted.error)).toBeUndefined();
+    await expectGone([subspace.id], 'deleted subspace');
+    // ... which takes nothing of its parent with it (control).
+    await expectReadable(owned);
+
+    const deleted = await deleteSpace(space.id);
+
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data!.deleteSpace.deletedId).toBe(space.id);
+    await expectGone(owned, 'deleted space');
+    // The library and its defaults no longer answer.
+    expect((await readTemplates(space.id, TestUser.GLOBAL_ADMIN)).error?.errors[0].code).toBe('NOT_FOUND');
+    expect((await readTemplateDefaults(space.id, TestUser.GLOBAL_ADMIN)).error?.errors[0].code).toBe('NOT_FOUND');
+    // Neither does the Matrix space that held the updates room.
+    expect((await hierarchyOf()).status).toBe(404);
+  });
 
   // DEL-15: a template takes its content with it.
   test('GA-5 - deleting a template deletes its policy, its profile policy and its content policies (callout and community-guidelines kinds)', async () => {

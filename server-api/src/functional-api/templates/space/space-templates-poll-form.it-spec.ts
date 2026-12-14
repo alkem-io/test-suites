@@ -157,6 +157,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
   // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
   // travels. No row in phoenix specs/000-domain-model/functional-changes.md signs the difference.
+  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
   test.skip('the template content space holds the poll OPEN, whatever the status of the source poll', async () => {
     const { poll } = await fixturePosts(template.body.id);
 
@@ -179,6 +180,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
   // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
   // no id of the template Form is an id of the source Form): new ids. Poll options do get new ids. No ledger row.
+  // Issue: alkem-io/server-go#170 (filed 2026-12-14).
   test.skip('the template Form carries none of the ids of the source Form', async () => {
     const { form } = await fixturePosts(template.body.id);
 
@@ -219,6 +221,7 @@ describe('R25 — a Form inside a template content space never accepts responses
   // FR-027b; legacy code FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
   // Needs a ruling: which Phoenix code the refusal carries (Phoenix has no FORM_TEMPLATE_NOT_RESPONDABLE); the case
   // accepts VALIDATION or FORBIDDEN until one is named.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
   test.skip('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const { form } = await fixturePosts(template.body.id);
 
@@ -243,6 +246,7 @@ describe('R25 — a Form inside a template content space never accepts responses
   // `vote(post: <the OPEN poll in the template's content space>, [first option])` as the platform admin: accepted, and
   // the template poll then reads `totalVotes: 1`. The rule (TPL-13): a template keeps a poll at zero votes.
   // Needs a ruling on the refusal code, as for the Form above.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
   test.skip('a vote on a poll in the template content space is refused and the poll stays at zero votes', async () => {
     const { openPoll } = await fixturePosts(template.body.id);
     expect(openPoll.content.status).toBe('OPEN');
@@ -300,6 +304,7 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
   // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
   // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
   // space made from the template (the copy of the template's poll, see the defect above).
+  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
   test.skip('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
     const { poll } = await fixturePosts(created.id);
 

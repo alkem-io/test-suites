@@ -8,6 +8,9 @@
  * operation). The repair listed and copied files a template's text referenced in another bucket. No body can be
  * written for those cases: besides the missing mutation, their fixture — a template whose text points at a file it
  * does not hold — is what the capture below is built to prevent. Titles kept so the rule list survives.
+ * Re-checked 2026-12-14 on develop 3f4861a: still open — the same request answered HTTP 422 VALIDATION and no schema
+ * file under internal/adapter/graphql/schema names a repair operation. No FC or GAP row signs the removal (the ledger
+ * only records, in the FC7 census, that the legacy maintenance API had no client consumer).
  *
  * What the repair existed to restore is proven directly instead: saving a post as a template copies the file its
  * description shows, so the template never points into the source (phoenix functional-changes TFC9, signed).
@@ -73,26 +76,33 @@ describe('a template holds its own copy of the file its description shows', () =
 });
 
 describe('TF-1 — non-operations callers are refused', () => {
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip.each([
     ['a', 'anonymous'],
     ['b', 'registered user with no platform role'],
     ['c', "admin of the template's own space"],
   ] as const)('TF-1 row %s — %s cannot run the repair', async () => {});
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-1 ctl — Platform Operations Admin is allowed (positive control)', async () => {});
 });
 
 describe('TF-2 — dry run reports the documented shape and changes nothing', () => {
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-2 — counts: one template scanned, one with foreign files, nothing copied', () => {});
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-2 — the foreign reference is reported with its documented fields, not copied', () => {});
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-2 — the dead reference is reported as a missing file', () => {});
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-2 — omitting dryRun is a dry run and reports exactly what run 1 did', () => {});
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): no adminRepairTemplateFiles — 422 VALIDATION, see the file header.
+  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still 422 VALIDATION): no
+  // adminRepairTemplateFiles, see the file header.
   test.skip('TF-2 — the template text is byte-for-byte unchanged (independent read-back)', () => {});
 });

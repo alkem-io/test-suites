@@ -195,6 +195,8 @@ describe('Form response notifications — the admin row is off', () => {
 // no queue (the legacy case counted publishes on a RabbitMQ queue) and the API gives no count of pushes sent
 // (`PushSubscription` has id, transport, status, userAgent). The in-app row and the e-mail of the same event are
 // proven above.
+// Re-checked 2026-12-14 on develop 3f4861a: still open; the endpoint must still be `https`
+// (internal/app/notification_device.go:98) and `PushSubscription` still has no count of pushes sent.
 describe('Form response notifications — push', () => {
   test.skip('the subspace admin gets one push publish per active subscription', () => {});
 });

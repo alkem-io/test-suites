@@ -99,6 +99,7 @@ beforeAll(async () => {
 
 describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [foreign]) answers without error.
+  // Issue: alkem-io/server-go#178 (filed 2026-12-14).
   test.skip('case 1 (AC4 / FR-003, create) — a foreign-account id is rejected and nothing is persisted', async () => {
     const id = await newCustomCollection([]);
 
@@ -109,6 +110,7 @@ describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   });
 
   // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [hostL1, foreign]) answers without error.
+  // Issue: alkem-io/server-go#178 (filed 2026-12-14).
   test.skip('case 2 (AC4 / FR-003b, update) — a NEWLY ADDED foreign id is rejected and the stored list is unchanged', async () => {
     const id = await newCustomCollection([hostL1.id]);
 
@@ -203,6 +205,7 @@ describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   // and the member then curates its selection with setReferences. CAL-04 / rights row W3: a Subspaces, Contributors
   // or Form callout is for admins only, "even where members may create callouts". With `allow_callouts: false` all
   // four kinds are refused FORBIDDEN, so the admin-only guard is missing, not the setting.
+  // Issue: alkem-io/server-go#174 (filed 2026-12-14).
   test.skip('case 8 (SEC-084-01, update) — a member cannot turn their own callout into a SPACES collection; the stored framing is unchanged', async () => {
     must(await updateSpaceSettings(host.id, { allow_callouts: true }, ADMIN), 'members may create callouts');
     // Control: the member creates a callout of their own.

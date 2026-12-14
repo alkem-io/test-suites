@@ -89,6 +89,7 @@ describe('R25 — a template Form never accepts responses (US5-AS6, FR-027b)', (
   // response post, and the template Form then lists one response. The rule (TPL-13, FR-027b; legacy code
   // FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
   // Needs a ruling: which Phoenix code the refusal carries; the case accepts VALIDATION or FORBIDDEN until one is named.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
   test.skip('submitCalloutFormResponse on a callout template Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const { template } = await formTemplate('form-norespond', ADMIN);
     const form = (await postAs(template.body.id))!;

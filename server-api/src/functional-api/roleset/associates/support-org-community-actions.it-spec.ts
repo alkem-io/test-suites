@@ -107,6 +107,7 @@ describe('Audit trail of an organisation\'s people', () => {
   // written to the audit trail.
   // PHOENIX DEFECT against the ruling (file header). Legacy A-01 / A-12: Support's invitation leaves one row on the invitee,
   // attributed to Support. Phoenix writes no row for an invitation or its answer, by anybody.
+  // Issue: alkem-io/server-go#171 (filed 2026-12-14).
   test.skip('an invitation by Platform Support, and its acceptance, are in the trail and attributed to Support', async () => {
     const support = await platformUser('supact-support', PlatformRole.SUPPORT);
     const user = await plainUser('supact-invitee');

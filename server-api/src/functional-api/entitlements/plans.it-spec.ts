@@ -120,6 +120,7 @@ describe('Plans', () => {
     // licence, not the content." Not chosen: "only spaces it can read".
     // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop d455e66): on a space the License Manager cannot
     // read, the assignment is answered NOT_FOUND; on a public space it works (platform-roles A12 runs there).
+    // Issue: alkem-io/server-go#177 (filed 2026-12-14).
     test.skip('a License Manager gives a plan to a private space it is no member of, and takes it away again', async () => {
       const manager = await platformUser('plans-lm', PlatformRole.LICENSE_MANAGER);
       const closed = await newSpace({ account: admin.accountId });

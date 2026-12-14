@@ -118,6 +118,7 @@ describe('Form response — never a contribution', () => {
   // PHOENIX GAP (model), seen 2026-12-08 on develop 78226a9: a Form response is a child post of the Form post,
   // listed by Post.responses and counted by Post.responseCount exactly like a contribution (responseCount 1 after
   // one submission); there is no separate contribution list/count to keep it out of.
+  // Re-checked 2026-12-14 on develop 3f4861a: still so — Post.responseCount of a Form went 0 -> 1 on one submission.
   test.skip('the Form callout has no contributions and a zero count', () => {});
 
   test('positive control: the POST callout shows the contribution with the marker', async () => {
@@ -224,6 +225,8 @@ describe('Form response — unreachable from the schema', () => {
   // Post reached through Post.responses, and Post.responseCount counts it
   // (phoenix/internal/adapter/graphql/schema/posts.graphql). Who may read a response is proven in
   // form-visibility-matrix.it-spec.ts, and what is pushed live in the subscriptions case above.
+  // Re-checked 2026-12-14 on develop 3f4861a: still so — the schema has no Callout* type and no lookup root
+  // (posts.graphql: Post.responseCount, FormContent.responseCount).
   test.skip('positive control: the lookup root is the only entry point', () => {});
 
   test.skip.each([

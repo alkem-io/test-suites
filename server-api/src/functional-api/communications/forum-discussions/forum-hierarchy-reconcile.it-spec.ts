@@ -11,6 +11,9 @@
  * `adminCommunicationSyncSpaceHierarchy` sent as the platform admin answer HTTP 422 VALIDATION (unknown field), and no
  * schema file under phoenix internal/adapter/graphql/schema declares a reconcile, sync or hierarchy mutation. There is
  * nothing to call, so no body can be written for these cases.
+ * Re-checked 2026-12-14 on develop 3f4861a: still open. Both legacy mutation names still answer HTTP 422 VALIDATION as
+ * the platform admin, the server-go schema (internal/adapter/graphql/schema) still has no reconcile, sync or hierarchy
+ * mutation, and `ops` (internal/app/ops.go) has no such command.
  */
 import { TestUser } from '@alkemio/tests-lib';
 

@@ -48,6 +48,9 @@ describe('Delete Conversation', () => {
   // deleteConversation (no conversation surface at all) and the Matrix routes core serves have no room deletion:
   // `DELETE /_matrix/client/v3/rooms/{id}` as the creator answers 404 M_UNRECOGNIZED "unrecognized request". The four
   // legacy cases are about who may call that mutation, so no body can be written until a deletion exists.
+  // Re-checked 2026-12-14 on develop 3f4861a: still open and signed — FC-PL-ROOM-ADMIN: "No delete-conversation action
+  // is exposed." `deleteConversation` answers HTTP 422 VALIDATION; `DELETE /_matrix/client/v3/rooms/{id}` and
+  // `POST …/forget` as the creator answer 404 M_UNRECOGNIZED.
   describe('deleteConversation mutation — authorization', () => {
     test.skip('should fail to delete conversation as GLOBAL_ADMIN (no delete privilege)', () => {});
     test.skip('should fail to delete conversation by non-member', () => {});
