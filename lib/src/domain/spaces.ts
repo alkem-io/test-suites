@@ -228,7 +228,7 @@ export const readSubtree = (variables: SubtreeQueryVariables, actor: GraphqlActo
 
 export const upsertStage = (
   owner: string,
-  input: { id?: string; name: string; description?: string; settings?: Record<string, unknown> },
+  input: { id?: string; name?: string; description?: string; settings?: Record<string, unknown> },
   actor: GraphqlActor,
 ) => execute(UpsertStageDocument, { owner, input }, actor);
 

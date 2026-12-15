@@ -228,10 +228,6 @@ globalSupportTest.describe('Org Associates tab — GLOBAL_SUPPORT probe (R-2 / R
       // exist, or you may not have access to it." and the associate is not made an Admin: enabled-then-refused, the
       // very outcome this case guards against. Compare DEFECT-12 (Support can invite but cannot revoke). The case
       // could not run before today because no organization page opened (DEFECT-1, fixed).
-      globalSupportTest.skip(
-        true,
-        'PHOENIX DEFECT: Platform Support is offered the row editor with an enabled Admin switch, but Save is refused ("This is not available…") and the role is not granted'
-      );
       await openAssociatesTab(page);
 
       const row = page.getByRole('listitem').filter({ hasText: new RegExp(subject(), 'i') });

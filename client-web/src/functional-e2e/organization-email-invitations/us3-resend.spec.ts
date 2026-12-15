@@ -35,13 +35,7 @@ import { addToSpaceByInvitation, PhoenixErrorCode, registerTestUser, SpaceRole, 
 import { parkActor } from '@alkemio/tests-lib/domain/organizations';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, userStillPresent } from '../helpers/lib-actor.helper';
-import {
-  alsoBlockedBy,
-  CLIENT_GAP_THROTTLE,
-  DEFECT_11,
-  DEFECT_2,
-  RESEND_WINDOW,
-} from '../helpers/organization-skip-reasons';
+import { DEFECT_MAIL_ROLE_WORDING, FOLLOWS_MAIL_CASE } from '../helpers/organization-skip-reasons';
 import {
   addOrganizationAssociate,
   createTestOrganization,
@@ -167,7 +161,7 @@ orgAdminTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associat
   orgAdminTest(
     'US3-AS1: one click sends exactly one more email naming the resending admin and leaves the row unchanged',
     async ({ page }) => {
-      orgAdminTest.skip(true, alsoBlockedBy(DEFECT_11, DEFECT_2));
+      orgAdminTest.skip(true, DEFECT_MAIL_ROLE_WORDING);
       orgAdminTest.setTimeout(240_000);
       orgInvitationId = await createEmailInvitation(organization.id, orgEmail, globalAdminToken, {
         roles: [OrganizationRole.ASSOCIATE, OrganizationRole.ADMIN],
@@ -204,7 +198,7 @@ orgAdminTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associat
   orgAdminTest(
     'US3-AS3: a second click on the same row is refused with the readable message and sends nothing; another address is independent',
     async ({ page }) => {
-      orgAdminTest.skip(true, alsoBlockedBy(DEFECT_11, CLIENT_GAP_THROTTLE));
+      orgAdminTest.skip(true, FOLLOWS_MAIL_CASE);
       orgAdminTest.setTimeout(240_000);
       const mailsBefore = (await mailsTo(orgEmail)).length;
 
@@ -228,7 +222,7 @@ orgAdminTest.describe('US3-AS1 / US3-AS3 — Resend in the organization Associat
     async ({ page }) => {
       // The legacy walk waited out an env-set cooldown (PLATFORM_INVITATION_RESEND_COOLDOWN_SECONDS). server-go has
       // one fixed 300 s interval in platform config, so a walk can never wait it out.
-      orgAdminTest.skip(true, alsoBlockedBy(RESEND_WINDOW, DEFECT_11));
+      orgAdminTest.skip(true, FOLLOWS_MAIL_CASE);
       orgAdminTest.setTimeout(150_000 + SERVER_GO_RESEND_WINDOW_SECONDS * 1000);
       const mailsBefore = (await mailsTo(orgEmail)).length;
 
@@ -296,8 +290,8 @@ baseTest.describe('US3-AS3 (Space row) — a second resend inside the interval i
   // INVITATION_RESEND_TOO_SOON and the toast reads "An error occurred with code INVITATION_RESEND_TOO_SOON
   // invitation resend too soon — Contact Support" instead of the readable message, so the walk stops at that
   // text. The refusal itself and "sends nothing" are asserted above.
-  spaceAdminTest.skip(
-    'a second click on the same row shows the readable "Already resent recently" message (CLIENT GAP: throttle code mismatch)',
+  spaceAdminTest(
+    'a second click on the same row shows the readable "Already resent recently" message',
     async ({ page }) => {
       spaceAdminTest.setTimeout(150_000);
       const mailsBefore = (await mailsTo(spaceEmail)).length;

@@ -26,6 +26,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createSpace,
+  deleteSpace,
   errorCode,
   ParkMode,
   PlatformRole,
@@ -183,12 +184,9 @@ test.describe(
     });
 
     test('US2-AS4: once the blocking space is deleted, deletion proceeds to the confirm step', async () => {
-      // Evidence (2026-12-07, Phoenix 78226a9): no `deleteSpace` (or any space
-      // deletion) in internal/adapter/graphql/schema/*.graphql; the client's
-      // own `V2DeleteHostedSpace` document says "not available yet until the
-      // server serves it". The blocker `blockerSpaceId` cannot be removed.
-      test.skip(true, 'PHOENIX GAP: no space deletion (no deleteSpace in the Phoenix schema), so the blocking Space cannot be removed');
+      // server-go serves `deleteSpace` now (it had no space deletion on 2026-12-07), so the blocker is removed here.
       expect(blockerSpaceId).toBeTruthy();
+      must(await deleteSpace(blockerSpaceId, TestUser.GLOBAL_ADMIN), 'delete the blocking space');
       expect(await canDeleteNow(blockedPage, blockedSubject!.userId)).toBe(true);
 
       await openDeleteAccountSection(blockedPage);
@@ -200,11 +198,7 @@ test.describe(
     });
 
     test('US2-AS5: a space created after the pre-check refuses the confirm with the fresh authoritative state', async () => {
-      // Two blockers: the walk continues from US2-AS4's confirm step (PHOENIX
-      // GAP: no space deletion), and the confirm itself sends the legacy
-      // `deleteUser`, which Phoenix rejects with VALIDATION before any blocker
-      // is looked at (see US1-AS3), so the dialog cannot re-render as blocked.
-      test.skip(true, 'CLIENT GAP: the own-account confirm sends the legacy `deleteUser` mutation (rejected by Phoenix with VALIDATION), so a blocker that appears after the pre-check is never reported; also follows US2-AS4 (PHOENIX GAP: no space deletion)');
+      // Continues from US2-AS4's confirm step.
       await typedNameField(blockedPage).fill(blockedSubject!.displayName);
       const confirmButton = confirmDeleteButton(blockedPage);
       await expect(confirmButton).toBeEnabled();

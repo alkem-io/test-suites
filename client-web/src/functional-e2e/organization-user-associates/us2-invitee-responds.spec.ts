@@ -15,14 +15,10 @@
 // Re-ported under test-suites#799 (server-go 8483734 + client-web 65fec90): the organization pages render again
 // (DEFECT-1 is fixed since server-go 802cf14), so the walks start on the organization profile; AS4, the personal pending list,
 // never opened an organization page and runs. What stays skipped, with full bodies:
-//   - AS3 (also AS2 and AS5): CLIENT DEFECT. The hero's "Respond to invitation" renders disabled: the client resolves
-//     the pending invitation only as direction INBOUND while server-go reports it OUTBOUND (reason constant in
-//     helpers/organization-skip-reasons.ts, CLIENT_DEFECT_RESPOND_DISABLED).
-//   - AS2 and AS5: PHOENIX DEFECT (DEFECT-2). They need an invitation that offers Associate + Admin / Associate +
-//     Owner, which server-go answers NOT_ALLOWED. Their invitees are therefore seeded inside the cases, not in the
-//     set-up (a set-up that threw would turn the skip into a red).
-// The pre-port bodies are in git history
-// (git show d0a79b7:client-web/src/functional-e2e/organization-user-associates/us2-invitee-responds.spec.ts).
+//   - AS2 and AS5: CLIENT DEFECT. The respond dialog names the offered role as "Associate" for an invitation that
+//     offers Associate + Admin / Associate + Owner (helpers/organization-skip-reasons.ts, CLIENT_DEFECT_OFFERED_ROLE).
+//     The invitation itself is accepted by the server since server-go#143, and the hero's "Respond to invitation"
+//     is enabled since client-web#10846; AS3 runs (2026-12-15, server-go 8d96a74, client-web 1f54b50c5).
 
 import { expect, test } from '@playwright/test';
 import { invite, InviteOutcomeKind, MembershipStatus, RequestState, TestUser } from '@alkemio/tests-lib';
@@ -35,7 +31,7 @@ import {
   readOrganizationRequests,
   type TestOrganization,
 } from '../helpers/organization.helper';
-import { alsoBlockedBy, CLIENT_DEFECT_RESPOND_DISABLED, DEFECT_2 } from '../helpers/organization-skip-reasons';
+import { CLIENT_DEFECT_OFFERED_ROLE } from '../helpers/organization-skip-reasons';
 import { baseUrl, openPersonaPage, type PersonaPage } from '../helpers/space-access.helper';
 import {
   fillRoleToCap,
@@ -97,7 +93,7 @@ test.describe('U2-AS2 — the invitee answers from the organization profile', ()
   test('the hero offers Respond to invitation; the dialog names the organization, the offered role (Associate + Admin), the inviter and the message; accepting grants both roles and the Associates tab badges them', async ({
     browser,
   }) => {
-    test.skip(true, alsoBlockedBy(DEFECT_2, CLIENT_DEFECT_RESPOND_DISABLED));
+    test.skip(true, CLIENT_DEFECT_OFFERED_ROLE);
     test.setTimeout(240_000);
     const accepter = await registerWalkUser('US2 Accepter');
     seededLater.push(accepter);
@@ -157,7 +153,6 @@ test.describe('U2-AS3 — declining leaves the invitee outside the organization'
     // Reproduced 2026-12-10 (server-go 8483734 + client-web 65fec90): the hero's "Respond to invitation" is rendered
     // but DISABLED, so the walk cannot click it. Root cause read in the client and probed on the API: the client
     // wants the pending invitation as direction INBOUND and server-go answers OUTBOUND. The body is complete.
-    test.skip(true, CLIENT_DEFECT_RESPOND_DISABLED);
     test.setTimeout(180_000);
     // The decliner is invited Associate only by the organization's admin.
     const decliner = await registerWalkUser('US2 Decliner');
@@ -263,7 +258,7 @@ test.describe('U2-AS5 — an offered role that can no longer be granted is withh
   test('accepting Associate + Owner after the Owner cap filled grants Associate only and shows the withheld sentence', async ({
     browser,
   }) => {
-    test.skip(true, alsoBlockedBy(DEFECT_2, CLIENT_DEFECT_RESPOND_DISABLED));
+    test.skip(true, CLIENT_DEFECT_OFFERED_ROLE);
     test.setTimeout(300_000);
     const withheld = await registerWalkUser('US2 Withheld');
     seededLater.push(withheld);

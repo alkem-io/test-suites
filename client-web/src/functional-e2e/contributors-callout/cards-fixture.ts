@@ -207,6 +207,10 @@ export const calloutUrl = async (calloutID: string): Promise<string> => {
   return url;
 };
 
+const SET_LABELS_ATTEMPTS = 5;
+const isNotFound = (result: { error?: { errors?: unknown } }): boolean =>
+  JSON.stringify(result.error?.errors ?? '').includes('NOT_FOUND');
+
 /** Set tagline / location / tag lists on a user, organization or virtual contributor. */
 export const setProfile = async (owner: ProfileOwner, id: string, seed: ProfileSeed) => {
   const about: Record<string, unknown> = {};
@@ -216,7 +220,14 @@ export const setProfile = async (owner: ProfileOwner, id: string, seed: ProfileS
   for (const [tagset, values] of Object.entries(seed.tags ?? {})) {
     const name = LABEL_NAME[owner][tagset as TagsetName];
     if (!name) throw new Error(`a ${owner} has no '${tagset}' tag list`);
-    must(await setLabels({ entity: id, name, values }, ADMIN), `setLabels(${owner} ${id}, ${name})`);
+    // The write is at times answered NOT_FOUND for an actor that was just updated (seen in two nightlies, cause not
+    // traced; the same call passes a moment later), so that one answer is asked again before it fails the fixture.
+    let answer = await setLabels({ entity: id, name, values }, ADMIN);
+    for (let attempt = 1; attempt < SET_LABELS_ATTEMPTS && isNotFound(answer); attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      answer = await setLabels({ entity: id, name, values }, ADMIN);
+    }
+    must(answer, `setLabels(${owner} ${id}, ${name})`);
   }
 };
 

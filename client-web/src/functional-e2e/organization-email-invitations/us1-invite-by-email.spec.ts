@@ -34,7 +34,7 @@ import {
   TestUser,
   type TestUserAccount,
 } from '@alkemio/tests-lib';
-import { DEFECT_11, DEFECT_2, alsoBlockedBy } from '../helpers/organization-skip-reasons';
+import { DEFECT_EMAIL_INVITE_CAP } from '../helpers/organization-skip-reasons';
 import {
   addOrganizationAssociate,
   createTestOrganization,
@@ -168,7 +168,6 @@ test.describe('US1-AS1 — the dialog offers the registered-user search and emai
 // Ported in full from d0a79b7 and kept skipped: the chain offers "Associate + Admin" (DEFECT-2) and every step
 // counts the invitation mail (DEFECT-11). The chain's own state is module-level, as in the legacy file.
 
-const SKIP_CHAIN = alsoBlockedBy(DEFECT_2, DEFECT_11);
 const chainEmail = `us081-chain-${runSuffix}@example.com`;
 const chainMessage = `US1 chain ${runSuffix}`;
 let chainInvitationId = '';
@@ -177,7 +176,6 @@ test.describe('US1-AS2 → AS4 → AS7 — invite an unknown address, repeat it,
   test('US1-AS2: a pasted unknown address sent as Associate + Admin with a message and a language reads "Invitation sent", and the pending table shows an external row with the offered role, Revoke and Resend', async ({
     browser,
   }) => {
-    test.skip(true, SKIP_CHAIN);
     test.setTimeout(150_000);
     const { eligible } = await readEligibleLanguage();
     const ui = await openPersonaPage(browser, admin.email);
@@ -234,7 +232,6 @@ test.describe('US1-AS2 → AS4 → AS7 — invite an unknown address, repeat it,
   test('US1-AS4: inviting the same address again reads "Already invited" — no second row, no second email', async ({
     browser,
   }) => {
-    test.skip(true, SKIP_CHAIN);
     test.setTimeout(150_000);
     const ui = await openPersonaPage(browser, admin.email);
     try {
@@ -257,7 +254,6 @@ test.describe('US1-AS2 → AS4 → AS7 — invite an unknown address, repeat it,
   test('US1-AS7: Revoke (confirmed) removes the row and the record; re-inviting creates a fresh row and sends a new email', async ({
     browser,
   }) => {
-    test.skip(true, SKIP_CHAIN);
     test.setTimeout(180_000);
     // Before the revoke, the platform admin reads the invitation.
     const present = await lookupRequest(org.id, chainInvitationId, TestUser.GLOBAL_ADMIN);
@@ -307,7 +303,6 @@ test.describe('US1-AS5 — a mixed batch gives every chip its own outcome', () =
   test('a picked user, a new address, a registered address and the picked user typed as an email: the picked user is invited once, the new address gets an email invitation, and no "role limit" outcome lands anywhere', async ({
     browser,
   }) => {
-    test.skip(true, SKIP_CHAIN);
     test.setTimeout(180_000);
     const picked = await lateUser('Picked');
     const registeredAs5 = await lateUser('Reg5');
@@ -376,7 +371,7 @@ test.describe('US1-AS6 — no invite-time role cap for an email invitee; the exi
   // Owner, by address or by actor (probed 2026-12-07; `credential_allowed_role` gives the admin and owner roles no
   // `invite` entry mode), so the capacity outcome is unreachable. The full body is below.
   test('with six admins an email invitation offering Admin is created and emailed, while a registered user gets the role-limit outcome', async () => {
-    test.skip(true, DEFECT_2);
+    test.skip(true, DEFECT_EMAIL_INVITE_CAP);
     test.setTimeout(240_000);
     const capOrg = await createTestOrganization({ displayName: `EmailInvCap ${runSuffix}` });
     seededLater.organizations.push(capOrg);
@@ -419,8 +414,8 @@ test.describe('US1-AS8 — who may invite by email, list, revoke and resend', ()
   // walk stops at the Support revoke). The legacy rule (workspace#090, server#6708) lets Support invite, list and
   // revoke. Phoenix's CANCEL transition of an email invitation needs DELETE on the request, which the Support role
   // does not get from the organization although it gets the invite. The walk is kept below, ported.
-  test.skip(
-    'a plain associate and a registered non-admin are refused the invite; an OWNER and platform support can invite, list, revoke and resend (workspace#090 re-allowed Support) (PHOENIX DEFECT (DEFECT-12): Platform Support can invite and list but is refused the revoke — FORBIDDEN)',
+  test(
+    'a plain associate and a registered non-admin are refused the invite; an OWNER and platform support can invite, list, revoke and resend (workspace#090 re-allowed Support)',
     async () => {
       test.setTimeout(240_000);
       const owner = await register('Owner'); // OWNER, not an admin

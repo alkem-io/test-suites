@@ -125,11 +125,9 @@ test.describe('W2 journey 3 — create a subspace (L1, then L2) through the UI',
     await expect(card).toHaveAttribute('href', pathOf(url));
   });
 
-  // PHOENIX DEFECT (reproduced 2026-12-07, phoenix 78226a9): the L1 just created through the dialog opens with no
-  // SubSpace sidebar at all, so there is no "Subspaces" heading and no "Create" entry to make an L2 from. Phoenix's
-  // `createSpace` never sets the subspace's `settings.subspace_sidebar`, the one list the client renders the sidebar
-  // from (an imported subspace has it). This walk creates the L1 in the UI on purpose, so the sidebar is not seeded.
-  test.skip('S3-2 the admin creates an L2 from the new L1 page; it opens, is listed in the L1, and the server holds it as L2 under that L1 (PHOENIX DEFECT: a newly created subspace has no sidebar)', async () => {
+  // The L1 just created through the dialog opens with its SubSpace sidebar (it had none until server-go set
+  // `settings.subspace_sidebar` on a created subspace; observed fixed 2026-12-15, server-go 8d96a74).
+  test('S3-2 the admin creates an L2 from the new L1 page; it opens, is listed in the L1, and the server holds it as L2 under that L1', async () => {
     const page = admin!.page;
     const l1 = created.l1!;
     await page.goto(l1.url);
@@ -152,12 +150,12 @@ test.describe('W2 journey 3 — create a subspace (L1, then L2) through the UI',
     await page.goto(l1.url);
     const link = page.getByRole('complementary', { name: 'SubSpace sidebar' }).getByRole('link', { name: new RegExp(l2Name) });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', url);
+    await expect(link).toHaveAttribute('href', pathOf(url));
   });
 
   test('S3-3 both URLs resolve for the admin; a non-member of the private parent is turned away from both, and the server refuses them the read', async () => {
     const { l1, l2 } = created;
-    // L2 only when S3-2 created it (skipped while the subspace sidebar is a client gap).
+    // L2 only when S3-2 created it.
     const subs = [
       { name: l1Name, sub: l1!, parentId: space().id },
       ...(l2 ? [{ name: l2Name, sub: l2, parentId: l1!.id }] : []),

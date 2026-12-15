@@ -309,7 +309,7 @@ test.describe('Contributors CRUD — Organization', () => {
     // The toast is short-lived: watch for it from before the confirm click, not after the dialog has closed.
     const removedToast = page
       .getByText(`${name} removed from the organisation`, { exact: true })
-      .waitFor({ state: 'visible' });
+      .waitFor({ state: 'visible', timeout: 15_000 });
     removedToast.catch(() => undefined);
     await confirm
       .getByRole('button', { name: 'Remove from organisation', exact: true })
