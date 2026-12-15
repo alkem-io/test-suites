@@ -16,6 +16,14 @@ on:
           Empty = the dispatched ref itself.
         required: false
         default: ""
+      serial:
+        description: >-
+          Run the server-api tests one file at a time (about 30 minutes)
+          instead of with four workers (about 8 minutes). For telling a real
+          failure from one that only shows when files run side by side.
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   acquire-lock:
@@ -143,7 +151,7 @@ jobs:
           POSTGRES_USER: alkemio
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
-        run: pnpm --filter @alkemio/test-suite-server-api run test:nightly
+        run: pnpm --filter @alkemio/test-suite-server-api run ${{ inputs.serial && 'test:nightly' || 'test:nightly:parallel' }}
 
       - name: Fail job if the contract failed
         if: ${{ steps.contract.outcome == 'failure' }}
