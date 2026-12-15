@@ -2,8 +2,9 @@ name: Deploy All Services to Test Environment
 # Moves every service of the Phoenix stack on test to the head of its branch, as the legacy version did for the
 # legacy services: each repository's own deployment workflow is run and waited for.
 #
-#   server-go   "Build, Push & Deploy" with environment=test and import=never: core, file and collaboration.
-#               import=never is load-bearing: any other value can replace test's databases with legacy data.
+#   server-go   "Build, Push & Deploy" with environment=test: core, file and collaboration. The workflow had an
+#               `import` input until 2026-12-14 (server-go#157 retired the legacy importer); passing it now is
+#               refused ("Unexpected inputs provided"), which skipped every nightly test run from then on.
 #   client-web  "Build & Deploy to Test on Hetzner": moves alkemio-web-deployment.
 #   documentation  "Build & Deploy to Test on Hetzner" on develop: the documentation site, which stays on test.
 #
@@ -65,7 +66,7 @@ jobs:
           - repo: server-go
             workflow: build-push-deploy.yml
             branch: ${{ inputs.server_go_branch || 'develop' }}
-            args: -f environment=test -f import=never
+            args: -f environment=test
           - repo: client-web
             workflow: build-deploy-k8s-test-hetzner.yml
             branch: ${{ inputs.client_web_branch || 'develop' }}
