@@ -127,7 +127,7 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual([]);
     });
 
-    // PHOENIX DEFECT against ruling P2 (seen 2026-12-15 on develop 7589288): server-go#143 gave Support the role
+    // PHOENIX DEFECT against ruling P2 (server-go#195; seen 2026-12-15 on develop 7589288): server-go#143 gave Support the role
     // changes and the cancelling of e-mail invitations, not the deciding of applications: APPROVE and REJECT by
     // Support are still answered FORBIDDEN. Legacy 090 A-06.
     test.skip('it approves an application, and rejects another', async () => {
@@ -145,7 +145,7 @@ describe('Platform Support in an organisation community', () => {
       expect((await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === second.id)?.state).not.toBe('NEW');
     });
 
-    // PHOENIX DEFECT against ruling P2 and RS-44 (seen 2026-12-15 on develop 7589288): Support cancels a pending
+    // PHOENIX DEFECT against ruling P2 and RS-44 (server-go#195; seen 2026-12-15 on develop 7589288): Support cancels a pending
     // e-mail invitation since server-go#143, but an invitation to a registered user is still answered FORBIDDEN. A
     // second organisation admin does revoke it (the 'C6' block at the end of this file). Legacy 090 A-07.
     test.skip('it revokes a pending invitation an organisation admin made', async () => {
