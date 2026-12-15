@@ -94,8 +94,11 @@ afterAll(async () => {
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
-// PHOENIX GAP (WP-SRCH1): Phoenix does not serve GraphQL `search` (a `search` query answers VALIDATION "invalid";
-// no `search` field in Phoenix's schema). The whole file is skipped with its case titles kept; see search.request.params.ts.
+// ENVIRONMENT GAP (re-checked 2026-12-14 on server-go develop 3f4861a): the server serves `search(input:)` now
+// (schema/search.graphql, WP-SRCH1/SRCH2), but the local stack runs without the `search` compose profile
+// (ELASTICSEARCH_URL empty), so the query answers UNAVAILABLE "unavailable". The whole file stays skipped with its
+// case titles kept and its legacy bodies unported; see search.request.params.ts for the evidence and the signed
+// differences (FC-SRCH1-*) the port must follow.
 describe.skip('Search Spaces - total and pagination', () => {
   test('counts every matching Space and Subspace and ends on the first page when they fit', async () => {
     const response = await searchSpacesPage(terms, TestUser.GLOBAL_ADMIN, {

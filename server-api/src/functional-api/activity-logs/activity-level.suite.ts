@@ -170,12 +170,10 @@ export const describeLevelActivity = (depth: 0 | 1 | 2, name: string, t: LevelSu
       expect(created[0].actor?.id).toBe(await TestUserManager.id(TestUser.GLOBAL_ADMIN));
     });
 
-    // PHOENIX GAP (seen 2026-12-03, again 2026-12-08 on develop 78226a9): comments write no activity.
-    // `config.activityKinds` declares post-comment and discussion-comment, but core has no producer for them (no Go
-    // reference to either kind outside the registry and the MCP reader): 12 s after a comment on a response and one in
-    // the callout's own room (Matrix), `spaceActivity` held callout-published, post-created, whiteboard-created and
-    // memo-created only. The whiteboard part of this legacy case runs above.
-    test.skip(t.allKinds, async () => {
+    // A comment on a response writes post-comment and one in the callout's own room discussion-comment. Holds on
+    // develop 3f4861a (2026-12-14); on 78226a9 comments wrote no activity. The whiteboard part of this legacy case runs
+    // above.
+    test(t.allKinds, async () => {
       const { callout, response } = await publishAndRespond();
       const room = async (id: string) => matrixRoomId((unwrap(await readPost(id, TestUser.GLOBAL_ADMIN), 'room').post as any).room.id);
       await matrixClient(TestUser.GLOBAL_ADMIN).sendMessage(await room(response.id), 'test message on post');

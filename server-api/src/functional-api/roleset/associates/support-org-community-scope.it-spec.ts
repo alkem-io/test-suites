@@ -5,7 +5,7 @@
  * demotes and removes members, decides applications and revokes invitations — but never adds anybody directly and
  * never touches the organisation's profile, settings or application form.
  *
- * PRODUCT RULING P2 (provisional, 2026-12-09): "Everything an organisation admin can do, but never adding someone
+ * PRODUCT RULING P2 (confirmed 2026-12-14): "Everything an organisation admin can do, but never adding someone
  * directly and never acting on itself." Not chosen: "Support adds people directly."
  *
  * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN,
@@ -85,7 +85,7 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, support.id, org.admin.actor)).toEqual([]);
     });
 
-    // PRODUCT RULING P2 (provisional, 2026-12-09): "never acting on itself".
+    // PRODUCT RULING P2 (confirmed 2026-12-14): "never acting on itself".
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the
     // organisation and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
     // (invite, self-approve, self-promote). Runs on its own Support user so the shared one stays outside.
@@ -114,7 +114,7 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // PRODUCT RULING P2 (provisional, 2026-12-09): "everything an organisation admin can do".
+  // PRODUCT RULING P2 (confirmed 2026-12-14): "everything an organisation admin can do".
   // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for
   // Platform Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications,
   // A-07 revoke an invitation). No ledger row covers the narrowing.
@@ -143,6 +143,8 @@ describe('Platform Support in an organisation community', () => {
       expect((await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === second.id)?.state).not.toBe('NEW');
     });
 
+    // C6 check (2026-12-14, develop 3f4861a; the 'C6' block at the end of this file): a second organisation admin
+    // does revoke an invitation the first admin sent, so by the product's test this refusal is a defect to file.
     test.skip('it revokes a pending invitation an organisation admin made', async () => {
       const invitee = await plainUser('supscope-revoke');
       const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
@@ -170,5 +172,52 @@ describe('Platform Support in an organisation community', () => {
     const rows = (await requestsAs(org.id, org.admin.actor)).rows;
     expect(rows.find(r => r.id === application.id)?.state).toBe('NEW');
     expect(rows.find(r => r.id === sent.request!.id)?.state).toBe('INVITED');
+  });
+  // Product, 2026-12-14 (page entry C6, "needs a test"): Support may do what an organisation admin may. "Test
+  // whether one organisation admin can revoke an invitation another admin sent: if yes, this is a bug; if no, it is
+  // not." — "this" being the Support refusal pinned above ('it revokes a pending invitation an organisation admin
+  // made'). The oracle is RS-44: "A pending invitation is revoked by deleting it. Space admins, organisation admins
+  // and owners, and Platform Support on organisations may do so. It then leaves every list." — the admins of the
+  // organisation, not only the one who sent it.
+  // Equivalence partitioning on who takes the invitation back: an admin who did not send it (the class under test),
+  // an associate with no admin role (the invalid class, refused), and the admin who sent it (the control).
+  describe('C6: an organisation admin and an invitation another admin of the same organisation sent', () => {
+    const stateOf = async (request: string) => (await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === request)?.state;
+    const invited = async (prefix: string) => {
+      const invitee = await plainUser(prefix);
+      const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
+      expect(sent.outcome).toBe('SENT');
+      const row = (await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === sent.request!.id)!;
+      expect(row.createdBy?.id, 'the invitation is recorded as sent by the first admin').toBe(org.admin.id);
+      expect(row.state).toBe('INVITED');
+      return { invitee, request: sent.request!.id };
+    };
+
+    test('an associate without the admin role cannot revoke it, and it stays pending', async () => {
+      const { request } = await invited('supscope-c6-associate');
+
+      expect(['FORBIDDEN', 'NOT_FOUND']).toContain(errorCode(await respondToRequest(request, RequestEvent.CANCEL, associate.actor)));
+
+      expect(await stateOf(request)).toBe('INVITED');
+    });
+
+    test('the second admin revokes the invitation the first admin sent; it is no longer pending and cannot be accepted', async () => {
+      const { invitee, request } = await invited('supscope-c6-other-admin');
+
+      const revoked = await respondToRequest(request, RequestEvent.CANCEL, admin2.actor);
+
+      expect(revoked.error, JSON.stringify(revoked.error)).toBeUndefined();
+      expect(await stateOf(request)).not.toBe('INVITED');
+      expect((await respondToRequest(request, RequestEvent.ACCEPT, invitee.actor)).error).toBeDefined();
+      expect(await rolesOn(org.id, invitee.id, org.admin.actor)).toEqual([]);
+    });
+
+    test('control: the admin who sent it revokes it', async () => {
+      const { request } = await invited('supscope-c6-sender');
+
+      expect((await respondToRequest(request, RequestEvent.CANCEL, org.admin.actor)).error).toBeUndefined();
+
+      expect(await stateOf(request)).not.toBe('INVITED');
+    });
   });
 });

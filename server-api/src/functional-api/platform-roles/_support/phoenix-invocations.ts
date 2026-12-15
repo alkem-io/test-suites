@@ -1,12 +1,15 @@
 import {
   createPost,
+  deleteSpace,
   execute,
   readAuditEntries,
+  readSpace,
   readViewer,
   registerTestUser,
   setPlatformRoles,
   setSetting,
   TestUser,
+  TestUserManager,
   type GraphqlActor,
   type GraphqlResult,
 } from '@alkemio/tests-lib';
@@ -15,6 +18,7 @@ import type { PhoenixFixtures } from './global-setup';
 import { PLATFORM_ROLES } from '../capabilities.data';
 import type { CapabilityGroupId, PlatformRole } from '../capabilities.data';
 import { phoenixPlatformRole } from '../../platform/authorization-platform-mutation';
+import { newSpace } from '../../journey/conversion/move.support';
 import { cleanupAdminCreated, featureRoleOrganization, PHOENIX_ADMIN_INVOCATIONS, virtualContributorFor } from './phoenix-invocations-admin';
 
 /**
@@ -186,6 +190,8 @@ const adminPost = async (parent: () => string, label: string) => {
 export const cleanupCreated = async (): Promise<void> => {
   for (const id of created) await execute(DELETE_POST, { id }, TestUser.GLOBAL_ADMIN);
   created.clear();
+  for (const id of createdSpaces) await deleteSpace(id, TestUser.GLOBAL_ADMIN);
+  createdSpaces.clear();
   await cleanupAdminCreated();
 };
 
@@ -220,6 +226,66 @@ const deletePostInvocation = (key: string, parent: () => string): PhoenixInvocat
   },
   verify: expectGone,
 });
+
+/**
+ * A8 deleteSpace: `deleteSpace(id)` (served since develop 3f4861a, schema/spaces_move.graphql) on a top-level space
+ * the admin persona makes on its own account for this one call — the role user neither hosts nor administers it, so
+ * only a platform role can let the call through. Every cell gets a space of its own: a wrongly allowed delete must not
+ * turn the next refusal into a not-found. The spaces the refusals leave behind are deleted after the file
+ * (`cleanupCreated`). The oracle is the table's: the admin persona's read answers the space before the call (checked
+ * in the set-up) and no entity after it (`node: null` without an error, FC-D36).
+ */
+const createdSpaces = new Set<string>();
+const spaceRead = async (id: string) => {
+  const read = await readSpace(id, TestUser.GLOBAL_ADMIN);
+  return { error: read.error, id: read.data?.node?.id ?? null };
+};
+const deleteSpaceInvocation: PhoenixInvocation = {
+  gate: 'deleteSpace',
+  call: async caller => {
+    const { id } = await newSpace({ account: (await TestUserManager.user(TestUser.GLOBAL_ADMIN)).accountId });
+    createdSpaces.add(id);
+    const before = await spaceRead(id);
+    if (before.id !== id) throw new Error(`set-up: the new space ${id} does not read: ${JSON.stringify(before)}`);
+    return { target: { id, actor: TestUser.GLOBAL_ADMIN }, result: await deleteSpace(id, caller) };
+  },
+  verify: async ({ target }) => {
+    expect(await spaceRead(target!.id)).toEqual({ error: undefined, id: null });
+    createdSpaces.delete(target!.id);
+  },
+};
+
+/**
+ * A8 updateCalloutPublishInfo: `setPostPublisher(id, publishedBy, publishedAt)` (schema/posts.graphql, privilege
+ * UPDATE_CALLOUT_PUBLISHER on the post — the legacy capability under its Phoenix name; first tried 2026-12-14 on
+ * develop 3f4861a). The target is a callout the admin persona published just now, so its publisher is the admin
+ * persona and its date is today; the call names another user (this run's Platform Support user) and a date in 2020,
+ * and both are read back by the admin persona.
+ */
+const SET_PUBLISHER = `mutation($id: UUID!, $by: UUID, $at: DateTime) {
+  setPostPublisher(id: $id, publishedBy: $by, publishedAt: $at) { id }
+}`;
+const POST_PUBLISHER = 'query($id: UUID!) { post(id: $id) { id publishedAt publishedBy { id } } }';
+/** 2020-01-01 — no callout created by this run can carry it by accident. */
+const PUBLISH_DATE = '2020-01-01T00:00:00Z';
+const newPublisher = (): string => inject('platformRoles').userIds.PLATFORM_SUPPORT;
+const publishInfoInvocation: PhoenixInvocation = {
+  gate: 'setPostPublisher',
+  call: async (caller, fresh) => {
+    const target = await postFor('publish-info', () => fixtures().spaceId, fresh);
+    return { target, result: await execute(SET_PUBLISHER, { id: target.id, by: newPublisher(), at: PUBLISH_DATE }, caller) };
+  },
+  verify: async ({ target }) => {
+    const read = await execute<{ post: { publishedAt: string; publishedBy: { id: string } | null } | null }, { id: string }>(
+      POST_PUBLISHER,
+      { id: target!.id },
+      TestUser.GLOBAL_ADMIN
+    );
+    expect(read.error, JSON.stringify(read.error)).toBeUndefined();
+    expect(read.data?.post?.publishedBy?.id).toBe(newPublisher());
+    expect(Date.parse(read.data!.post!.publishedAt)).toBe(Date.parse(PUBLISH_DATE));
+  },
+};
 
 /** The role a caller of this suite acts as (its e-mail is in the run context), and that role user's id. */
 const callerId = (caller: GraphqlActor): string => {
@@ -441,6 +507,8 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
   // collection callout); the admin persona creates them, so the role user never owns its target.
   'A8.deleteCallout': deletePostInvocation('callout', () => fixtures().spaceId),
   'A8.deleteContribution': deletePostInvocation('contribution', () => fixtures().collectionId),
+  'A8.deleteSpace': deleteSpaceInvocation,
+  'A8.updateCalloutPublishInfo': publishInfoInvocation,
 
   'A10.updatePlatformSettings': iframeInvocation('add'),
   'A10.addIframeAllowedURL': iframeInvocation('add'),
@@ -554,7 +622,7 @@ export const GROUP_GAPS: Record<CapabilityGroupId, string> = {
   A5: 'All five rows run: deleteUser (parkActor SCRUB), adminUserAccountDelete (parkActor KEPT), adminIdentityDeleteKratosIdentity (ops "delete-identity"), mcpApiKeys (User.apiKeys) and adminRevokeMcpApiKey (revokeApiKey).',
   A6: 'Both rows run (createOrganization, parkActor SCRUB); see ORG_DELETE in phoenix-invocations-admin.ts for the cells that differ.',
   A7: "Pack, hub, createTemplate, createTemplateFromSpace (createTemplate(kind SPACE, source)), updateTemplate, deleteTemplate and updateCallout (a template of kind POST) run on an organisation's library. PHOENIX GAP: createTemplateFromContentSpace — a template has no separate content space, createTemplate(source) is the one capture; updateTemplateFromSpace — updateTemplate takes no source (about, tags, settings, init only).",
-  A8: 'deleteCallout / deleteContribution (deletePost) and deleteInnovationPack / deleteInnovationHub (deleteCatalogue) run. PHOENIX GAP: deleteSpace — no such mutation (VALIDATION: unknown field; parkActor on a space id: VALIDATION), only deletePreflight; updateCalloutPublishInfo — no mutation writes publishedBy / publishedAt (the privilege UPDATE_CALLOUT_PUBLISHER exists in the catalogue and nothing uses it).',
+  A8: 'All six rows run: deleteCallout / deleteContribution (deletePost), deleteInnovationPack / deleteInnovationHub (deleteCatalogue), deleteSpace (deleteSpace(id), served since develop 3f4861a; every cell deletes or is refused a space made for it) and updateCalloutPublishInfo (setPostPublisher(id, publishedBy, publishedAt) under UPDATE_CALLOUT_PUBLISHER). The last two were PHOENIX GAPs on 2026-12-08 (develop d455e66); written and first run 2026-12-14 on develop 3f4861a, all 28 cells with the verdict of the table.',
   A9: 'The six space moves (moveSpace), the four transfers (transfer), convertVirtualContributorToUseKnowledgeBase (convertAgentKnowledge) and moveContributionToCallout (movePost to another callout of the same space) run. PHOENIX GAP: transferCallout — movePost to a parent in another space answers UNAVAILABLE to the admin persona too.',
   A10: 'All six rows run: the settings as setAttribute(platform, "core", "platform_settings") and setPlatformWellKnownVirtualContributor. PHOENIX GAP inside the group: the e-mail blacklist and the well-known mapping have no read field (their positives are verified through the audit trail, see the comments above).',
   A11: 'adminSearchIngestFromScratch runs as ops("reindex") (refusals only here; its positive is exclusive). PHOENIX GAP, the other fourteen rows: ops serves "reindex", "delete-identity" and "outbox-replay" only, and the schema has no mutation for collection clean-up, assistant capabilities, notification prune, avatars, geo data, memo / whiteboard migration, template-file repair, bodies of knowledge or Matrix housekeeping.',

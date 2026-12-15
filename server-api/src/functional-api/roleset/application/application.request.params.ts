@@ -20,8 +20,9 @@ export const createApplication = async (
 ) => apply(roleSetID, await actorIdOf(userRole), answers, userRole);
 
 /**
- * Ends an open application (Phoenix has no delete: the applicant withdraws, and an admin declines, both with
- * `reject` — the applicant's only available event on a NEW application).
+ * Ends an open application (Phoenix has no delete). By default with `reject`, which an admin and the applicant may
+ * both send and which leaves the request REJECTED; pass `cancel` for the applicant's withdrawal, which leaves it
+ * CANCELLED (server-go 9d5f345, 10 December 2026).
  */
 export const deleteApplication = (applicationId: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN, event = 'reject') =>
   respondToRequest(applicationId, event, userRole);

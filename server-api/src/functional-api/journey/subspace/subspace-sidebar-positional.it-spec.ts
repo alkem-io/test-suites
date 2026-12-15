@@ -218,6 +218,7 @@ describe('Subspace sidebar - template flows follow their level', () => {
   // read back: the three steps have no `settings.sidebar`, and the body's `settings.subspace_sidebar` holds the last
   // list written. The rule (legacy case of the same name; "template flows follow the level of the space they were made
   // from"): every step of an L0 template keeps its own list, as on a live top-level space.
+  // Issue: alkem-io/server-go#168 (filed 2026-12-14).
   test.skip('a template made from an L0 space keeps every list with its own state', async () => {
     // Arrange: pad here too, so this test does not depend on the L0 reorder test above.
     await ensureAtLeastStates(baseScenario.space.id, 3);
@@ -241,13 +242,14 @@ describe('Subspace sidebar - template flows follow their level', () => {
   });
 });
 
-// PRODUCT RULING P12 (provisional, 2026-12-09): "Every phase keeps its own sidebar; a subspace shows the first phase's."
+// PRODUCT RULING P12 (confirmed 2026-12-14): "Every phase keeps its own sidebar; a subspace shows the first phase's."
 // Not chosen: "one sidebar per subspace" — "the phase sidebars are lost when the subspace is promoted or used as a
 // template".
 // PHOENIX DEFECT against the ruling (file header; seen 2026-12-08 on develop 78226a9): a subspace has ONE list.
 // Writing the sidebar of any phase writes `settings.subspace_sidebar` and drops the phase's own `settings.sidebar`, so
 // a later phase has no list of its own and editing it replaces what the subspace shows.
 describe('Subspace sidebar - a list per phase (ruling P12)', () => {
+  // Issue: alkem-io/server-go#167 (filed 2026-12-14).
   test.skip('writing the list of a later phase of an L1 flow keeps it on that phase and leaves the subspace sidebar alone', async () => {
     // Arrange: the first phase's list is what the subspace shows.
     const subspaceId = baseScenario.subspace.id;
@@ -306,6 +308,8 @@ describe('Subspace sidebar - community and activity widgets', () => {
   });
 });
 
+// PRODUCT RULING P12 (confirmed 2026-12-14), on the first case: when the first phase is deleted, "the sidebar should
+// then remain as is".
 describe('Subspace sidebar - deleting a phase', () => {
   test('deleting the first phase of an L1 flow hands its list to the new first phase', async () => {
     // Arrange

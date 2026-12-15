@@ -24,6 +24,24 @@ const project = (name: string, include: string[], exclude?: string[]) => ({
   },
 });
 
+/**
+ * Nightly files that pass only when no other file runs beside them. `test:nightly` runs everything one file at a
+ * time, so there the list changes nothing; `test:nightly:parallel` runs the `nightly` project with several workers
+ * and then these, one at a time.
+ *
+ *  - platform-admin-notification-routing: it reads who gets a push for a role change, and the platform's push
+ *    limit per minute is shared, so other files' pushes empty the recipient list.
+ *  - the two "join an organisation by e-mail domain" files: the join needs the platform to have taken over the new
+ *    user's verified address, a background step that falls behind while other files register users (server-go#164).
+ *    A join asked before that is refused, and the "join on registration" step can run after the test has switched
+ *    the organisation's setting.
+ */
+const NIGHTLY_ALONE = [
+  'src/functional-api/notifications/platform/platform-admin-notification-routing.it-spec.ts',
+  'src/functional-api/contributor-management/organization/organization-settings.it-spec.ts',
+  'src/functional-api/roleset/associates/organization-associate-join.it-spec.ts',
+];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -103,6 +121,10 @@ export default defineConfig({
       project('notifications-community', [
         'src/functional-api/notifications/community/**/*.it-spec.ts',
       ]),
+      // The chat-message files and the reactions file spend their time waiting for a digest or a window (about five
+      // minutes a case). Each uses throwaway users of its own, so they run side by side: `test:notifications:waiting`
+      // (measured 2026-12-14: 10 minutes against 27 one after the other, same results). Everything else under
+      // notifications/ stays one file at a time: `test:notifications:rest`. `test:notifications` runs both.
       project('notifications-messaging', [
         'src/functional-api/notifications/messaging/**/*.it-spec.ts',
       ]),
@@ -293,6 +315,20 @@ export default defineConfig({
           // zero mail to every muted role. MailSlurper only, ~33 s together.
           'src/functional-api/notifications/platform/registration.it-spec.ts',
           'src/functional-api/notifications/platform/space-creation.it-spec.ts',
+          // Added 2026-12-14: these pass on server-go (fresh local stack, develop 56a32a3) and had no reason
+          // to be left out, or their reason is gone. Together about five minutes.
+          'src/functional-api/notifications/platform/forum-discussions.it-spec.ts',
+          'src/functional-api/notifications/space/collaboration/community-updates.it-spec.ts',
+          'src/functional-api/notifications/space/community/external-invitations.it-spec.ts',
+          'src/functional-api/notifications/user/mention-user.it-spec.ts',
+          'src/functional-api/notifications/user/user-to-user.it-spec.ts',
+          'src/functional-api/graphql-guard/**/*.it-spec.ts',
+          'src/functional-api/innovation-hub/**/*.it-spec.ts',
+          'src/functional-api/innovation-pack/**/*.it-spec.ts',
+          'src/functional-api/pagination/**/*.it-spec.ts',
+          'src/functional-api/subscriptions/**/*.it-spec.ts',
+          'src/functional-api/configuration/**/*.it-spec.ts',
+          'src/functional-api/platform/**/*.it-spec.ts',
           'src/functional-api/contributor-management/**/*.it-spec.ts',
           'src/functional-api/callout/**/*.it-spec.ts',
           'src/functional-api/communications/**/*.it-spec.ts',
@@ -316,27 +352,28 @@ export default defineConfig({
           // — environment, not product. Licence assignment is self-contained.
           'src/functional-api/collabora/**/*.it-spec.ts',
         ],
-        // 054-delete-own-account: these it-specs need loopback Redis/Postgres
-        // and a matching local/CI `SESSION_SIGNING_KEY`
-        // (`lib/src/scenario/registration/mint-bff-session.ts`,
-        // `lib/src/config/loopback-guard.ts`) that the nightly workflow does
-        // not and must never provide — wiring the shared cluster's session-
-        // signing-key material into a public CI job to make them pass there
-        // would turn a latent impersonation capability into a disclosed one.
-        // Decision: local-compose-stack-only; run via `test:contributormanagement`
-        // locally, never nightly.
+        // Left out: the legacy 054 baseline of delete-own-account, which is skipped as a whole on server-go.
+        // Back on the list since 2026-12-14: delete-own-account.it-spec.ts (the server-go version uses throwaway
+        // users and no session signing key, Redis or Postgres) and callout/form/form-presentation-receipt.it-spec.ts
+        // (it was left out for mails the old MailSlurper dropped; the mail catcher has been replaced).
         [
-          'src/functional-api/contributor-management/user/delete-own-account*.it-spec.ts',
-          // The Form "title/description never reach a notification" case: its
-          // positive control is ONE receipt mail, and the test cluster's
-          // MailSlurper drops a few mails per run mid-DATA (nightly 40792632135,
-          // 2026-10-29 01:09:55 UTC), which reads as a red for a rule the
-          // product has never broken. A MailSlurper replacement is in progress;
-          // put the file back on the nightly when it lands. Runs locally via
-          // `test:callouts`.
-          'src/functional-api/callout/form/form-presentation-receipt.it-spec.ts',
+          'src/functional-api/contributor-management/user/delete-own-account.baseline.it-spec.ts',
+          ...NIGHTLY_ALONE,
         ]
       ),
+      // The nightly files that must not run beside another file (see
+      // NIGHTLY_ALONE). They run one at a time, after the `nightly` group.
+      // Group 5 keeps them apart from the platform-roles groups (1-3) and
+      // second-factor (4), which are never selected together with them.
+      {
+        extends: true as const,
+        test: {
+          name: 'nightly-alone',
+          include: NIGHTLY_ALONE,
+          fileParallelism: false,
+          sequence: { groupOrder: 5 },
+        },
+      },
     ],
   },
 });

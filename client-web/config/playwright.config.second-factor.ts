@@ -5,11 +5,14 @@ import { baseConfig, suite } from './playwright.shared';
 //
 //   pnpm exec playwright test -c config/playwright.config.second-factor.ts   (from client-web/)
 //
-// Needs a stack booted with the feature's Kratos values, the Kratos admin API
-// (`KRATOS_ADMIN_URL`) and loopback Redis/Postgres: every walk creates and
-// deletes its own identities, clears the login proxy's per-address counters,
-// and ages an organisation rule by SQL. So the folder is kept out of the
-// default suite (`playwright.config.ts` ignores it) and out of the nightly.
+// Runs against a server-go stack whose Kratos serves the authenticator app,
+// recovery codes and security keys, and needs the Kratos admin API
+// (`KRATOS_ADMIN_URL`, loopback). No store is read or written: every walk
+// registers and removes its own users through the platform, and the walks
+// that need a rule past its deadline are skipped (only SQL can age a rule).
+// The folder is kept out of the default suite (`playwright.config.ts` ignores
+// it) and out of the nightly. Never run it while the API track's
+// `second-factor` project runs: both sign in from the runner's one address.
 //
 // One worker, files in sequence: every walk signs in from the runner's one
 // address (one counter at the login proxy) and the rule state is shared.

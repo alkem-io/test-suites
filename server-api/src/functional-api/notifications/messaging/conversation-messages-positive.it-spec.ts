@@ -87,6 +87,7 @@ describe('Conversation-message notifications — positive matrix', () => {
     // 3600 s; seed of user_conversation_message_group in server-go migrations/0001_initial.up.sql, read back from
     // config.notificationKinds): about 21.5 minutes. The push half cannot be observed at all. Written in full and
     // never run: unverified against the server.
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('group message produces one push emit per non-sender member and no email (US2-AS1)', async () => {
       const g = await groupScenario();
       expect(g.mails.map(m => m.subject)).toEqual([`New message in ${g.name}`]);
@@ -110,6 +111,7 @@ describe('Conversation-message notifications — positive matrix', () => {
     // the last message (max 3600 s; seed of user_conversation_message_group in server-go
     // migrations/0001_initial.up.sql, read back from config.notificationKinds): about 21.5 minutes. Written in full
     // and never run: unverified against the server.
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('group message: exactly one email naming the conversation, no message text, deep link', async () => {
       const g = await groupScenario();
       expect(g.mails.map(m => m.subject)).toEqual([`New message in ${g.name}`]);

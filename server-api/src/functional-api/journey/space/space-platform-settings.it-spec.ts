@@ -1,5 +1,5 @@
-import { addToSpaceByInvitation, errorCode, PlatformRole, setSpaceStatus, SpaceStatusEvent, TestUser, TestUserManager, type GraphqlActor } from '@alkemio/tests-lib';
-import { getSpaceData, spaceNodeOf, updateSpaceSettings } from './space.request.params';
+import { addToSpaceByInvitation, ensureVerifiedIdentity, errorCode, PlatformRole, readViewer, setSpaceStatus, SpaceStatusEvent, TestUser, TestUserManager, unwrap, type GraphqlActor } from '@alkemio/tests-lib';
+import { getSpaceData, spaceNodeOf, SpaceVisibility, updateSpaceSettings, updateSpaceVisibility } from './space.request.params';
 import { newSpace, type SpaceRef } from '../conversion/move.support';
 import { plainUser, platformUser, type Person } from '../../_support/platform-users';
 import { assignPlanByHarness, getLicensePlanByName } from '../../license/license.params.request';
@@ -20,6 +20,9 @@ const HARNESS_ADMIN = [...SPACE_ADMIN, 'ACCOUNT_LICENSE_MANAGE', 'PLATFORM_CONTE
 // Platform Support with "allow platform support as admin" on: admin rights, but not the handle (JRN-03, JRN-27).
 const SUPPORT_FLAG_ON = ADMIN_CORE;
 const MEMBER = ['CONTRIBUTE', 'FILE_UPLOAD', 'READ', 'READ_LICENSE', 'READ_META', 'SELF_LEAVE'];
+
+/** The service account Phoenix seeds at boot with the spaces-reader role (server-go internal/bootstrap/catalog.gen.go). */
+const SEEDED_SPACES_READER = 'spaces-reader@alkem.io';
 
 let baseScenario: OrganizationWithSpaceModel;
 const statusOf = async (id: string) => spaceNodeOf(await getSpaceData(id))?.status;
@@ -256,6 +259,11 @@ describe('Update space platform settings', () => {
       expect(archived.error, JSON.stringify(archived.error)).toBeUndefined();
       expect(await statusOf(root.id)).toBe('ARCHIVED');
     });
+    // The last case restores the space; this puts it back when that case did not get there (a space left archived
+    // is unreadable to its own host, #173, and to every later reader of the stack's lists).
+    afterAll(async () => {
+      if (root && (await statusOf(root.id)) !== 'ACTIVE') await updateSpaceVisibility(root.id, SpaceVisibility.Active);
+    });
 
     describe('DDT role WITH access to public archived Space', () => {
       test.each`
@@ -283,16 +291,23 @@ describe('Update space platform settings', () => {
       // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
       // archived space — `node` is null, as for any member. JRN-34 keeps the licence and the About for the account
       // admin (legacy `space.service.authorization.ts:884-992`); no row in functional-changes.md changes that.
+      // Issue: alkem-io/server-go#173 (filed 2026-12-14). Re-checked 2026-12-14 on develop 3f4861a: still `node: null` for the host.
       test.skip('User role: "account admin" (the host), reads the licence and the About only', async () => {
         expect(await privilegesOf(root.id, host.actor)).toEqual(sorted('READ_LICENSE', 'READ_META'));
       });
 
-      // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): the spaces-reader role cannot be given to anyone —
-      // `setPlatformRoles(user, ['spaces-reader'])` answers VALIDATION (the role wants a service profile, and the
-      // marker for one cannot be written; platform-roles/rules/assignment-rules.it-spec.ts R3).
-      test.skip('User role: "Platform Spaces Reader", have access to public archived Space', async () => {
-        const reader = await platformUser('archived-sr', 'spaces-reader');
-        expect(await privilegesOf(root.id, reader.actor)).toEqual(expect.arrayContaining(['READ', 'READ_META']));
+      // JRN-34: "It stays readable for … the spaces reader". The role cannot be given to a user made through the API
+      // (PHOENIX GAP, re-checked 2026-12-14 on develop 3f4861a: `setPlatformRoles(user, ['spaces-reader'])` answers
+      // VALIDATION, the service-profile marker cannot be written; platform-roles/_support/global-setup.ts), so the
+      // reader is the one holder a stack has: the service account the server seeds at boot. It is only signed in and
+      // read with — nothing of it is written — and the case fails on the spot if it holds anything but this role.
+      test('User role: "Platform Spaces Reader", have access to public archived Space', async () => {
+        await ensureVerifiedIdentity(SEEDED_SPACES_READER, { first: 'spaces', last: 'reader' });
+        const reader: GraphqlActor = { email: SEEDED_SPACES_READER };
+        expect(unwrap(await readViewer(reader), 'the seeded spaces reader').viewer.platformRoles).toEqual([PlatformRole.SPACES_READER]);
+
+        expect(await privilegesOf(root.id, reader)).toEqual(expect.arrayContaining(['READ', 'READ_META']));
+        expect(await privilegesOf(sub.id, reader)).toEqual(expect.arrayContaining(['READ', 'READ_META']));
       });
     });
 

@@ -222,7 +222,10 @@ jobs:
           POSTGRES_USER: alkemio
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           AUTH_TEST_HARNESS_PASSWORD: ${{ secrets.AUTH_TEST_HARNESS_PASSWORD }}
-        run: pnpm --filter @alkemio/test-suite-server-api run test:nightly
+        # Four workers, then the files that must run alone (vitest.config.ts,
+        # NIGHTLY_ALONE): about 8 minutes on a fresh database against 27 to 29
+        # one file at a time. `test:nightly` is the serial fallback.
+        run: pnpm --filter @alkemio/test-suite-server-api run test:nightly:parallel
 
       - name: Publish report to GitHub Pages
         if: ${{ always() }}

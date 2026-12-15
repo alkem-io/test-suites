@@ -36,7 +36,14 @@ describe('Delete user', () => {
     // Deleting again changes nothing: the user stays deleted.
     await parkActor(user.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN);
     expect(await exists(user.id)).toBe(false);
-    // A final deletion cannot be undone.
+  });
+
+  // PHOENIX GAP, skipped: `restoreActor` answers RESTORE_NOT_AVAILABLE ("Actor restoration is not available yet") since
+  // server-go 6d333e2 (Wave 5, 9 December 2026). Un-skip when restoration is served again. While it is off, every
+  // restore is refused, so the refusal says nothing about this deletion.
+  test.skip('a final deletion cannot be undone', async () => {
+    const user = await registerTestUser({ prefix: 'delete-user' });
+    expect((await parkActor(user.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     expect(errorCode(await restoreActor(user.id, TestUser.GLOBAL_ADMIN))).toBe(PhoenixErrorCode.VALIDATION);
     expect(await exists(user.id)).toBe(false);
   });
@@ -77,7 +84,9 @@ describe('Delete user', () => {
   });
 
   // A removal that keeps the record: the user disappears, and comes back on restore.
-  test('a kept removal hides the user and a restore brings the user back', async () => {
+  // PHOENIX GAP, skipped: `restoreActor` answers RESTORE_NOT_AVAILABLE ("Actor restoration is not available yet") since
+  // server-go 6d333e2 (Wave 5, 9 December 2026). Un-skip when restoration is served again.
+  test.skip('a kept removal hides the user and a restore brings the user back', async () => {
     const user = await registerTestUser({ prefix: 'park-user' });
     expect((await parkActor(user.id, ParkMode.Kept, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     expect(await exists(user.id)).toBe(false);

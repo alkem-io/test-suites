@@ -174,28 +174,33 @@ describe('Same response for unavailable entities', () => {
 
   // Legacy: a virtual contributor of someone else's account, which the outsider may not read, answers `actor(id)` the
   // same as an unknown id.
-  // PRODUCT RULING P23 (provisional, 2026-12-09): a hidden virtual contributor asked for by id answers "not found, as
-  // for an unknown id".
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): Phoenix has no actor a registered
-  // caller cannot read by id. A virtual contributor set to HIDDEN on another user's account answers
-  // `node(id) { id }` with its id to an unrelated user and to an anonymous visitor (CM-46 keeps the *profile* public
-  // whatever the visibility, but says the virtual contributor itself is read by "only the account admin and platform
-  // roles" when hidden). The only actor that reads `null` is a deleted one, and it reads `null` for everybody, the
-  // platform admin included — so that is "does not exist", not "may not read". The body states the legacy rule.
-  test.skip('actor: an actor the caller may not read and an unknown id get the same response', async () => {
+  // Product decision 2026-12-14 (page entry C8): "Keep what the server does while virtual contributors are reworked.
+  // Hidden only promises hiding from search, which a lookup by id is not." — not filed. (Before: ruling P23, "not
+  // found, as for an unknown id", and this case was skipped as a defect against it; P23 is not applied to virtual
+  // contributors for now, and CM-46's "only the account admin and platform roles" read of a hidden one is not what
+  // the server does.) So a HIDDEN virtual contributor on somebody else's account answers `node(id) { id }` with its
+  // id to an unrelated registered user and to a signed-out visitor.
+  // Equivalence partitioning on the id: a hidden virtual contributor (answered) against an id nothing has (null).
+  test('actor: a hidden virtual contributor is answered by id to an outsider and to a visitor; an unknown id is not', async () => {
     const host = await registerTestUser({ prefix: 'unavailable-vc-host' });
     const self = { session: host.session };
     expect((await setPlatformRoles(host.id, [PlatformRole.FEATURE_BETA_TESTER], TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     const vc = await createAgent(host.accountId, { displayName: `unavailable-vc-${uniqueId}` }, self);
     const realId = vc.data!.createAgent.node.id;
     expect((await updateAgent({ id: realId, searchVisibility: 'HIDDEN' as any }, self)).error).toBeUndefined();
-    const missingId = randomUUID();
-    const pair: Pair = { name: 'lookup actor', kind: 'post', query: 'query($id: UUID!) { node(id: $id) { id } }', read: true };
+    const query = 'query($id: UUID!) { node(id: $id) { id } }';
+    const nodeOf = (response: RawResponse) => (response.body as { data?: { node?: { id: string } | null } }).data?.node;
 
-    const real = await send(outsider, pair.query, realId);
-    const missing = await send(outsider, pair.query, missingId);
+    // `undefined` is no session at all: the signed-out visitor.
+    for (const [who, caller] of [['outsider', outsider], ['visitor', undefined]] as const) {
+      const real = await postGraphqlRawAs(caller, query, { id: realId });
+      const missing = await postGraphqlRawAs(caller, query, { id: randomUUID() });
 
-    expectSameNeutralResponse(pair, real, missing, { real: realId, missing: missingId });
+      expect(graphqlErrors(real).length, who).toBe(0);
+      expect(nodeOf(real), who).toEqual({ id: realId });
+      expect(graphqlErrors(missing).length, who).toBe(0);
+      expect(nodeOf(missing), who).toBeNull();
+    }
   });
 
   test.each(PAIRS.filter(p => ['deletePost', 'lookup post', 'updateWhiteboard'].includes(p.name)))(
@@ -217,31 +222,62 @@ describe('Same response for unavailable entities', () => {
 
   // Legacy: `GET /api/private/rest/memo/<id>/pdf` answers 404 with the same generic body for a memo the caller may
   // not read and for an unknown id.
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): the memo PDF route is not served — the gateway answers
-  // 501 `unsupported_endpoint` for a real memo and for an unknown id alike.
-  test.skip('memo PDF: a memo the caller may not read and an unknown id get the same response', async () => {
-    const cookie = (await resolveActorCookie(outsider))!;
-    const getMemoPdf = async (memoId: string): Promise<RawResponse> => {
-      const response = await fetch(`${testConfig.baseUrl}/api/private/rest/memo/${memoId}/pdf`, { headers: { accept: 'application/json', cookie } });
-      const text = await response.text();
-      let body: unknown = text;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        // a non-JSON body is compared as text
-      }
-      return { status: response.status, body } as RawResponse;
+  // Phoenix (FC-DOC-PDF, ADDED, signed 2026-11-19; re-checked 2026-12-14 on develop 3f4861a): every document is
+  // downloaded as a PDF at `GET /api/private/rest/document/<id>/pdf` by a reader of the document (server-go
+  // cmd/file/document_pdf.go). The old memo address is not served (501 `unsupported_endpoint`). An unknown id and a
+  // document the caller may not read both answer 404; the 404 has no body, where legacy sent its generic JSON body
+  // (FC-DOC-PDF signs no body), so the two answers are compared whole and neither may hold the id sent. Without an
+  // actor the route answers 401, as legacy's memo route did (memo.pdf.controller.ts:38-110, cited in the route).
+  describe('memo PDF', () => {
+    type PdfResponse = RawResponse & { contentType: string; bytes: Buffer };
+    const getDocumentPdf = async (documentId: string, user?: TestUser): Promise<PdfResponse> => {
+      const cookie = user ? await resolveActorCookie(user) : undefined;
+      if (user && !cookie) throw new Error(`set-up: no session for ${user}`);
+      const response = await fetch(`${testConfig.baseUrl}/api/private/rest/document/${documentId}/pdf`, {
+        headers: { accept: 'application/pdf, application/json', ...(cookie ? { cookie } : {}) },
+        redirect: 'manual',
+      });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const contentType = response.headers.get('content-type') ?? '';
+      // A PDF is never compared as a body; every other body is compared as text.
+      const body = contentType.startsWith('application/pdf') ? '<pdf>' : bytes.toString('utf8');
+      return { status: response.status, body, contentType, bytes } as PdfResponse;
     };
 
-    const real = await getMemoPdf(ids.memo);
-    const missing = await getMemoPdf(randomUUID());
+    // Equivalence partitioning on the caller: a reader of the memo (a member of its private space) is the valid class.
+    test('a reader of the memo downloads it as a PDF', async () => {
+      const response = await getDocumentPdf(ids.memo, TestUser.SPACE_MEMBER);
 
-    expect(real.status).toBe(404);
-    expect(missing.status).toBe(404);
-    expect(sameResponse(real, missing), 'the two bodies are equal apart from the reference number and timestamp').toBe(true);
-    for (const response of [real, missing]) {
-      expect((response.body as { code?: unknown } | undefined)?.code).toBe(NEUTRAL_ERROR_CODE);
-    }
+      expect(response.status).toBe(200);
+      expect(response.contentType).toMatch(/^application\/pdf\b/);
+      expect(response.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      // The smallest PDF a renderer writes (header, one page, cross-reference table, trailer) is some hundreds of
+      // bytes; an empty or cut-off answer is far below that. The end marker closes a whole file.
+      expect(response.bytes.length).toBeGreaterThan(500);
+      expect(response.bytes.subarray(-32).toString('latin1')).toContain('%%EOF');
+    });
+
+    // The invalid classes: a caller who may not read the memo, and an id no document has. Same answer for both.
+    test('memo PDF: a memo the caller may not read and an unknown id get the same response', async () => {
+      const missingId = randomUUID();
+      const real = await getDocumentPdf(ids.memo, outsider);
+      const missing = await getDocumentPdf(missingId, outsider);
+
+      expect(real.status).toBe(404);
+      expect(missing.status).toBe(404);
+      expect(real.contentType).toBe(missing.contentType);
+      expect(sameResponse(real, missing), 'the two bodies are equal apart from the reference number and timestamp').toBe(true);
+      expect(holdsNone(real.body, [ids.memo]) && holdsNone(missing.body, [missingId]), 'neither answer repeats the id sent').toBe(true);
+    });
+
+    // The third class: no caller at all. The control that the route is there is the reader's 200 above.
+    test('a signed-out visitor is refused with 401 and gets no PDF', async () => {
+      const response = await getDocumentPdf(ids.memo);
+
+      expect(response.status).toBe(401);
+      expect(response.contentType).not.toMatch(/pdf/);
+      expect(response.bytes.subarray(0, 5).toString('latin1')).not.toBe('%PDF-');
+    });
   });
 
   describe('Refused below a readable entity', () => {

@@ -139,15 +139,15 @@ describe('After the account is deleted', () => {
     expect(await rolesOn(org.id, again.id, org.admin.actor)).toEqual([]);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): when a user with a pending invitation deletes their account,
-  // the invitation stays in the organisation's list as INVITED with no invitee and no address — a row that points at
-  // nobody, which an admin has to cancel by hand. Legacy removed a deleted user's invitations with the user.
-  test.skip('a pending invitation does not outlive its invitee', async () => {
+  // Legacy removed a deleted user's invitations with the user. Holds on develop 3f4861a (2026-12-14): parking a user
+  // closes their open requests. On 78226a9 the invitation stayed INVITED with no invitee and no address.
+  test('a pending invitation does not outlive its invitee', async () => {
     const org = await newOrganization();
     const email = newEmail();
     await inviteEmail(org, email);
     const user = await registerTestUser({ email });
-    await convertedFor(org, user);
+    // Control: before the deletion the invitation is open, so the empty list below is the deletion's doing.
+    expect((await convertedFor(org, user)).state).toBe('INVITED');
 
     expect((await parkActor(user.id, ParkMode.Scrub, { session: user.session })).error).toBeUndefined();
     expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.state === 'INVITED')).toEqual([]);

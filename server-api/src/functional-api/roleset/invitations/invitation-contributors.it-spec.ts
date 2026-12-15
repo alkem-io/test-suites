@@ -181,7 +181,8 @@ describe('Invitations-flows', () => {
 
     const space = await spaceAs(as(user));
     expect(space?.can?.read).toBe(false);
-    expect(space?.membership ?? null).toBeNull();
+    // Since server-go #141 a non-member reads an empty membership (`roles: []`, as on the old platform), not null.
+    expect(space?.membership?.roles ?? []).toEqual([]);
   });
 
   test('should return ALREADY_MEMBER result, when sending invitation to a member', async () => {

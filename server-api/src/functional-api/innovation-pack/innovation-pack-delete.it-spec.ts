@@ -165,7 +165,7 @@ describe('Innovation pack - delete', () => {
       const owner = await platformUser('packdel-scrub', PlatformRole.FEATURE_BETA_TESTER);
       const pack = await newPackOn(owner.accountId, owner.actor);
 
-      expect(errorCode(await parkActor(owner.id, ParkMode.Scrub, owner.actor))).toBe(PhoenixErrorCode.CONFLICT);
+      expect(errorCode(await parkActor(owner.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect(await exists(pack)).toBe(true);
 
       expect((await deleteCatalogue(pack, owner.actor)).error).toBeUndefined();

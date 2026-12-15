@@ -1,6 +1,6 @@
 /**
  * The application state machine (roleset knowledge). Phoenix: `respondToRequest(id, event)`; the decider's events on
- * NEW are approve / reject, on REJECTED reopen / archive, none once APPROVED.
+ * NEW are approve / reject / cancel (cancel since server-go 9d5f345, 10 December 2026), on REJECTED reopen / archive, none once APPROVED.
  */
 import { registerTestUser, TestUser, updateSpaceSettings } from '@alkemio/tests-lib';
 import { TestScenarioFactory, type OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
@@ -26,7 +26,7 @@ describe('Lifecycle', () => {
     test.each`
       setEvent     | state         | nextEvents
       ${'REJECT'}  | ${'REJECTED'} | ${['archive', 'reopen']}
-      ${'REOPEN'}  | ${'NEW'}      | ${['approve', 'reject']}
+      ${'REOPEN'}  | ${'NEW'}      | ${['approve', 'cancel', 'reject']}
       ${'APPROVE'} | ${'APPROVED'} | ${[]}
     `(
       'should update application, when set event: "$setEvent" to state: "$state", nextEvents: "$nextEvents"',

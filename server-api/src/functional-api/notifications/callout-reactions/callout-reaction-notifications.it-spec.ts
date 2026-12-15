@@ -206,6 +206,8 @@ describe('Emission invariants (US1/US4)', () => {
 // PHOENIX GAP: push cannot be observed from the harness. Legacy counted publishes on the RabbitMQ push queue; Phoenix
 // has no such queue, core posts web-push straight to the endpoint of the subscription (notification.helpers.ts;
 // server docs/events-notifications-search.md, "Intake" step 6 and the delivery worker).
+// Re-checked 2026-12-14 on develop 3f4861a: still open; `PushSubscription` is still id, transport, status, userAgent
+// (notifications.graphql) and the schema has no count of pushes sent.
 describe('Push emission (US1, FR-012)', () => {
   test.skip('genuine new reaction publishes exactly one push per active subscription of the publisher', () => {});
   test.skip('swap does NOT publish a push (R-1 invariant holds for push channel)', () => {});
@@ -421,6 +423,8 @@ describe('Publisher-resolution chain (US4/FR-002)', () => {
   // own transaction and the notification is resolved from it later (server internal/app/post_poll.go `React`,
   // docs/events-notifications-search.md "Intake"); the legacy case did not fault the pipeline either, it only
   // asserted that a reaction succeeds, which 'US2-AS5' above asserts with every channel off.
+  // Re-checked 2026-12-14 on develop 3f4861a: still open; the schema and `ops` (internal/app/ops.go) give no way to
+  // stop or fault the notification intake from a spec.
   test.skip('US4-AS4 — reaction mutation succeeds even if notification infrastructure is unreachable (fire-and-forget)', () => {});
 });
 

@@ -13,7 +13,7 @@ export type MakeMaybe<T, K extends keyof T> = Omit<T, K> & {
 };
 export type MakeEmpty<
   T extends { [key: string]: unknown },
-  K extends keyof T
+  K extends keyof T,
 > = { [_ in K]?: never };
 export type Incremental<T> =
   | T
@@ -87,6 +87,8 @@ export type Activity = {
   actor: Maybe<Actor>;
   createdAt: Scalars["DateTime"]["output"];
   id: Scalars["UUID"]["output"];
+  /** The current comment or space update text, if available. */
+  messageText: Maybe<Scalars["String"]["output"]>;
   payload: Scalars["JSON"]["output"];
   space: Maybe<Space>;
   subject: Maybe<Node>;
@@ -193,6 +195,7 @@ export type Agent = Actor &
     keywords: Array<Scalars["String"]["output"]>;
     kind: AgentKind;
     knowledge: Maybe<Space>;
+    knowledgeContentsVisible: Maybe<Scalars["Boolean"]["output"]>;
     knowledgeDescription: Maybe<Scalars["String"]["output"]>;
     knowledgeKind: Maybe<Scalars["String"]["output"]>;
     links: Array<Link>;
@@ -457,6 +460,7 @@ export type Config = {
 };
 
 export type ConfigAuthentication = {
+  issuer: Maybe<Scalars["String"]["output"]>;
   kratosPublicUrl: Scalars["String"]["output"];
 };
 
@@ -503,6 +507,7 @@ export type ContributorsContent = {
   contributorDetails: Maybe<Array<ContributorDetail>>;
   contributors: Maybe<Array<Actor>>;
   counts: Maybe<Array<TypeCount>>;
+  selectedIds: Maybe<Array<Scalars["UUID"]["output"]>>;
   settings: Maybe<Scalars["JSON"]["output"]>;
 };
 
@@ -619,6 +624,7 @@ export type Document = Node & {
   can: DocumentCan;
   contentFile: Maybe<File>;
   contentVersion: Scalars["Int"]["output"];
+  createdBy: Maybe<Actor>;
   docType: DocType;
   draftExpiresAt: Maybe<Scalars["DateTime"]["output"]>;
   engine: Scalars["String"]["output"];
@@ -626,6 +632,7 @@ export type Document = Node & {
   id: Scalars["UUID"]["output"];
   offers: Array<MembershipRequest>;
   preview: Maybe<File>;
+  previewSettings: Maybe<PreviewSettings>;
   role: DocRole;
   saveServiceAvailable: Maybe<Scalars["Boolean"]["output"]>;
   updatePolicy: UpdatePolicy;
@@ -1062,6 +1069,7 @@ export type Mutation = {
   deleteLink: Node;
   deletePlan: Scalars["Boolean"]["output"];
   deletePost: DeleteResult;
+  deleteSpace: DeleteResult;
   deleteStage: Node;
   deleteTemplate: DeleteResult;
   detachFile: Node;
@@ -1107,6 +1115,7 @@ export type Mutation = {
   setPlatformRoles: Actor;
   setPlatformWellKnownVirtualContributor: PlatformWellKnownVirtualContributors;
   setPollStatus: Post;
+  setPostPublisher: Maybe<Post>;
   setPostStatus: Post;
   setPromotion: PromoteResult;
   setReferences: Node;
@@ -1232,11 +1241,13 @@ export type MutationCreateSpaceArgs = {
 
 export type MutationCreateTemplateArgs = {
   about?: InputMaybe<UpdateAboutInput>;
+  blueprint?: InputMaybe<Scalars["JSON"]["input"]>;
   handle?: InputMaybe<Scalars["String"]["input"]>;
   init?: InputMaybe<TemplateInitInput>;
   kind: TemplateKind;
   recursive?: InputMaybe<Scalars["Boolean"]["input"]>;
   scope: Scalars["UUID"]["input"];
+  settings?: InputMaybe<Scalars["JSON"]["input"]>;
   source?: InputMaybe<Scalars["UUID"]["input"]>;
 };
 
@@ -1261,6 +1272,10 @@ export type MutationDeletePlanArgs = {
 };
 
 export type MutationDeletePostArgs = {
+  id: Scalars["UUID"]["input"];
+};
+
+export type MutationDeleteSpaceArgs = {
   id: Scalars["UUID"]["input"];
 };
 
@@ -1472,6 +1487,12 @@ export type MutationSetPollStatusArgs = {
   post: Scalars["UUID"]["input"];
 };
 
+export type MutationSetPostPublisherArgs = {
+  id: Scalars["UUID"]["input"];
+  publishedAt?: InputMaybe<Scalars["DateTime"]["input"]>;
+  publishedBy?: InputMaybe<Scalars["UUID"]["input"]>;
+};
+
 export type MutationSetPostStatusArgs = {
   event: Scalars["String"]["input"];
   id: Scalars["UUID"]["input"];
@@ -1552,6 +1573,7 @@ export type MutationUpdateAgentArgs = {
   config?: InputMaybe<Scalars["JSON"]["input"]>;
   id: Scalars["UUID"]["input"];
   knowledge?: InputMaybe<Scalars["UUID"]["input"]>;
+  knowledgeContentsVisible?: InputMaybe<Scalars["Boolean"]["input"]>;
   listed?: InputMaybe<Scalars["Boolean"]["input"]>;
   searchVisibility?: InputMaybe<SearchVisibility>;
 };
@@ -1655,6 +1677,10 @@ export type Notification = {
   category: NotificationCategory;
   createdAt: Scalars["DateTime"]["output"];
   id: Scalars["UUID"]["output"];
+  /** The attachment kind for a message that carries media. */
+  messageMediaKind: Maybe<NotificationMessageMediaKind>;
+  /** The current comment or space update text, if available. */
+  messageText: Maybe<Scalars["String"]["output"]>;
   payload: Scalars["JSON"]["output"];
   readAt: Maybe<Scalars["DateTime"]["output"]>;
   state: NotificationState;
@@ -1698,6 +1724,33 @@ export type NotificationKindInfo = {
 
 export type NotificationKindInfoDebounceArgs = {
   channel: Scalars["String"]["input"];
+};
+
+export enum NotificationMessageMediaKind {
+  File = "FILE",
+  Image = "IMAGE",
+}
+
+export type NotificationRecipientFace = {
+  displayName: Maybe<Scalars["String"]["output"]>;
+  id: Scalars["UUID"]["output"];
+};
+
+export type NotificationRecipientResult = {
+  emailRecipients: Array<NotificationRecipientFace>;
+  endCursor: Maybe<Scalars["String"]["output"]>;
+  hasNextPage: Scalars["Boolean"]["output"];
+  inAppRecipients: Array<NotificationRecipientFace>;
+  pushRecipients: Array<NotificationRecipientFace>;
+  triggeredBy: Maybe<NotificationRecipientFace>;
+};
+
+export type NotificationRecipientsInput = {
+  context?: InputMaybe<Scalars["JSON"]["input"]>;
+  entityId: Scalars["UUID"]["input"];
+  purpose?: InputMaybe<Scalars["String"]["input"]>;
+  sourceKind: Scalars["String"]["input"];
+  triggeredBy?: InputMaybe<Scalars["UUID"]["input"]>;
 };
 
 export enum NotificationState {
@@ -1962,6 +2015,24 @@ export enum PostStatus {
   Published = "PUBLISHED",
 }
 
+export type PreviewCoordinates = {
+  height: Scalars["Float"]["output"];
+  width: Scalars["Float"]["output"];
+  x: Scalars["Float"]["output"];
+  y: Scalars["Float"]["output"];
+};
+
+export enum PreviewMode {
+  Auto = "AUTO",
+  Custom = "CUSTOM",
+  Fixed = "FIXED",
+}
+
+export type PreviewSettings = {
+  coordinates: Maybe<PreviewCoordinates>;
+  mode: PreviewMode;
+};
+
 export type PromoteResult = {
   id: Scalars["UUID"]["output"];
   promote: Scalars["Boolean"]["output"];
@@ -2008,7 +2079,9 @@ export type Query = {
   members: MemberConnection;
   /** Find actors eligible to read the room, filtered by display-name prefix. */
   mentionCandidates: ActorConnection;
+  myTasks: PostConnection;
   node: Maybe<Node>;
+  notificationRecipients: NotificationRecipientResult;
   notifications: NotificationConnection;
   plans: Array<Plan>;
   post: Maybe<Post>;
@@ -2104,8 +2177,19 @@ export type QueryMentionCandidatesArgs = {
   room: Scalars["UUID"]["input"];
 };
 
+export type QueryMyTasksArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+};
+
 export type QueryNodeArgs = {
   id: Scalars["UUID"]["input"];
+};
+
+export type QueryNotificationRecipientsArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  eventData: NotificationRecipientsInput;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
 export type QueryNotificationsArgs = {
@@ -2339,8 +2423,15 @@ export type SearchInput = {
 };
 
 export enum SearchResultType {
+  Callout = "CALLOUT",
+  CollaboraDocument = "COLLABORA_DOCUMENT",
+  Memo = "MEMO",
+  Organization = "ORGANIZATION",
+  Post = "POST",
   Space = "SPACE",
   Subspace = "SUBSPACE",
+  User = "USER",
+  Whiteboard = "WHITEBOARD",
 }
 
 export enum SearchVisibility {
@@ -2518,6 +2609,7 @@ export enum SpaceStatus {
 
 export type SpacesContent = {
   hasHiddenSpaces: Scalars["Boolean"]["output"];
+  selectedIds: Maybe<Array<Scalars["UUID"]["output"]>>;
   settings: Maybe<Scalars["JSON"]["output"]>;
   spaces: Array<Space>;
 };
@@ -2534,7 +2626,7 @@ export type Stage = {
 export type StageInput = {
   description?: InputMaybe<Scalars["String"]["input"]>;
   id?: InputMaybe<Scalars["UUID"]["input"]>;
-  name: Scalars["String"]["input"];
+  name?: InputMaybe<Scalars["String"]["input"]>;
   settings?: InputMaybe<Scalars["JSON"]["input"]>;
 };
 
@@ -2644,6 +2736,17 @@ export type TemplateDefault = {
   template: Maybe<Template>;
 };
 
+export type TemplateDocumentInitInput = {
+  blueprint?: InputMaybe<Scalars["JSON"]["input"]>;
+  displayName?: InputMaybe<Scalars["String"]["input"]>;
+  docType: DocType;
+  draft?: InputMaybe<Scalars["Boolean"]["input"]>;
+  file?: InputMaybe<Scalars["UUID"]["input"]>;
+  handle?: InputMaybe<Scalars["String"]["input"]>;
+  role?: InputMaybe<DocRole>;
+  sourceDocument?: InputMaybe<Scalars["UUID"]["input"]>;
+};
+
 export type TemplateEdge = {
   cursor: Scalars["String"]["output"];
   node: Template;
@@ -2651,6 +2754,7 @@ export type TemplateEdge = {
 
 export type TemplateInitInput = {
   choiceSet?: InputMaybe<TemplateChoiceSetInit>;
+  document?: InputMaybe<TemplateDocumentInitInput>;
   section?: InputMaybe<TemplateSectionInit>;
 };
 
@@ -2709,6 +2813,7 @@ export enum UpdatePolicy {
 
 export type UpdateTemplateInput = {
   about?: InputMaybe<UpdateAboutInput>;
+  blueprint?: InputMaybe<Scalars["JSON"]["input"]>;
   id: Scalars["UUID"]["input"];
   init?: InputMaybe<TemplateInitInput>;
   recursive?: InputMaybe<Scalars["Boolean"]["input"]>;
@@ -7654,6 +7759,34 @@ export type SetCurrentStageMutationVariables = Exact<{
 
 export type SetCurrentStageMutation = {
   setCurrentStage: { id: string; currentStage: { id: string } | null };
+};
+
+export type DeleteSpaceMutationVariables = Exact<{
+  id: Scalars["UUID"]["input"];
+}>;
+
+export type DeleteSpaceMutation = {
+  deleteSpace: {
+    deletedId: string;
+    parent:
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | { id: string }
+      | null;
+  };
 };
 
 export type DeletePreflightQueryVariables = Exact<{
@@ -26821,6 +26954,61 @@ export const SetCurrentStageDocument = {
   SetCurrentStageMutation,
   SetCurrentStageMutationVariables
 >;
+export const DeleteSpaceDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "DeleteSpace" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UUID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "deleteSpace" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: {
+                  kind: "Variable",
+                  name: { kind: "Name", value: "id" },
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "deletedId" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "parent" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<DeleteSpaceMutation, DeleteSpaceMutationVariables>;
 export const DeletePreflightDocument = {
   kind: "Document",
   definitions: [

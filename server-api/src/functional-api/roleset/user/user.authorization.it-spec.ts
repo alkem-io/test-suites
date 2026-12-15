@@ -84,10 +84,9 @@ describe('Verify ROLESET_ENTRY_ROLE_ASSIGN privilege', () => {
       expect(await entryPrivileges(baseScenario.space.id, user)).toEqual(myPrivileges);
     });
 
-    // PHOENIX DEFECT (RS-32; seen 2026-12-08 on develop 78226a9): with "allow subspace admins to invite members" on,
-    // the subspace admin still holds only APPLY on the parent — no INVITE. Same defect as the two skipped cases of
-    // roleset/invitations/invitation-subspace-admin.it-spec.ts (there `invite(parent, …)` answers FORBIDDEN).
-    test.skip.each`
+    // RS-32: with "allow subspace admins to invite members" on, the subspace admin holds INVITE on the parent. Holds
+    // since server-go 4ed73c9 (#106, 13 December 2026); a sub-subspace admin does not (row above).
+    test.each`
       user                       | myPrivileges
       ${TestUser.SUBSPACE_ADMIN} | ${['APPLY', 'INVITE']}
     `('User: "$user", should have privileges: "$myPrivileges" for space journey', async ({ user, myPrivileges }) => {
@@ -111,9 +110,9 @@ describe('Verify ROLESET_ENTRY_ROLE_ASSIGN privilege', () => {
       expect(await entryPrivileges(baseScenario.subspace.id, user)).toEqual(myPrivileges);
     });
 
-    // PHOENIX DEFECT (RS-32; seen 2026-12-08 on develop 78226a9): as on the top-level space above — the
-    // sub-subspace admin holds only APPLY on its parent although the parent lets its subspace admins invite.
-    test.skip.each`
+    // RS-32, as on the top-level space above: the sub-subspace admin holds INVITE on its parent (since server-go
+    // 4ed73c9, #106).
+    test.each`
       user                          | myPrivileges
       ${TestUser.SUBSUBSPACE_ADMIN} | ${['APPLY', 'INVITE']}
     `('User: "$user", should have privileges: "$myPrivileges" for subspace journey', async ({ user, myPrivileges }) => {

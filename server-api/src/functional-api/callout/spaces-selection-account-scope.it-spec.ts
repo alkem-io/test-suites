@@ -19,8 +19,10 @@
  * - the picker (legacy `accountSpaces`) is `spaces(filter: { accountOf: <host space> })`;
  * - a top-level space changes account with `transfer(id, account)`; a subspace leaves with `moveSpace`.
  *
- * PRODUCT RULING P24 (provisional, 2026-12-09): a spaces-collection callout holds "only the direct subspaces of its
- * own space"; "any space" was not chosen.
+ * PRODUCT RULING P24 (confirmed 2026-12-14): a spaces-collection callout holds "only the direct subspaces of its
+ * own space"; "any space" was not chosen. It stands for now: Product wants "any space" later, after UX work
+ * (PRODUCT-ISSUES P24). The ruling's words ("direct subspaces") and the spec (084: any space of the same account,
+ * case 4) differ; that was not settled in the second review and case 4 follows the spec.
  *
  * PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, no row in phoenix specs/000-domain-model/
  * functional-changes.md): the boundary is enforced when the collection is READ, not when the selection is WRITTEN.
@@ -97,6 +99,7 @@ beforeAll(async () => {
 
 describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [foreign]) answers without error.
+  // Issue: alkem-io/server-go#178 (filed 2026-12-14).
   test.skip('case 1 (AC4 / FR-003, create) — a foreign-account id is rejected and nothing is persisted', async () => {
     const id = await newCustomCollection([]);
 
@@ -107,6 +110,7 @@ describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   });
 
   // PHOENIX DEFECT against ruling P24 (file header): setReferences(post, "item", [hostL1, foreign]) answers without error.
+  // Issue: alkem-io/server-go#178 (filed 2026-12-14).
   test.skip('case 2 (AC4 / FR-003b, update) — a NEWLY ADDED foreign id is rejected and the stored list is unchanged', async () => {
     const id = await newCustomCollection([hostL1.id]);
 
@@ -201,6 +205,7 @@ describe('Spaces-collection CUSTOM selection — the account boundary', () => {
   // and the member then curates its selection with setReferences. CAL-04 / rights row W3: a Subspaces, Contributors
   // or Form callout is for admins only, "even where members may create callouts". With `allow_callouts: false` all
   // four kinds are refused FORBIDDEN, so the admin-only guard is missing, not the setting.
+  // Issue: alkem-io/server-go#174 (filed 2026-12-14).
   test.skip('case 8 (SEC-084-01, update) — a member cannot turn their own callout into a SPACES collection; the stored framing is unchanged', async () => {
     must(await updateSpaceSettings(host.id, { allow_callouts: true }, ADMIN), 'members may create callouts');
     // Control: the member creates a callout of their own.

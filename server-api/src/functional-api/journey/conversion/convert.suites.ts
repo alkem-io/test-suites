@@ -193,7 +193,8 @@ export const describePromotion = (title: string) =>
         const { member, lead, admin, invitee } = world.people;
         expect(rolesAfter.get(member.id)).toEqual(['member']);
         expect(rolesAfter.get(lead.id)).toEqual(['lead', 'member']);
-        expect(rolesAfter.get(admin.id)).toEqual(['admin', 'member']);
+        // The admin also administers the sub-subspace below, which gives `inviter` on the space above it (RS-32; server-go #106).
+        expect(rolesAfter.get(admin.id)).toEqual(['admin', 'inviter', 'member']);
         expect(rolesAfter.get(world.organization!.id)).toEqual(['member']);
         // Nobody else changed either; only the invitee's open invitation is gone.
         expect(without(rolesAfter, invitee.id)).toEqual(without(rolesBefore, invitee.id));
@@ -270,9 +271,10 @@ export const describePromotion = (title: string) =>
       });
 
       // JRN-35: "It keeps its URL name (with a number added when the name is taken)".
-      // PRODUCT RULING P11 (provisional, 2026-12-09): "The promotion goes through and the name gets a number (-1, -2)."
+      // PRODUCT RULING P11 (confirmed 2026-12-14): "The promotion goes through and the name gets a number (-1, -2)."
       // PHOENIX DEFECT against the ruling (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): Phoenix refuses the promotion with CONFLICT when a
       // top-level space already has the URL name; no ledger row covers it.
+      // Issue: alkem-io/server-go#176 (filed 2026-12-14).
       test.skip('a promotion whose URL name is taken at the top level succeeds with a numbered name', async () => {
         const adminAccount = (await TestUserManager.user(ADMIN)).accountId;
         const w = await buildWorld('promote-L1', { community: false });

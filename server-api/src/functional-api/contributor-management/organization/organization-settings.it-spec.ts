@@ -21,6 +21,8 @@ import {
   VerificationEvent,
   type TestUserAccount,
 } from '@alkemio/tests-lib';
+import { newOrganization as newOrganizationWithAdmin, personIn } from '../../roleset/_support/organizations';
+import { readNotificationPrefs, updateNotificationPrefs, type NotificationPrefs } from '../../push-notifications/push-notifications.request.params';
 
 const uid = () => `orgset${UniqueIDGenerator.getID()}`.toLowerCase();
 
@@ -42,6 +44,45 @@ const writeSettings = async (id: string, change: Record<string, unknown>, actor:
 const verify = async (id: string) => {
   expect((await setOrganizationVerification(id, VerificationEvent.Request, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
   expect((await setOrganizationVerification(id, VerificationEvent.Verify, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
+};
+
+/**
+ * An associate who holds no admin or owner role tries `change` on the organisation's settings: refused, nothing
+ * changes; the organisation's admin then makes the very same write (so the missing role is what was in the way).
+ */
+const associateIsRefused = async (pick: (settings: Record<string, any>) => unknown, change: (settings: Record<string, any>) => Record<string, unknown>) => {
+  const org = await newOrganizationWithAdmin();
+  const associate = await personIn(org, 'orgset-associate');
+  expect(await readRolesOf(org.id, associate.id, TestUser.GLOBAL_ADMIN)).toEqual(['associate']);
+  const before = await settingsOf(org.id);
+
+  const refused = await writeSettings(org.id, change(before), associate.actor);
+
+  expect(errorCode(refused)).toBe(PhoenixErrorCode.FORBIDDEN);
+  expect(await settingsOf(org.id)).toEqual(before);
+
+  const byAdmin = await writeSettings(org.id, change(before), org.admin.actor);
+  expect(byAdmin.error, JSON.stringify(byAdmin.error)).toBeUndefined();
+  expect(pick(await settingsOf(org.id))).toBe(!pick(before));
+};
+
+/** A new user's own choices for `purposes` switch all channels off and on again; what is stored reads back. */
+const ALL_ON = { email: true, inapp: true, push: true };
+const ALL_OFF = { email: false, inapp: false, push: false };
+const only = (prefs: NotificationPrefs, purposes: string[]) => Object.fromEntries(purposes.map(p => [p, prefs[p]]));
+const roundTrip = async (purposes: string[]) => {
+  const user = await registerTestUser({ prefix: 'orgset-notif' });
+  const self = { session: user.session };
+  const all = (channels: typeof ALL_ON) => Object.fromEntries(purposes.map(p => [p, channels]));
+  // The row next to them keeps its value through both writes.
+  const neighbour = 'mention';
+  const neighbourBefore = (await readNotificationPrefs(user.id, self))[neighbour];
+
+  expect(only(await readNotificationPrefs(user.id, self), purposes), 'default').toEqual(all(ALL_ON));
+  expect(only(await updateNotificationPrefs(user.id, all(ALL_OFF), self), purposes), 'off').toEqual(all(ALL_OFF));
+  expect(only(await readNotificationPrefs(user.id, self), purposes), 'off, read again').toEqual(all(ALL_OFF));
+  expect(only(await updateNotificationPrefs(user.id, all(ALL_ON), self), purposes), 'on').toEqual(all(ALL_ON));
+  expect((await readNotificationPrefs(user.id, self))[neighbour]).toEqual(neighbourBefore);
 };
 
 const userAt = (domain: string) => registerTestUser({ email: `${uid()}@${domain}` });
@@ -196,13 +237,21 @@ describe('Organization settings — allowSpaceInvitations (061)', () => {
     expect(settings.membership.allow_space_invitations).toBe(false);
   });
 
-  // The legacy case needs an associate without a manager role; adding an associate by an admin is not ported yet.
-  test.skip('an ASSOCIATE with no manager credential cannot update organization settings', () => {});
+  test('an ASSOCIATE with no manager credential cannot update organization settings', async () => {
+    await associateIsRefused(
+      s => s.membership.allow_space_invitations,
+      s => ({ membership: { ...s.membership, allow_space_invitations: !s.membership.allow_space_invitations } })
+    );
+  });
 });
 
-// Not ported: the notification setting rows are covered by the notifications specs.
-describe.skip('User notification settings — organisation invited to a Space (US2-AS6)', () => {
-  test.skip('adminSpaceCommunityInvitation round-trips off then on', () => {});
+// Phoenix: a user's notification choices are one map purpose → { email, inapp, push } (`notification_prefs`); the
+// legacy row `organization.adminSpaceCommunityInvitation` is the purpose `organization_invited_to_space`. The writes
+// are made by a throwaway user on itself, never a shared persona.
+describe('User notification settings — organisation invited to a Space (US2-AS6)', () => {
+  test('adminSpaceCommunityInvitation round-trips off then on', async () => {
+    await roundTrip(['organization_invited_to_space']);
+  });
 });
 
 // CM-40
@@ -231,11 +280,31 @@ describe('Organization settings — allowApplications (062, US5-AS4/US6-AS1)', (
     expect(settings.allow_applications).toBe(false);
   });
 
-  test.skip('an ASSOCIATE with no manager credential cannot update allowApplications (US5-AS4 API half)', () => {});
+  test('an ASSOCIATE with no manager credential cannot update allowApplications (US5-AS4 API half)', async () => {
+    await associateIsRefused(
+      s => s.allow_applications,
+      s => ({ allow_applications: !s.allow_applications })
+    );
+  });
 });
 
-// Not ported: the notification setting rows are covered by the notifications specs.
-describe.skip('User notification settings — the five new associate rows (062, US6-AS1/AS3)', () => {
-  test.skip('the five rows read on by default and round-trip off then on', () => {});
+// The five legacy rows and their Phoenix purposes: user.membership.organizationAssociateInvitationReceived,
+// user.membership.organizationAssociateApplicationDecided, organization.adminAssociateInvitationResponse,
+// organization.adminAssociateApplicationReceived, organization.adminAssociateJoined.
+describe('User notification settings — the five new associate rows (062, US6-AS1/AS3)', () => {
+  test('the five rows read on by default and round-trip off then on', async () => {
+    await roundTrip([
+      'user_membership_organization_associate_invitation_received',
+      'user_membership_organization_associate_application_decided',
+      'organization_admin_associate_invitation_response',
+      'organization_associate_application',
+      'organization_admin_associate_joined',
+    ]);
+  });
+
+  // Not a Phoenix matter (re-checked 2026-12-14 on develop 3f4861a): the legacy case strips the five keys from the
+  // stored row with SQL to prove a load-time backstop of the old server. Specs here do not touch the database, and
+  // Phoenix stores only the choices a user made — a purpose without a stored choice reads its registry default, which
+  // the case above proves for a user who never chose ('read on by default').
   test.skip('a user row SQL-stripped of the five keys reads all-on (@AfterLoad backstop, US6-AS3)', () => {});
 });

@@ -71,18 +71,20 @@ describe('Update user', () => {
     expect(await phoneOf(user.id, self)).toEqual('111');
   });
 
-  // PRODUCT RULING P26 (provisional, 2026-12-09): "At most 128 characters, as today"; 32 for the phone was not chosen.
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a phone of 129 characters is stored. CM-05 limits the
-  // phone to 128 characters ("A longer value is refused"); the rule is itself open (Q-CM-05) and no row of
-  // functional-changes.md lifts the limit. A display name of 129 characters is refused (VALIDATION) on the same call.
-  test.skip('a phone longer than 128 characters is refused', async () => {
+  // Product decision 2026-12-14 (page entry V2): "Keep what the server does now. The phone-number limit in ruling
+  // P26 is dropped." — a phone number longer than 128 characters is stored. (Before: P26, provisional, kept CM-05's
+  // "at most 128 … a longer value is refused", and this case expected VALIDATION for 129.) CM-05 still names the
+  // phone among the 128-character fields.
+  // Boundary value analysis on the dropped limit: 128 and 129 are both stored, whole.
+  test('a phone longer than 128 characters is stored', async () => {
     const self = { session: user.session };
     expect((await updateActor(user.id, { fields: { phone: '1'.repeat(128) } }, self)).error).toBeUndefined();
-
-    const res = await updateActor(user.id, { fields: { phone: '1'.repeat(129) } }, self);
-
-    expect(errorCode(res)).toBe('VALIDATION');
     expect(await phoneOf(user.id, self)).toEqual('1'.repeat(128));
+
+    const res = await updateActor(user.id, { fields: { phone: '2'.repeat(129) } }, self);
+
+    expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+    expect(await phoneOf(user.id, self)).toEqual('2'.repeat(129));
   });
 
   test('should update user and be available in "users" query', async () => {

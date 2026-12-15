@@ -67,6 +67,7 @@ describe('Conversation-message notifications — negative matrix', () => {
   // server-go migrations/0001_initial.up.sql, read back from config.notificationKinds). The case needs two such
   // windows, about 42 minutes. Written in full and never run: unverified against the server.
   describe('Removed member stops receiving — membership re-read at send time (US2-AS4)', () => {
+    // NEVER ENABLE (QA lead, 2026-12-14): the wait is far too long for any run. Leave it out of bulk unskip runs too.
     test.skip('C receives one email while a member, zero more once removed', async () => {
       const [owner, stays, c] = await Promise.all(['Gowner', 'Gstays', 'Cremoved'].map(named));
       await mailMe(stays, c);
@@ -104,6 +105,8 @@ describe('Conversation-message notifications — negative matrix', () => {
   // web-push itself to the `https` endpoint of the subscription, there is no queue and no count of pushes sent
   // (messaging.support.ts). The e-mail twin of the rule — a recipient with the channel off gets no mail while another
   // gets theirs — is "direct message produces … no email" in conversation-messages-positive.it-spec.ts.
+  // Re-checked 2026-12-14 on develop 3f4861a: still open; `PushSubscription` is still id, transport, status,
+  // userAgent and the schema has no count of pushes sent.
   describe('A disabled channel produces zero emits for that channel while others proceed (US2-AS5)', () => {
     test.skip('B (push disabled) gets no push while C (default) still does', () => {});
   });
@@ -113,5 +116,7 @@ describe('Conversation-message notifications — negative matrix', () => {
   // server leaves out a sender of type `virtual_contributor` or `agent` (chatParticipants in
   // internal/kind/notification_chat.go); nothing in this suite proves it. Legacy delegated the case to the
   // guidance-bot suite, which has no Phoenix twin.
+  // Re-checked 2026-12-14 on develop 3f4861a: still open; the local stack (compose project server-go-local) runs no
+  // engine, and the sender check is unchanged (internal/kind/notification_chat.go:111).
   test.skip('VC/guidance-bot sender produces zero notifications (US4-AS1) — delegated, not fabricated here', () => {});
 });

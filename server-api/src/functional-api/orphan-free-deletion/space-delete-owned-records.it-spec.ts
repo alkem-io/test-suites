@@ -23,13 +23,90 @@
  * `group-a-delete-owned-records.it-spec.ts`.
  */
 
-// PHOENIX GAP (whole file; seen 2026-12-08 on develop 78226a9): a space cannot be deleted through Phoenix's API. Sent
-// `mutation { deleteSpace(id: …) { deletedId } }` as the platform admin: HTTP 422, code VALIDATION — the field is not
-// in the schema, and no archive / retire mutation exists either; only `deletePreflight(id)`, a read that lists what
-// would block a delete. No body is written: there is no operation to call. When the delete lands, the API half of the
-// oracle is `expectGone` on the space, its stages, posts and files (as GA-5 and GA-7 do for templates and packs).
-describe('Orphan-free deletion - spaces (server#6614)', () => {
-  test.skip('SD-1 - deleting a space deletes its actor profile and storage bucket', () => {});
+/*
+ * Phoenix: there are no profile, storage-bucket or authorization-policy records. A space owns its flow states, its
+ * callouts with their comment rooms, and the files uploaded for it; the oracle is the group A one
+ * (`_support/owned-records.ts`): every owned record the admin could read before the delete reads as null afterwards.
+ * The API only: the store half of that oracle (`expectNoLiveDescendants`) is not used here.
+ *
+ * Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: no `deleteSpace` in the schema, HTTP 422). Re-checked 2026-12-14
+ * on develop 3f4861a: `deleteSpace(id)` is served (FC-R1 preflight, FC-R2; phoenix specs/025-space-deletion).
+ */
+import { readFileSync } from 'node:fs';
+import nodePath from 'node:path';
+import { downloadFile, PostKind, readFiles, readPost, readSpace, readSpacePosts, TestUser, TestUserManager, UniqueIDGenerator, uploadFile } from '@alkemio/tests-lib';
+import { createCallout, createResponse, must } from '@functional-api/callout/phoenix-posts.helpers';
+import { newSpace } from '@functional-api/journey/conversion/move.support';
+import { expectGone, expectReadable } from './_support/owned-records';
+import { deleteSpace } from '@functional-api/journey/space/space.request.params';
 
-  test.skip('SD-2 - deleting a space whose bucket holds a document succeeds and removes the document policy and file', () => {});
+const ADMIN = TestUser.GLOBAL_ADMIN;
+const PDF = readFileSync(nodePath.join(__dirname, '..', 'storage', 'files-to-upload', 'doc.pdf'));
+const uniqueId = UniqueIDGenerator.getID();
+const tag = (what: string) => `ofd-${what}-${uniqueId}`;
+
+const dedicatedSpace = async () => newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
+
+const stageIdsOf = async (spaceId: string): Promise<string[]> =>
+  ((must(await readSpace(spaceId, ADMIN), 'read space').node as any)?.stages ?? []).map((stage: { id: string }) => stage.id);
+
+const roomOf = async (postId: string): Promise<string> => {
+  const room = (must(await readPost(postId, ADMIN), 'read post').post as any)?.room?.id;
+  expect(room, `post ${postId} owns a room`).toBeTruthy();
+  return room;
+};
+
+const calloutIdsOn = async (spaceId: string, stage: string): Promise<string[]> =>
+  must(await readSpacePosts({ space: spaceId, stage }, ADMIN), `posts of ${spaceId}`).spacePosts.edges.map(edge => edge.node.id);
+
+const fileIdsOf = async (spaceId: string): Promise<string[]> =>
+  (must(await readFiles(spaceId, ADMIN), `files of ${spaceId}`) as any).files.edges.map((edge: { node: { id: string } }) => edge.node.id);
+
+describe('Orphan-free deletion - spaces (server#6614)', () => {
+  test('SD-1 - deleting a space deletes its actor profile and storage bucket', async () => {
+    const space = await dedicatedSpace();
+    const callout = await createCallout(space.id, { displayName: tag('callout'), responseKind: PostKind.TEXT }, ADMIN);
+    const response = await createResponse(callout.id, { displayName: tag('response') }, ADMIN);
+    const owned = [space.id, callout.id, await roomOf(callout.id), response.id, await roomOf(response.id)];
+    await expectReadable(owned);
+    // A flow state is not a node of its own: it is read through its space, here as the state the callout is on.
+    const [firstState] = await stageIdsOf(space.id);
+    expect(await calloutIdsOn(space.id, firstState)).toContain(callout.id);
+
+    const deleted = await deleteSpace(space.id);
+
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data!.deleteSpace.deletedId).toBe(space.id);
+    await expectGone(owned, 'deleted space');
+    // The state lists nothing any more: the read is refused (FORBIDDEN on 2026-12-14, where `files` says NOT_FOUND).
+    const onState = await readSpacePosts({ space: space.id, stage: firstState }, ADMIN);
+    expect(onState.error?.errors[0].code).toMatch(/^(FORBIDDEN|NOT_FOUND)$/);
+    expect(onState.data).toBeUndefined();
+    // The space no longer answers as a place to list files for (its storage went with it).
+    expect((await readFiles(space.id, ADMIN)).error?.errors[0].code).toBe('NOT_FOUND');
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a PDF was uploaded for a space, the space was deleted with
+  // `deleteSpace(id)` (answered the deleted id; the space, its states and its callout read null afterwards), and
+  // `GET /api/files/<the file>` as the uploading platform admin still answered 200 with the bytes. The rule (SD-2;
+  // legacy: the document reads 404 after the delete) and the signed design (S19-DELETE-TOMBSTONE "purge the content";
+  // phoenix specs/025-space-deletion FR-006 "delete file rows ... while retaining all blob bytes") remove the file
+  // with the space. No FC row keeps a deleted space's files served.
+  test.skip('SD-2 - deleting a space whose bucket holds a document succeeds and removes the document policy and file', async () => {
+    const space = await dedicatedSpace();
+    const callout = await createCallout(space.id, { displayName: tag('doc-callout') }, ADMIN);
+    const file = await uploadFile({ owner: space.id, mime: 'application/pdf', content: PDF, fileName: 'doc.pdf', destination: 'inline', displayName: 'doc.pdf' } as any, ADMIN);
+    expect(await fileIdsOf(space.id)).toEqual([file.id]);
+    expect((await downloadFile(file.id, ADMIN)).status).toBe(200);
+    await expectReadable([space.id, callout.id]);
+
+    // Risk 3: a space that holds a file must not block the delete.
+    const deleted = await deleteSpace(space.id);
+
+    expect(deleted.error, JSON.stringify(deleted.error)).toBeUndefined();
+    expect(deleted.data!.deleteSpace.deletedId).toBe(space.id);
+    await expectGone([space.id, callout.id], 'deleted space holding a file');
+    expect((await readFiles(space.id, ADMIN)).error?.errors[0].code).toBe('NOT_FOUND');
+    expect((await downloadFile(file.id, ADMIN)).status).toBe(404);
+  });
 });

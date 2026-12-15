@@ -1,10 +1,13 @@
 import {
+  agentBlueprint,
   convertAgentKnowledge,
   createAgent,
   createPost,
   deletePost,
   execute,
+  movePost,
   PlatformRole,
+  postBlueprint,
   PostKind,
   readPost,
   TestUser,
@@ -13,9 +16,9 @@ import {
   updatePost,
   type GraphqlActor,
 } from '@alkemio/tests-lib';
-import { platformUser } from '../../_support/platform-users';
+import { platformUser, type Person } from '../../_support/platform-users';
 import { newSpace, type SpaceRef } from '../../journey/conversion/move.support';
-import { createCallout, createFormPostRaw, formDefinition, must, spacePostsOf } from '../phoenix-posts.helpers';
+import { createCallout, createFormPostRaw, formDefinition, formPolicy, must, spacePostsOf } from '../phoenix-posts.helpers';
 import { CalloutFramingType, createCalloutOnCalloutsSet, updateCallout } from '../callouts.request.params';
 import {
   createFormCallout,
@@ -43,12 +46,12 @@ import { TestScenarioConfig, TestScenarioFactory, OrganizationWithSpaceModel } f
  * `templates/callout/poll-form-callout-templates.it-spec.ts` and
  * `templates/space/space-templates-poll-form.it-spec.ts`.
  *
- * Phoenix (re-checked 2026-12-08 on develop 78226a9): a FORM callout is a post of kind `form`
+ * Phoenix (re-checked 2026-12-14 on develop 3f4861a): a FORM callout is a post of kind `form`
  * (form.request.params.ts). What runs: who may create it, that the kind is fixed, the two template carriers
- * (`createTemplate(scope, kind: POST | SPACE, source)` copies a Form with its questions — R25) and the refusal to
- * convert a virtual contributor's space into a knowledge base while it holds a Form. What stays skipped, each with
- * its reason beside it: seeding a knowledge base, adding to an existing knowledge base (its id is not served),
- * a create-subspace request carrying callouts, and moving a post to another space.
+ * (`createTemplate(scope, kind: POST | SPACE, source)` copies a Form with its questions — R25), seeding a knowledge
+ * base at creation, moving a callout to another space, and the refusal to convert a virtual contributor's space
+ * into a knowledge base while it holds a Form. What stays skipped, each with its reason beside it: adding to an
+ * existing knowledge base (its id is not served) and a create-subspace request carrying callouts.
  */
 
 const uniqueId = UniqueIDGenerator.getID();
@@ -95,6 +98,28 @@ const createTemplateFrom = (scope: string, kind: 'POST' | 'SPACE', source: strin
 const KNOWLEDGE = 'query KnowledgeOfAgent($id: UUID!) { node(id: $id) { ... on Agent { knowledgeKind knowledge { id } } } }';
 
 /** What a virtual contributor uses as knowledge, as `actor` reads it. */
+const CREATE_AGENT = `mutation CreateAgentWithKnowledge($account: UUID!, $blueprint: JSON!) {
+  createAgent(account: $account, blueprint: $blueprint) { node { id } }
+}`;
+
+/**
+ * A virtual contributor created with its own knowledge base and the given callouts in it: the creation request
+ * carries them as post blueprints (`data.posts` of the one node; phoenix internal/app/agent_create.go).
+ */
+const createAgentWithKnowledge = (account: string, displayName: string, posts: ReturnType<typeof postBlueprint>[], actor: GraphqlActor) => {
+  const blueprint = agentBlueprint({ displayName, knowledgeSource: 'owned' });
+  const [node] = blueprint.nodes as any[];
+  return execute<any, any>(CREATE_AGENT as any, { account, blueprint: { ...blueprint, nodes: [{ ...node, data: { ...node.data, posts } }] } }, actor);
+};
+
+const HOSTED_AGENTS = 'query HostedAgentsOfUser($id: UUID!) { node(id: $id) { ... on User { hosted { agents { id about { displayName } } } } } }';
+
+/** The display names of the virtual contributors a user hosts, as the user reads them. */
+const hostedAgentNames = async (owner: Person): Promise<string[]> =>
+  must(await execute<any, any>(HOSTED_AGENTS as any, { id: owner.id }, owner.actor), 'hosted agents').node.hosted.agents.map(
+    (agent: { about: { displayName: string } }) => agent.about.displayName
+  );
+
 const knowledgeOf = async (agentId: string, actor: GraphqlActor): Promise<{ knowledgeKind: string; knowledge: { id: string } | null } | null> =>
   must(await execute<any, any>(KNOWLEDGE as any, { id: agentId }, actor), 'agent knowledge').node;
 
@@ -105,7 +130,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // PHOENIX GAP: spaces cannot be deleted (no-op).
   await TestScenarioFactory.cleanUpBaseScenario(baseScenario);
 });
 
@@ -190,11 +214,52 @@ describe('Form placement — the framing kind is fixed', () => {
 });
 
 describe('Form placement — carriers that build framings (only templates accept a FORM, R25)', () => {
-  // PHOENIX GAP, seen 2026-12-08 on develop 78226a9: a knowledge base cannot be seeded. createAgent takes a blueprint
-  // of one node (the virtual contributor); a blueprint that adds a post under the agent, or a knowledge_base node
-  // with a post, answers VALIDATION for a text post as well, so the FORM refusal has no control.
-  test.skip('a virtual contributor knowledge base cannot be seeded with a FORM callout', () => {});
-  test.skip('positive control: the same knowledge base is created with a NONE callout', () => {});
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: a knowledge base could not be seeded). Re-checked 2026-12-14
+  // on develop 3f4861a: createAgent with `knowledge_source: owned` takes the callouts of the new knowledge base as
+  // post blueprints in `data.posts` (phoenix internal/app/agent_create.go createContributorKnowledge).
+  describe('a knowledge base seeded at creation', () => {
+    let owner: Person;
+
+    beforeAll(async () => {
+      owner = await platformUser('form-guard-seed', PlatformRole.FEATURE_VC_CAMPAIGN);
+    });
+
+    test('a virtual contributor knowledge base cannot be seeded with a FORM callout', async () => {
+      const displayName = uid('form-kb-form-');
+      const form = postBlueprint({
+        displayName: uniqueFormName('kb-seed'),
+        description: 'Form',
+        kind: PostKind.FORM,
+        responseKind: PostKind.FORM_RESPONSE,
+        data: { response_defaults: { questions: formDefinition(ONE_QUESTION) } },
+        responsePolicy: formPolicy({}),
+      });
+
+      const result = await createAgentWithKnowledge(owner.accountId, displayName, [form], owner.actor);
+
+      expect(errorCode(result)).toBe('VALIDATION');
+      expect(result.data?.createAgent).toBeUndefined();
+      // Nothing was created: the refusal is of the whole request.
+      expect(await hostedAgentNames(owner)).not.toContain(displayName);
+      // The refusal names no reason ("invalid"), so the same blueprint is shown to be a valid Form: a space takes it.
+      const inSpace = await createPost({ parent: spaceSetId(), displayName: '', blueprint: form, publish: true }, ADMIN);
+      expect(inSpace.error, JSON.stringify(inSpace.error)).toBeUndefined();
+      expect(await kindOf(inSpace.data!.createPost.node.id)).toBe('form');
+    });
+
+    test('positive control: the same knowledge base is created with a NONE callout', async () => {
+      const displayName = uid('form-kb-none-');
+      const plain = postBlueprint({ displayName: uid('kb-none-'), kind: PostKind.TEXT });
+
+      const result = await createAgentWithKnowledge(owner.accountId, displayName, [plain], owner.actor);
+
+      expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+      const agentId = result.data.createAgent.node.id;
+      expect(agentId).toBeDefined();
+      expect((await knowledgeOf(agentId, owner.actor))?.knowledgeKind).toBe('knowledge_base');
+      expect(await hostedAgentNames(owner)).toContain(displayName);
+    });
+  });
 
   // PHOENIX DEFECT (candidate, needs a ruling), seen 2026-12-08 on develop 78226a9: the knowledge base of a virtual
   // contributor cannot be addressed. `Agent.knowledge` answers null for the owner and for a platform admin as soon as
@@ -258,16 +323,42 @@ describe('Form placement — carriers that build framings (only templates accept
   // PHOENIX GAP, seen 2026-12-08 on develop 78226a9: no create-subspace request carries callouts. createSpace takes a
   // space blueprint of one root space; a blueprint with a post under it answers VALIDATION ("blueprint.nodes: one
   // root space") for a text post as well as for a Form, so the FORM refusal has no control.
+  // Re-checked 2026-12-14 on develop 3f4861a: still open — createSpace with a space node and a text post under it
+  // answered VALIDATION "blueprint.nodes: one root space" (internal/app/space_create.go suppliedSpaceRoot).
   test.skip('a subspace cannot be created with a FORM callout in its request', () => {});
   test.skip('positive control: a subspace is created with a NONE callout in its request', () => {});
 });
 
 describe('Form placement — moving callouts', () => {
-  // PHOENIX GAP, seen 2026-12-08 on develop 78226a9: `movePost(id, parent: <another space>)` answers UNAVAILABLE for
-  // a platform admin and FORBIDDEN for a Platform Resource Admin, for a plain text post moved from a subspace to its
-  // parent space. With no post that moves, the FORM refusal (CAL-50) is not discriminating.
-  test.skip('a FORM callout cannot be transferred and stays where it was', () => {});
-  test.skip('positive control: a NONE callout moves between the same two sets', () => {});
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: `movePost(id, parent: <another space>)` answered UNAVAILABLE).
+  // Re-checked 2026-12-14 on develop 3f4861a: a move to another space is served and refuses a Form by name (CAL-50;
+  // phoenix internal/app/post_write.go admitPostTransfer -> ErrPostFormTransfer, extensibility.md "Cross-space post
+  // transfer (L109)").
+  let form: FormCallout;
+  let plainCalloutId: string;
+  const idsIn = async (spaceId: string) => (await spacePostsOf(spaceId, ADMIN)).map(post => post.id);
+
+  beforeAll(async () => {
+    form = await createFormCallout(subspaceSetId(), { displayName: uniqueFormName(`transfer-${uniqueId}`) });
+    plainCalloutId = (await createCallout(subspaceSetId(), { displayName: `plain-transfer-${uniqueId}`, kind: PostKind.TEXT }, ADMIN)).id;
+  });
+
+  test('a FORM callout cannot be transferred and stays where it was', async () => {
+    const result = await movePost(form.calloutId, { parent: spaceSetId() }, ADMIN);
+
+    expect(errorCode(result)).toBe('VALIDATION');
+    expect(result.error?.errors[0].message).toBe('a callout with a Form cannot be transferred');
+    expect(await idsIn(subspaceSetId())).toContain(form.calloutId);
+    expect(await idsIn(spaceSetId())).not.toContain(form.calloutId);
+  });
+
+  test('positive control: a NONE callout moves between the same two sets', async () => {
+    const result = await movePost(plainCalloutId, { parent: spaceSetId() }, ADMIN);
+
+    expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+    expect(await idsIn(spaceSetId())).toContain(plainCalloutId);
+    expect(await idsIn(subspaceSetId())).not.toContain(plainCalloutId);
+  });
 });
 
 describe('Form placement — spaces holding a FORM callout', () => {

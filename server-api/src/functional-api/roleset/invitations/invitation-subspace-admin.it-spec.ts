@@ -41,10 +41,12 @@ describe('Subspace admin invitations - allowSubspaceAdminsToInviteMembers', () =
       expect((await updateSpaceSettings(baseScenario.space.id, { subspace_invites: true }, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
     });
 
-    // PHOENIX DEFECT (RS-32, RS-07): with the parent's subspace_invites on (updateSpace answers settings
-    // {subspace_invites: true}), the admin of its subspace still reads can.invite=false on the parent and
-    // invite(parent, …) as that admin answers FORBIDDEN (core log: "invite invite on <parent>: forbidden"); local stack
-    // 2026-12-03.
+    // RS-32 / RS-07 itself is fixed (server-go 4ed73c9, #106): the invitation by e-mail is now SENT. The case still
+    // fails, on its last-but-one line.
+    // PHOENIX DEFECT or a missing wait — not decided (seen 2026-12-14 on develop 3f4861a): read right after the address
+    // registers, the e-mail invitation is still INVITED (expected none, got 1). Phoenix converts an e-mail invitation
+    // in the background (see roleset/associates/organization-email-invitation-registration.it-spec.ts, which waits
+    // for it); this body reads once and at once.
     test.skip('subspace admin can invite an external user to parent space', async () => {
       const email = newEmail();
       const res = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [], [email], message, [], TestUser.SUBSPACE_ADMIN);
@@ -60,11 +62,9 @@ describe('Subspace admin invitations - allowSubspaceAdminsToInviteMembers', () =
       expect(after.invitations.filter(i => i.actor?.id === userId && i.state === RequestState.Invited)).toHaveLength(1);
     });
 
-    // PHOENIX DEFECT (RS-32, RS-07): with the parent's subspace_invites on (updateSpace answers settings
-    // {subspace_invites: true}), the admin of its subspace still reads can.invite=false on the parent and
-    // invite(parent, …) as that admin answers FORBIDDEN (core log: "invite invite on <parent>: forbidden"); local stack
-    // 2026-12-03.
-    test.skip('subspace admin can invite a platform user to parent space', async () => {
+    // Holds since server-go 4ed73c9 (#106, 13 December 2026); before, RS-32 / RS-07: the invitation was FORBIDDEN.
+    // The control is the "flag = false" block below, where the same admin is refused.
+    test('subspace admin can invite a platform user to parent space', async () => {
       const user = await registerTestUser({ prefix: 'sub-admin-invitee' });
 
       const res = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [user.id], [], message, [], TestUser.SUBSPACE_ADMIN);

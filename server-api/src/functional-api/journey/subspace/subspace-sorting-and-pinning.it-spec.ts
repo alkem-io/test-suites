@@ -12,7 +12,7 @@ import { OrganizationWithSpaceModel, TestScenarioConfig, TestScenarioFactory } f
 // Phoenix: pinSubspace(id, pinned) (the parent is implied), reorderSubspaces(parent, ids), and the sort mode is the
 // `sort_mode` key of the space's settings JSON ('alphabetical' | 'custom'). The subspace list is read with
 // `spaces(filter: { parent })` (subspacesOf) because the inline `Space.subspaces` answers [] (see the params).
-// PHOENIX GAP: spaces cannot be deleted, so nothing is torn down.
+// The Spaces are deleted when the file ends (setupTests.ts).
 const settingsOf = async (id: string) => (await readSpaceNode(id))?.settings as Record<string, unknown> | undefined;
 
 const uniqueId = UniqueIDGenerator.getID();

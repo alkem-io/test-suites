@@ -10,7 +10,7 @@
  * Phoenix: `parkActor(id, SCRUB)` deletes for good; `parkActor(id, KEPT)` parks with the data kept. Signed change
  * FC-I3: "Self and organization owner may scrub only; platform admin may choose either mode."
  *
- * PRODUCT RULING P1 (provisional, 2026-12-09): "Its admin, its owner and Platform Support." Not chosen: "also Content
+ * PRODUCT RULING P1 (confirmed 2026-12-14): "Its admin, its owner and Platform Support." Not chosen: "also Content
  * Full Access" — so W16's owner path for Content Full Access is withdrawn and that role is refused like any other.
  *
  * Seen 2026-12-08 on develop 78226a9: of the people the ruling names only the OWNER deletes. The organisation's admin
@@ -117,11 +117,12 @@ describe('Deleting an organisation (CM-36)', () => {
     });
 
     // CM-36: "deleted by its own admin or owner".
-    // PRODUCT RULING P1 (provisional, 2026-12-09): its admin may.
+    // PRODUCT RULING P1 (confirmed 2026-12-14): its admin may.
     // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9; first seen by probe the same day): the
     // organisation's admin is refused (FORBIDDEN, SCRUB and KEPT). FC-I3 names the "organization owner" where it
     // limits the mode, but no row takes the right from the admin; and since a new organisation's creator is an admin
     // and never an owner (FC-D02a), a person who creates an organisation cannot delete it until an owner is appointed.
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('the admin of the organisation deletes it', async () => {
       const org = await newOrganization();
 
@@ -133,10 +134,11 @@ describe('Deleting an organisation (CM-36)', () => {
 
     // CM-36 / W16 footnote 4: "Platform Support, through a privilege of its own" (spec 027 A6, FR-007(e): delete is
     // Support's).
-    // PRODUCT RULING P1 (provisional, 2026-12-09): Platform Support may.
+    // PRODUCT RULING P1 (confirmed 2026-12-14): Platform Support may.
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): Platform Support is
     // refused (FORBIDDEN); the Platform Users Admin deletes instead (next case). FC-I3 says "platform admin" without
     // naming the role.
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('Platform Support deletes an organisation', async () => {
       const org = await newOrganization();
       const support = await platformUser('orgdel-support', PlatformRole.SUPPORT);
@@ -148,10 +150,11 @@ describe('Deleting an organisation (CM-36)', () => {
     });
 
     // W16: Platform Users Admin — N.
-    // PRODUCT RULING P1 (provisional, 2026-12-09): the ruling names the admin, the owner and Platform Support only.
+    // PRODUCT RULING P1 (confirmed 2026-12-14): the ruling names the admin, the owner and Platform Support only.
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): a Platform Users Admin
     // deletes an organisation it has no part in (`parkActor(org, SCRUB)` answers the organisation, and it reads null
     // afterwards). Spec 027 gives user deletion to the Users Admin (A5) and organisation deletion to Support (A6).
+    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
     test.skip('a Platform Users Admin is refused', async () => {
       const { org, owner } = await organizationWithOwner();
       const usersAdmin = await platformUser('orgdel-ua', PlatformRole.USERS_ADMIN);
@@ -162,7 +165,7 @@ describe('Deleting an organisation (CM-36)', () => {
       expect((await parkActor(org.id, ParkMode.Scrub, owner.actor)).error).toBeUndefined();
     });
 
-    // PRODUCT RULING P1 (provisional, 2026-12-09): "Not chosen: also Content Full Access" — it "lets a content role
+    // PRODUCT RULING P1 (confirmed 2026-12-14): "Not chosen: also Content Full Access" — it "lets a content role
     // delete whole organisations". This replaces W16 footnote 4 (Content Full Access through the owner path).
     test('Platform Content Full Access is refused', async () => {
       const { org, owner } = await organizationWithOwner();
@@ -191,7 +194,7 @@ describe('Deleting an organisation (CM-36)', () => {
             : await createInnovationHub(account, { displayName: name, subdomain: name }, ADMIN);
         expect(created.error, JSON.stringify(created.error)).toBeUndefined();
 
-        expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+        expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
         expect(await exists(org.id)).toBe(true);
 
         expect((await deleteCatalogue(created.data!.createCatalogue.id, ADMIN)).error).toBeUndefined();
@@ -200,15 +203,16 @@ describe('Deleting an organisation (CM-36)', () => {
       }
     );
 
-    // A virtual contributor and a space cannot be deleted on Phoenix (PHOENIX GAP, seen 2026-12-08), so these two
-    // organisations stay; the refusal is what the cases prove. Control for both: the two cases above, where the same
-    // owner request goes through once the account is empty.
+    // These two organisations stay; the refusal is what the cases prove. Control for both: the two cases above, where
+    // the same owner request goes through once the account is empty. (On 2026-12-08 a virtual contributor and a space
+    // could not be deleted at all. Re-checked 2026-12-14 on develop 3f4861a: `parkActor(<virtual contributor>, KEPT)`
+    // and `deleteSpace(id)` are served, so the "emptied, then deleted" half could be written for these two as well.)
     test('an organisation whose account hosts a virtual contributor is not deleted', async () => {
       const { org, owner } = await organizationWithOwner();
       const vc = await createAgent(await accountOf(org), { displayName: uid() }, ADMIN);
       expect(vc.error, JSON.stringify(vc.error)).toBeUndefined();
 
-      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect(await exists(org.id)).toBe(true);
     });
 
@@ -220,18 +224,15 @@ describe('Deleting an organisation (CM-36)', () => {
       await assignPlanByHarness(account, plus.id);
       await newSpace({ account });
 
-      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('CONFLICT');
+      expect(errorCode(await parkActor(org.id, ParkMode.Scrub, owner.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
       expect(await exists(org.id)).toBe(true);
     });
   });
 
   // CM-36: "The deletion removes everything that belongs to it and tells the Spaces that had invited it" (legacy
   // `organization.service.ts:347-417` deletes the organisation's invitations).
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): after the organisation is deleted, the space still lists its
-  // invitation in state INVITED with `actor: null` (read 3 s after the deletion) — an open invitation to nobody.
-  // The same happens to a deleted user's invitation and application (roleset/invitations/invitation-contributors and
-  // roleset/application/application specs).
-  test.skip('the invitation a Space sent to the organisation is withdrawn when the organisation is deleted', async () => {
+  // Passes on the new server since develop 470be13 (2026-12-14); on 78226a9 the space still listed the invitation.
+  test('the invitation a Space sent to the organisation is withdrawn when the organisation is deleted', async () => {
     const { org, owner } = await organizationWithOwner();
     const space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId }, 'PUBLIC');
     const sent = await inviteOrganization(space.id, org.id);

@@ -8,7 +8,7 @@
  * although they acted themselves (NTF-16), and is never told "joined" about themselves. Whoever switched a row off
  * gets nothing of that row (NTF-06).
  *
- * PRODUCT RULING P17 (provisional, 2026-12-09): "Nobody is notified about their own action [...] 'Joined' goes to
+ * PRODUCT RULING P17 (confirmed 2026-12-14): "Nobody is notified about their own action [...] 'Joined' goes to
  * admins only, not leads." So the lead of the space who is not its admin is expected NOT to be told, and neither is
  * an admin who adds the member themselves (that last one is a case of its own).
  *

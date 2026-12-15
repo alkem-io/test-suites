@@ -56,8 +56,8 @@ describe('Organisation owner', () => {
     const org = await newOrganization();
     const only = await personIn(org, 'orgowner-only', ['associate', 'owner']);
 
-    expect(errorCode(await setRoles(org.id, only.id, ['associate'], org.admin.actor))).toBe('VALIDATION');
-    expect(errorCode(await setRoles(org.id, only.id, [], org.admin.actor))).toBe('VALIDATION');
+    expect(errorCode(await setRoles(org.id, only.id, ['associate'], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
+    expect(errorCode(await setRoles(org.id, only.id, [], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
     expect(await ownersOf(org)).toEqual([only.id]);
     expect(await rolesOn(org.id, only.id, org.admin.actor)).toEqual(['associate', 'owner']);
   });
@@ -80,7 +80,7 @@ describe('Organisation owner', () => {
     expect(await ownersOf(org)).toEqual([user.id]);
     expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual(['associate', 'owner']);
   });
-  // PRODUCT RULING P5 (provisional, 2026-12-09): from outside the organisation its Admin and Owner roles are managed by
+  // PRODUCT RULING P5 (confirmed 2026-12-14): from outside the organisation its Admin and Owner roles are managed by
   // "only Platform Support, for existing members or invitees". Not chosen: "nobody from outside" — "an organisation
   // without an admin can then never be repaired".
   describe('from outside the organisation (ruling P5)', () => {

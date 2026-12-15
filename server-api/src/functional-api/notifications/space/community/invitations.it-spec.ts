@@ -10,9 +10,8 @@
  * PUBLIC because of the PHOENIX DEFECT pinned at the end: on a space that is not PUBLIC the invitee is told nothing.
  *
  * Six legacy cases depend on a subspace admin inviting into the PARENT community (legacy setting
- * `allowSubspaceAdminsToInviteMembers`, Phoenix `subspace_invites`). That right does not work on Phoenix — PHOENIX
- * DEFECT RS-32 / RS-07, pinned in roleset/invitations/invitation-subspace-admin.it-spec.ts — so those cases are kept
- * with their bodies and skipped: without the right, their positives cannot happen and their negatives have no control.
+ * `allowSubspaceAdminsToInviteMembers`, Phoenix `subspace_invites`). The right is served since server-go 4ed73c9
+ * (#106, 13 December 2026); before, it was PHOENIX DEFECT RS-32 / RS-07 and the six were skipped.
  */
 import { invite, RequestEvent, respondToRequest, TestUser, TestUserManager, updateSpaceSettings, type GraphqlActor } from '@alkemio/tests-lib';
 import { newSpace, seat, type SpaceRef } from '../../../journey/conversion/move.support';
@@ -155,12 +154,10 @@ describe('Notifications - invitations', () => {
     });
   });
 
-  // ---- PHOENIX DEFECT RS-32 / RS-07 (seen 2026-12-08 on develop 78226a9): with `subspace_invites` on, the admin of
-  // a subspace still cannot invite into the parent community — `invite` answers PARENT_NOT_AUTHORIZED for somebody
-  // who is not in the parent, and FORBIDDEN for an invitation into the parent itself (also for the sub-subspace admin
-  // inviting into the subspace). The six cases below need that right.
+  // ---- A subspace admin invites into the parent community while the parent's `subspace_invites` is on (RS-32 /
+  // RS-07). Holds since server-go 4ed73c9 (#106); enabled 2026-12-14 on develop 3f4861a.
 
-  test.skip('non space user receive invitation for SPACE community from subspace admin', async () => {
+  test('non space user receive invitation for SPACE community from subspace admin', async () => {
     const invitee = await named('Outsider');
     const sent = await inviteUser(l0, invitee, l1Admin);
 
@@ -169,7 +166,7 @@ describe('Notifications - invitations', () => {
     expect(await toldByMail(invitee, sent.since, subjectFor(l0))).toHaveLength(1);
   });
 
-  test.skip('non space user receive invitation for CHALLENGE community from subspace admin', async () => {
+  test('non space user receive invitation for CHALLENGE community from subspace admin', async () => {
     const invitee = await named('Outsider');
     const sent = await inviteUser(l1, invitee, l1Admin);
 
@@ -180,7 +177,7 @@ describe('Notifications - invitations', () => {
 
   // Legacy: the sub-subspace admin (a plain member of the subspace) may invite a member of the top-level space into
   // the subspace, and is refused for somebody who would first have to be let into the top-level space.
-  test.skip('space member receive invitation for CHALLENGE community from subsubspace admin', async () => {
+  test('space member receive invitation for CHALLENGE community from subsubspace admin', async () => {
     const invitee = await named('Rootmember');
     await seat(invitee, [l0]);
     const sent = await inviteUser(l1, invitee, l2Admin);
@@ -190,9 +187,8 @@ describe('Notifications - invitations', () => {
     expect(await toldByMail(invitee, sent.since, subjectFor(l1))).toHaveLength(1);
   });
 
-  // The control of this negative is the case above (same inviter, same subspace, an invitee who is in the parent);
-  // while that one is refused too, a refusal here proves nothing about the rule.
-  test.skip("non space user don't receive invitation for CHALLENGE community from subsubspace admin", async () => {
+  // The control of this negative is in the case: the same inviter and subspace, an invitee who is in the parent.
+  test("non space user don't receive invitation for CHALLENGE community from subsubspace admin", async () => {
     const invitee = await named('Outsider');
     const control = await named('Rootmember');
     await seat(control, [l0]);
@@ -206,7 +202,7 @@ describe('Notifications - invitations', () => {
     expect(await rowsAbout(invitee, sent.since, PURPOSE, l1.id)).toEqual([]);
   });
 
-  test.skip('non space user receive invitation for OPPORTUNITY community from subsubspace admin', async () => {
+  test('non space user receive invitation for OPPORTUNITY community from subsubspace admin', async () => {
     const invitee = await named('Outsider');
     const sent = await inviteUser(l2, invitee, l2Admin);
 
@@ -216,8 +212,8 @@ describe('Notifications - invitations', () => {
   });
 
   // With the setting off the subspace admin's invitation of an outsider is refused and nobody is told; with it on
-  // (the control) the invitation is sent. The control is the RS-32 defect, so the negative is not proven either.
-  test.skip("non space user doesn't receive invitation for CHALLENGE community from subspace admin, flag disabled", async () => {
+  // (the control, first in the case) the invitation is sent.
+  test("non space user doesn't receive invitation for CHALLENGE community from subspace admin, flag disabled", async () => {
     const control = await named('Outsider');
     const sentControl = await inviteUser(l1, control, l1Admin);
     expect(sentControl.outcome).toBe('SENT');

@@ -13,7 +13,7 @@
  * model card and the account it belongs to. A viewer without that read gets no error: those fields come back empty.
  * The profile is `about.displayName`.
  *
- * PRODUCT RULING P9 (provisional, 2026-12-09): "Public: everybody. Account: the host's space members. Hidden: the
+ * PRODUCT RULING P9 (confirmed 2026-12-14): "Public: everybody. Account: the host's space members. Hidden: the
  * account admin and Content Full Access." — CM-46 as written.
  *
  * PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): the visibility does not change who reads. Whatever it is
@@ -140,6 +140,54 @@ describe('Virtual contributor access', () => {
       for (const actor of ['anonymous', outsider.actor, member.actor] as GraphqlActor[]) {
         expect(await profileName(agent().id, actor)).toBe(agent().name);
       }
+    });
+  });
+
+  // Product, 2026-12-14 (page entry C7, "keep the server, one check left"): who READS a virtual contributor stays as
+  // the server has it and ruling P9 is parked; what must hold is the settings screen: "Public: everyone, including
+  // signed-out visitors, can find it; Account: only members of the host account; Hidden: hidden from search." The
+  // check product asked for: "a signed-out visitor finds a Public one in search and in the store, and can open it."
+  // Here "find" is the directory of virtual contributors by name, `actors(filter: { types, terms })`, the list a
+  // signed-out visitor is served; "open" is its profile by id and by its URL. The search half cannot run on this
+  // stack: `search` answers UNAVAILABLE while ELASTICSEARCH_URL is empty (search/search.request.params.ts), and
+  // `SearchResultType` has no value for a virtual contributor.
+  // Equivalence partitioning on the visibility, the reader fixed (signed out): PUBLIC is the class that must be
+  // found; ACCOUNT and HIDDEN are the classes that must not be. The host's own listing is the control for both.
+  describe('C7: finding and opening a virtual contributor signed out', () => {
+    const DIRECTORY = 'query VcDirectory($filter: ActorFilter) { actors(filter: $filter, first: 100) { edges { node { id about { displayName } } } } }';
+    const found = async (agent: { name: string }, actor: GraphqlActor): Promise<string[]> => {
+      const res = await execute<any, any>(DIRECTORY as any, { filter: { types: ['virtual_contributor'], terms: agent.name } }, actor);
+      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+      return res.data.actors.edges.map((e: any) => e.node.id);
+    };
+    const OPEN = 'query VcOpen($id: UUID!) { node(id: $id) { id ... on Agent { url about { displayName } } } }';
+    const BY_URL = 'query VcByUrl($url: String!) { resolve(url: $url) { state node { id } } }';
+
+    test('a signed-out visitor finds a PUBLIC virtual contributor in the directory and opens its profile', async () => {
+      const agent = agents.PUBLIC;
+      expect(await found(agent, host.actor), 'control: the host finds it').toEqual([agent.id]);
+
+      expect(await found(agent, 'anonymous')).toEqual([agent.id]);
+
+      const opened = await execute<any, any>(OPEN as any, { id: agent.id }, 'anonymous');
+      expect(opened.error, JSON.stringify(opened.error)).toBeUndefined();
+      expect(opened.data.node).toMatchObject({ id: agent.id, about: { displayName: agent.name } });
+      expect(opened.data.node.url).toBeTruthy();
+      const byUrl = await execute<any, any>(BY_URL as any, { url: opened.data.node.url }, 'anonymous');
+      expect(byUrl.error, JSON.stringify(byUrl.error)).toBeUndefined();
+      expect(byUrl.data.resolve.node?.id).toBe(agent.id);
+    });
+
+    // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): the directory does not follow the visibility. Sent, signed
+    // out, `actors(filter: { types: ["virtual_contributor"], terms: <its name> })` for a virtual contributor set to
+    // ACCOUNT and for one set to HIDDEN: each came back with its id and name, exactly as the PUBLIC one does. The rule
+    // (settings screen, kept by product on 2026-12-14, page entry C7): "Account: only members of the host account" can
+    // find it; "Hidden: hidden from search". No issue yet; a person has to rule whether this list counts as "search".
+    test.skip.each(['ACCOUNT', 'HIDDEN'] as Visibility[])('a signed-out visitor does not find a %s virtual contributor in the directory', async visibility => {
+      const agent = agents[visibility];
+      expect(await found(agent, host.actor), 'control: the host finds it').toEqual([agent.id]);
+
+      expect(await found(agent, 'anonymous')).toEqual([]);
     });
   });
 

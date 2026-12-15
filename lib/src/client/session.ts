@@ -81,6 +81,41 @@ export const loginWithPassword = async (
   throw lastError;
 };
 
+/**
+ * One sign-in attempt, no retry. For the test that pins "a new user's first sign-in is accepted at once"; everything
+ * else uses `loginWithPassword`.
+ */
+export const loginWithPasswordOnce = (email: string, password: string = testConfig.password): Promise<Session> =>
+  loginOnce(email, password);
+
+/** How long a new user's first sign-in may be refused before `firstLoginWithPassword` gives up. */
+const FIRST_SIGN_IN_WAIT_MS = 30_000;
+
+/**
+ * The first sign-in of a user that was registered and verified a moment ago.
+ *
+ * On server-go a new identity reaches the platform through a background step (identity capture). Until it has run for
+ * this identity the sign-in is refused ("subject has no linked actor") and ends on `/login?app_signin=failed` with no
+ * session cookie: the product defect of server-go#164. With the stack idle the step takes a few milliseconds; while
+ * several test files run side by side it falls behind in waves (measured 2026-12-15 on develop 56a32a3: 27 of 501 new
+ * users waited 1 to 4 seconds, 4 of them longer than the three attempts of `loginWithPassword`). This helper waits
+ * for exactly that refusal, up to 30 seconds, so the defect does not fail every test that merely needs a new user. A
+ * user whose registration gives up here stays on the platform with default settings, forum e-mail included. The rule
+ * itself is pinned by one test (create-user.it-spec.ts, skipped while #164 is open). Remove the wait when #164 is
+ * fixed.
+ */
+export const firstLoginWithPassword = async (email: string, password: string = testConfig.password): Promise<Session> => {
+  const deadline = Date.now() + FIRST_SIGN_IN_WAIT_MS;
+  for (;;) {
+    try {
+      return await loginWithPassword(email, password);
+    } catch (e) {
+      const refusedForNow = /set no session cookie/.test(String((e as Error)?.message ?? e));
+      if (!refusedForNow || Date.now() > deadline) throw e;
+    }
+  }
+};
+
 const loginOnce = async (email: string, password: string): Promise<Session> => {
   const jar = new CookieJar();
   const send = async (url: string, init: RequestInit = {}) => {

@@ -93,6 +93,9 @@ describe('Conversation Event Subscriptions', () => {
     // route, see delete-conversation.it-spec.ts), so there is no "conversation deleted" event to wait for. Matrix
     // carries only each member's own leave; once the last member left, the room is unreadable (403 "not a readable
     // room").
+    // Re-checked 2026-12-14 on develop 3f4861a: still open (FC-PL-ROOM-ADMIN: "No delete-conversation action is
+    // exposed"); the GraphQL `Subscription` type added since carries no conversation event ("rooms and conversations
+    // stay on Matrix", server-go internal/adapter/graphql/schema/subscription.graphql).
     test.skip('should receive CONVERSATION_DELETED event when all members leave', async () => {});
 
     test('should notify member via subscription before they leave', async () => {

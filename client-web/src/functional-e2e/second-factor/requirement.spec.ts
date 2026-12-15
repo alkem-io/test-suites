@@ -1,7 +1,3 @@
-// PHOENIX GAP (whole area): the walks below target the legacy server's second-factor surface. They are kept
-// verbatim for when Phoenix grows one; @ts-nocheck because the legacy lib helpers they call (totpCode,
-// createThrowawayUser, readSecondFactorRequirement, setOrganizationRule, …) no longer exist in the Phoenix lib.
-// @ts-nocheck
 // plan: second-factor-test-plan.md
 //
 // An organisation's rule, as its members meet it in the browser: the switch in
@@ -11,9 +7,34 @@
 // to pass the second step, the reminder, Security and /second-factor asking for
 // a second (D55). Always an organisation rule on a throwaway organisation —
 // never the platform rule.
-import { randomUUID } from 'crypto';
-import { expect, request, test, type Page } from '@playwright/test';
-import { ageRuleSince, clearAddressCounters, createThrowawayUser, deleteThrowawayUsers, enrolTotp, errorCodes, loginWithPassword, readOrganization, readOrganizationSecondFactorRequired, readSecondFactorRequirement, readServedUser, secondFactorCredentialsLeft, setOrganizationRule, totpCode, withThrowawayOrganization, type ThrowawayUser } from '@alkemio/tests-lib';
+//
+// Ported to server-go on 2026-12-14 (develop 3f4861a). The walks in grace run.
+// The two past the deadline need the rule's switch-on time moved back, which
+// nothing but SQL can do on server-go: they are written against server-go and
+// skipped.
+import { expect, test, type Page } from '@playwright/test';
+import { print } from 'graphql';
+import { testConfig, ViewerDocument } from '@alkemio/tests-lib';
+import { readOrganization } from '@alkemio/tests-lib/domain/organizations';
+import {
+  errorCodes,
+  readOrganizationSecondFactorRequired,
+  readSecondFactorRequirement,
+  setOrganizationRule,
+} from '../../../../server-api/src/functional-api/second-factor/_support/graphql';
+import {
+  enrolTotp,
+  loginWithPassword,
+  secondFactorCredentialsLeft,
+} from '../../../../server-api/src/functional-api/second-factor/_support/kratos';
+import { ageRuleSince } from '../../../../server-api/src/functional-api/second-factor/_support/phoenix-gap';
+import {
+  createThrowawayUser,
+  deleteThrowawayUsers,
+  withThrowawayOrganization,
+  type ThrowawayUser,
+} from '../../../../server-api/src/functional-api/second-factor/_support/throwaway';
+import { totpCode } from '../../../../server-api/src/functional-api/second-factor/_support/totp';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { welcomeHeading } from '../authentication/common-authentication-page-elements';
 import {
@@ -26,19 +47,17 @@ import {
   freshPage,
   generateRecoveryCodesOnPage,
   getQuietly,
-  nameIdOf,
+  handleOf,
   openSecurityTab,
   requirementRead,
-  roleTokens,
   secondStepCodeField,
   secondStepHeading,
+  sessionSecondFactor,
   signInAgainFromRefusalPage,
-  storedSignIn,
   submitPassword,
   submitSecondStep,
 } from './second-factor.helpers';
 
-let usersAdminToken = '';
 let member: ThrowawayUser | undefined;
 let orgAdmin: ThrowawayUser | undefined;
 /** Members with one way to pass the second step, made by the D55 walks. */
@@ -47,14 +66,15 @@ const oneWayMembers: ThrowawayUser[] = [];
 /** A throwaway member whose one way to pass the second step is the app. */
 const oneWayMember = async (
   tag: string
-): Promise<{ user: ThrowawayUser; nameId: string; secret: string }> => {
+): Promise<{ user: ThrowawayUser; handle: string; secret: string }> => {
   const user = await createThrowawayUser(tag);
   oneWayMembers.push(user);
+  const handle = await handleOf(user);
   const secret = await enrolTotp(
     (await loginWithPassword(user.email)).sessionToken
   );
   expect(await secondFactorCredentialsLeft(user.identityId)).toEqual(['totp']);
-  return { user, nameId: await nameIdOf(user), secret };
+  return { user, handle, secret };
 };
 
 /** The password, then the code, on the sign-in page. */
@@ -68,10 +88,44 @@ const signInWithCode = async (
   await submitSecondStep(page, secondStepCodeField(page), totpCode(secret));
 };
 
-const requirementOf = async (page: Page) => {
-  const status = await readSecondFactorRequirement(await sessionActor(page));
-  expect(errorCodes(status)).toEqual([]);
-  return status.body.data!.me.secondFactorRequirement;
+/** The organisation's handle: the `/organization/<handle>/…` segment of its pages. */
+const organizationHandle = async (
+  organizationId: string,
+  admin: ThrowawayUser
+): Promise<string> => {
+  const { node } = must(
+    await readOrganization(organizationId, admin.actor),
+    'read the organisation'
+  );
+  if (!node) throw new Error('second-factor: the organisation is not served');
+  return node.handle;
+};
+
+/** The viewer read with only a bearer — no cookie, no storage state. */
+const viewerWithBearer = async (token: string) => {
+  const response = await fetch(testConfig.graphqlUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ query: print(ViewerDocument) }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    errors?: { extensions?: { code?: string } }[];
+    error?: { code?: string };
+    code?: string;
+  };
+  return {
+    status: response.status,
+    codes: [
+      ...(body.errors ?? []).map(e => String(e.extensions?.code)),
+      ...(body.error?.code ? [body.error.code] : []),
+      ...(body.code ? [body.code] : []),
+    ],
+  };
 };
 
 /** date-fns `PPP` in en-US ("November 26th, 2026"), the reminder's format. */
@@ -85,46 +139,21 @@ const longDate = (date: Date): string => {
   return `${month} ${day}${suffix}, ${date.getFullYear()}`;
 };
 
-/** `GET /rest/memo/:id/pdf` with only a bearer — no cookie, no storage state. */
-const memoPdfWithBearer = async (token: string) => {
-  const api = await request.newContext();
-  try {
-    const response = await getQuietly(
-      api,
-      `${baseUrl}/api/private/rest/memo/${randomUUID()}/pdf`,
-      { Authorization: `Bearer ${token}` }
-    );
-    const text = await response.text();
-    return { status: response.status(), text };
-  } finally {
-    await api.dispose();
-  }
-};
-
 test.describe('US4 — an organisation requires a second factor', () => {
-  test.skip(true, "PHOENIX GAP: no second factor — Phoenix's Kratos (deploy/dev/kratos.Dockerfile, v26.2.0) enables no totp/webauthn/lookup_secret method, and Phoenix's schema has no second-factor requirement, organisation rule or support reset (grep -i 'second.?factor|totp|webauthn' over internal/adapter/graphql/schema: no match)");
   test.beforeAll(async () => {
-    usersAdminToken = (await roleTokens()).usersAdmin;
     member = await createThrowawayUser('reqmember');
     orgAdmin = await createThrowawayUser('reqorgadmin');
   });
 
   test.afterAll(async () => {
-    await deleteThrowawayUsers(
-      [member, orgAdmin, ...oneWayMembers],
-      usersAdminToken
-    );
+    await deleteThrowawayUsers([member, orgAdmin, ...oneWayMembers]);
   });
 
-  test.beforeEach(async () => {
-    await clearAddressCounters();
-  });
-
-  test('the switch persists; grace shows the reminder once; past the deadline the next navigation, and the next sign-in, land on /second-factor; its ID token is refused as a bearer', async ({
+  test('the switch persists; grace shows the reminder once per browser session', async ({
     browser,
   }) => {
-    const memberNameId = await nameIdOf(member!);
-    const adminActor = { bearerToken: orgAdmin!.token };
+    const memberHandle = await handleOf(member!);
+    const adminActor = orgAdmin!.actor;
 
     await withThrowawayOrganization(
       { admin: orgAdmin!, associates: [member!] },
@@ -134,10 +163,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
             await setOrganizationRule(organization.id, true, adminActor)
           )
         ).toEqual([]);
-        const orgNameId = must(
-          await readOrganization(organization.id, adminActor),
-          'read the organisation'
-        ).organization.nameID;
+        const orgHandle = await organizationHandle(organization.id, orgAdmin!);
 
         await test.step('US4-AS2 the organisation settings switch persists', async () => {
           const { context, page } = await freshPage(browser);
@@ -145,7 +171,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
             await submitPassword(page, orgAdmin!.email);
             await expectSignedIn(page);
             await page.goto(
-              `${baseUrl}/organization/${orgNameId}/settings/settings`
+              `${baseUrl}/organization/${orgHandle}/settings/settings`
             );
             const ruleSwitch = page.getByRole('switch', {
               name: COPY.orgRuleSwitch,
@@ -197,10 +223,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
           try {
             await submitPassword(page, member!.email);
             await expectSignedIn(page);
-            const status = await readSecondFactorRequirement(
-              await sessionActor(page)
-            );
-            const requirement = status.body.data!.me.secondFactorRequirement;
+            const requirement = await sessionSecondFactor(page);
             expect(requirement).toMatchObject({
               covered: true,
               satisfied: false,
@@ -220,7 +243,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
             ).toHaveAttribute(
               'href',
               new RegExp(
-                `/user/${memberNameId}/settings/security#two-step-verification$`
+                `/user/${memberHandle}/settings/security#two-step-verification$`
               )
             );
 
@@ -256,6 +279,27 @@ test.describe('US4 — an organisation requires a second factor', () => {
             await next.context.close();
           }
         });
+      }
+    );
+  });
+
+  // PHOENIX GAP (re-checked 2026-12-14 on develop 3f4861a): both steps need an organisation rule past its deadline.
+  // On server-go the rule's switch-on time can only be moved back by SQL (`ageRuleSince`, server-api
+  // …/second-factor/_support/phoenix-gap.ts, throws), and specs may not touch the database. Written against
+  // server-go and never run, so it may be wrong in detail. Changed from the legacy walk: the bearer's refusal is the
+  // gateway's 403 (legacy: a GraphQL answer of 200); the memo PDF route and the control with the member's
+  // non-interactive token are gone, because server-go refuses before any route and serves no such token.
+  test.skip('US4-AS4 past the deadline the next navigation, and the next sign-in, land on /second-factor; D22 its ID token is refused as a bearer', async ({
+    browser,
+  }) => {
+    await withThrowawayOrganization(
+      { admin: orgAdmin!, associates: [member!] },
+      async organization => {
+        expect(
+          errorCodes(
+            await setOrganizationRule(organization.id, true, orgAdmin!.actor)
+          )
+        ).toEqual([]);
 
         await test.step('US4-AS4 past the deadline, the next navigation of a signed-in session lands on /second-factor', async () => {
           const { context, page } = await freshPage(browser);
@@ -291,29 +335,10 @@ test.describe('US4 — an organisation requires a second factor', () => {
             expect(typeof body.id_token).toBe('string');
             const idToken = body.id_token!;
 
-            // The ID token alone, no cookie: refused — not data, and not 401.
-            const graphql = await readSecondFactorRequirement({
-              bearerToken: idToken,
-            });
-            expect(graphql.status).toBe(200);
-            expect(errorCodes(graphql)).toContain('SECOND_FACTOR_REQUIRED');
-            const pdf = await memoPdfWithBearer(idToken);
-            expect(pdf.status).toBe(403);
-            expect(JSON.parse(pdf.text)).toMatchObject({
-              error_code: 'second_factor_required',
-            });
-
-            // Control: the same member's non-interactive token is never
-            // evaluated, so the same requests are served — as the member, so a
-            // token the server did not accept cannot pass for one it served.
-            // An accepted token on an unknown memo is answered by the route:
-            // 404, where a rejected token is 401 and the refusal 403.
-            const control = await readServedUser({
-              bearerToken: member!.token,
-            });
-            expect(errorCodes(control)).toEqual([]);
-            expect(control.body.data?.me.user?.id).toBe(member!.userId);
-            expect((await memoPdfWithBearer(member!.token)).status).toBe(404);
+            // The ID token alone, no cookie: refused, not served and not 401.
+            const refused = await viewerWithBearer(idToken);
+            expect(refused.status).toBe(403);
+            expect(refused.codes).toContain('SECOND_FACTOR_REQUIRED');
           } finally {
             await context.close();
           }
@@ -326,9 +351,9 @@ test.describe('US4 — an organisation requires a second factor', () => {
     browser,
     browserName,
   }) => {
-    const { user, nameId, secret } = await oneWayMember('reqgraceway');
+    const { user, handle, secret } = await oneWayMember('reqgraceway');
     const securityHref = new RegExp(
-      `/user/${nameId}/settings/security#two-step-verification$`
+      `/user/${handle}/settings/security#two-step-verification$`
     );
     const notices = (page: Page) => ({
       needed: page.getByText(COPY.secondWayNeeded, { exact: true }),
@@ -340,9 +365,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
       async organization => {
         expect(
           errorCodes(
-            await setOrganizationRule(organization.id, true, {
-              bearerToken: orgAdmin!.token,
-            })
+            await setOrganizationRule(organization.id, true, orgAdmin!.actor)
           )
         ).toEqual([]);
 
@@ -351,13 +374,14 @@ test.describe('US4 — an organisation requires a second factor', () => {
           try {
             await signInWithCode(page, user.email, secret);
             await expectSignedIn(page);
-            const requirement = await requirementOf(page);
+            // The second step passed and the sign-in counted one way: on
+            // server-go that is `satisfied` beside `secondWayNeeded`.
+            const requirement = await sessionSecondFactor(page);
             expect(requirement).toMatchObject({
               covered: true,
-              satisfied: false,
+              satisfied: true,
               secondWayNeeded: true,
             });
-            expect(await storedSignIn(page)).toEqual({ acr: 'aal2', ways: 1 });
 
             const reminder = page
               .getByRole('status')
@@ -378,7 +402,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
               page.getByRole('status').filter({ hasText: COPY.reminderPrefix })
             ).toHaveCount(0);
 
-            await openSecurityTab(page, nameId);
+            await openSecurityTab(page, handle);
             await expect(notices(page).needed).toBeVisible();
             await generateRecoveryCodesOnPage(page, context, browserName);
             // The sign-in still counted one; the flow now holds two.
@@ -394,17 +418,15 @@ test.describe('US4 — an organisation requires a second factor', () => {
         });
 
         await test.step('D55 signed in again with two ways, no reminder and no second-way notice', async () => {
-          await clearAddressCounters();
           const { context, page } = await freshPage(browser);
           try {
             await signInWithCode(page, user.email, secret);
             await expectSignedIn(page);
-            expect(await requirementOf(page)).toMatchObject({
+            expect(await sessionSecondFactor(page)).toMatchObject({
               covered: true,
               satisfied: true,
               secondWayNeeded: false,
             });
-            expect(await storedSignIn(page)).toEqual({ acr: 'aal2', ways: 2 });
 
             // Each absence means something only once the read the reminder
             // and the section render from has been answered in full.
@@ -422,7 +444,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
             );
 
             const sectionRead = requirementRead(page);
-            await openSecurityTab(page, nameId);
+            await openSecurityTab(page, handle);
             await (await sectionRead).finished();
             await expect(
               block(page, COPY.recoveryTitle).getByText(COPY.recoveryActive, {
@@ -441,7 +463,9 @@ test.describe('US4 — an organisation requires a second factor', () => {
     );
   });
 
-  test('D55 past the deadline, a one-way sign-in lands on /second-factor and is asked for a second way; adding one there and signing in again gets through', async ({
+  // PHOENIX GAP (re-checked 2026-12-14 on develop 3f4861a): needs an organisation rule past its deadline, which only
+  // SQL can make on server-go (`ageRuleSince` throws). Written against server-go and never run.
+  test.skip('D55 past the deadline, a one-way sign-in lands on /second-factor and is asked for a second way; adding one there and signing in again gets through', async ({
     browser,
     browserName,
   }) => {
@@ -452,9 +476,7 @@ test.describe('US4 — an organisation requires a second factor', () => {
       async organization => {
         expect(
           errorCodes(
-            await setOrganizationRule(organization.id, true, {
-              bearerToken: orgAdmin!.token,
-            })
+            await setOrganizationRule(organization.id, true, orgAdmin!.actor)
           )
         ).toEqual([]);
         await ageRuleSince({ organizationId: organization.id }, 15);
@@ -465,7 +487,6 @@ test.describe('US4 — an organisation requires a second factor', () => {
           // step's: the page asks for a second way, not for a first factor.
           await signInWithCode(page, user.email, secret);
           await expectRefusalPage(page, COPY.pageSecondWay);
-          expect(await storedSignIn(page)).toEqual({ acr: 'aal2', ways: 1 });
           const refused = await readSecondFactorRequirement(
             await sessionActor(page)
           );
@@ -484,12 +505,11 @@ test.describe('US4 — an organisation requires a second factor', () => {
           await signInAgainFromRefusalPage(page, user.email, secret);
           await expectSignedIn(page);
           expect(new URL(page.url()).pathname).not.toBe('/second-factor');
-          expect(await requirementOf(page)).toMatchObject({
+          expect(await sessionSecondFactor(page)).toMatchObject({
             covered: true,
             satisfied: true,
             secondWayNeeded: false,
           });
-          expect(await storedSignIn(page)).toEqual({ acr: 'aal2', ways: 2 });
         } finally {
           await context.close();
         }

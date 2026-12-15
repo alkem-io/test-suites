@@ -360,11 +360,8 @@ describe('US2 — See who reacted and when', () => {
     }
   });
 
-  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
-  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
-  // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
-  // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
-  test.skip('US2-AS4 — read-only viewer (global admin, no CONTRIBUTE needed for reads) can query summary and who-reacted list', async () => {
+  // `post.reactions.reactors` is served since server-go 9d5f345 (10 December 2026); before, it was null for every reader.
+  test('US2-AS4 — read-only viewer (global admin, no CONTRIBUTE needed for reads) can query summary and who-reacted list', async () => {
     const summaryRes = await getCalloutReactionsSummary(
       publishedCalloutId,
       TestUser.GLOBAL_ADMIN
@@ -383,15 +380,14 @@ describe('US2 — See who reacted and when', () => {
   // unit spec on the bounded repository query. The API-level cap enforcement
   // is verified here with a lighter assertion: the bounded list never exceeds
   // 100 entries even at its current 3-reactor seed.
-  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
-  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
-  // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
-  // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
-  test.skip('US2-AS3 (structure) — bounded list field never exceeds 100 entries', async () => {
+  // `post.reactions.reactors` is served since server-go 9d5f345 (10 December 2026); before, it was null for every reader.
+  test('US2-AS3 (structure) — bounded list field never exceeds 100 entries', async () => {
     const res = await getCalloutReactions(
       publishedCalloutId,
       TestUser.GLOBAL_ADMIN
     );
+    // The list is served (the three seeded reactors), so the bound is read on a real list and not on an empty one.
+    expect(res?.data?.lookup?.callout?.reactions?.length ?? 0).toBeGreaterThanOrEqual(3);
     expect((res?.data?.lookup?.callout?.reactions?.length ?? 0)).toBeLessThanOrEqual(100);
   });
 });

@@ -1,11 +1,34 @@
 /**
- * Recovery codes at Kratos and the emailed recovery link of an enrolled
- * identity. Codes with no other factor are a one-off measurement
- * (recovery-codes-only.measure.ts). Plan: ./second-factor-test-plan.md.
- * Needs a stack with the feature's Kratos values and the Kratos admin port.
+ * Recovery codes at Kratos and the emailed recovery link of an enrolled identity. Codes with no other factor are a
+ * one-off measurement (recovery-codes-only.measure.ts). Plan: ./second-factor-test-plan.md.
+ *
+ * Phoenix (re-checked 2026-12-14 on server-go develop 3f4861a): the local stack's Kratos serves lookup_secret
+ * (deploy/dev/kratos/kratos.yml). Needs the Kratos admin port (KRATOS_ADMIN_URL).
  */
 import { randomUUID } from 'crypto';
-import { changePasswordInBrowser, clearAddressCounters, createBrowserSettingsFlow, credentialTypes, disableRecoveryCodes, enrolTotp, flowMessages, generateRecoveryCodes, identitySessions, kratosErrorId, loginWithPassword, loginWithRecoveryCode, loginWithTotp, passwordLogin, readSettingsFlow, recoverViaLink, recoveryCodesOf, startSecondStep, submitLogin, upgradeBrowserSessionWithTotp, whoamiInBrowser, type KratosAnswer } from './_support/phoenix-gap';
+import {
+  changePasswordInBrowser,
+  createBrowserSettingsFlow,
+  credentialTypes,
+  disableRecoveryCodes,
+  enrolTotp,
+  flowMessages,
+  generateRecoveryCodes,
+  identitySessions,
+  kratosErrorId,
+  loginWithPassword,
+  loginWithRecoveryCode,
+  loginWithTotp,
+  passwordLogin,
+  readSettingsFlow,
+  recoverViaLink,
+  recoveryCodesOf,
+  startSecondStep,
+  submitLogin,
+  upgradeBrowserSessionWithTotp,
+  whoamiInBrowser,
+  type KratosAnswer,
+} from './_support/kratos';
 import { secondFactorCases } from './_support/cases';
 
 const throwawayUser = secondFactorCases();
@@ -43,7 +66,7 @@ const submitRecoveryCode = async (
 const isRecoveryCodeRefused = (answer: KratosAnswer): boolean =>
   answer.status === 400 &&
   answer.body?.session === undefined &&
-  flowMessages(answer).some((m: any) => /^40000(12|14|16):/.test(m));
+  flowMessages(answer).some(m => /^40000(12|14|16):/.test(m));
 
 /**
  * A failure message for a code's answer: its status and Kratos' messages,
@@ -52,10 +75,7 @@ const isRecoveryCodeRefused = (answer: KratosAnswer): boolean =>
 const verdictOf = (answer: KratosAnswer): string =>
   `${answer.status} ${JSON.stringify(flowMessages(answer))}`;
 
-// PHOENIX GAP: Phoenix has no second factor (no TOTP, recovery codes, AAL2, second-factor rules,
-// reset or authentication audit rows; Kratos is configured without the totp/lookup_secret methods). The
-// whole file is skipped with its case titles kept.
-describe.skip('Second factor — recovery codes', () => {
+describe('Second factor — recovery codes', () => {
   test('US2-AS1 a later settings flow does not include the codes; US2-AS2 a code signs in at aal2 and only once', async () => {
     const { user, codes, token } = await enrolledWithCodes('once');
     expect(codes.length).toBeGreaterThan(0);
@@ -66,7 +86,7 @@ describe.skip('Second factor — recovery codes', () => {
 
     const signedIn = await loginWithRecoveryCode(user.email, codes[0]);
     expect(signedIn.session.authenticator_assurance_level).toBe('aal2');
-    expect(signedIn.session.authentication_methods.map((m: any) => m.method)).toContain(
+    expect(signedIn.session.authentication_methods.map(m => m.method)).toContain(
       'lookup_secret'
     );
 
@@ -81,7 +101,7 @@ describe.skip('Second factor — recovery codes', () => {
 
     const fresh = await generateRecoveryCodes(token);
     expect(fresh.length).toBeGreaterThan(0);
-    expect(fresh.filter((code: any) => codes.includes(code)).length).toBe(0);
+    expect(fresh.filter(code => codes.includes(code)).length).toBe(0);
 
     const old = await submitRecoveryCode(user.email, codes[1]);
     expect(isRecoveryCodeRefused(old), verdictOf(old)).toBe(true);
@@ -108,8 +128,8 @@ describe.skip('Second factor — recovery codes', () => {
 
     const { jar, settingsFlowId } = await recoverViaLink(user.identityId);
 
-    const recoverySession = (await identitySessions(user.identityId)).find((s: any) =>
-      s.authentication_methods.some((m: any) => /recovery/.test(m.method))
+    const recoverySession = (await identitySessions(user.identityId)).find(s =>
+      s.authentication_methods.some(m => /recovery/.test(m.method))
     );
     expect(recoverySession?.authenticator_assurance_level).toBe('aal1');
     // And Kratos does not accept that aal1 session where aal2 is available.
@@ -136,10 +156,9 @@ describe.skip('Second factor — recovery codes', () => {
     expect(
       (await passwordLogin(user.email, { password: newPassword })).status
     ).toBe(200);
-    // Kratos itself judges the old password, not the login proxy's counter.
-    await clearAddressCounters();
+    // Kratos itself judges the old password: the login proxy's refusal would be a 429.
     const oldPassword = await passwordLogin(user.email);
     expect(oldPassword.status).toBe(400);
-    expect(flowMessages(oldPassword).some((m: any) => /^4000006:/.test(m))).toBe(true);
+    expect(flowMessages(oldPassword).some(m => /^4000006:/.test(m))).toBe(true);
   });
 });

@@ -17,6 +17,11 @@
  *    is asked as the throwaway settings admin and is how the in-app and push columns are read — a push cannot be
  *    observed, and four of the five purposes have the three channels on Phoenix with in-app and push off by default
  *    (`platform_admin_user_email_changed` has e-mail only). Every holder has every channel of every purpose on.
+ *    The push column is true only while the holder has push budget left in the running minute (the platform option
+ *    `notifications.push.max_per_minute`, 10): the holders here are real role holders, so every sign-up, role change
+ *    and public space of the whole stack is pushed to them. One file at a time (the nightly) that is a handful; with
+ *    other suites running against the same stack the ten are spent and the six push cases read an empty list (seen
+ *    2026-12-14: 100+ sign-ups a minute from parallel runs). Run this file on a quiet stack.
  *
  * Proven elsewhere and not repeated: the sign-up and space-created rows being switched off (registration.it-spec.ts,
  * space-creation.it-spec.ts) and the two users admins taking turns removing a user (registration.it-spec.ts).
@@ -46,7 +51,7 @@ import { platformId } from '../../journey/conversion/move.support';
 import { readNotificationPrefs } from '../../push-notifications/push-notifications.request.params';
 import { mailText, setPrefs } from '../notification.helpers';
 import { eventually, MAIL_WAIT_MS, mailsLike, mark, named, type Mark, type Named } from '../_support/observed';
-import { holderWithRole, releaseHolders, type Holder } from './platform-roles.helpers';
+import { holderWithRole, releaseHolders, ROLE_LABEL, type Holder } from './platform-roles.helpers';
 
 const ROLES = Object.values(PlatformRole).filter(role => role !== PlatformRole.SPACES_READER);
 const PURPOSES = [
@@ -196,8 +201,13 @@ describe('platform-admin notification routing', () => {
       target = await named('Promoted');
       const since = mark();
       expect((await setPlatformRoles(target.id, [PlatformRole.AUDIT_READER], { session: rolesOperator.session })).error).toBeUndefined();
-      // NTF-23: the mail says whether the role was given or removed, and which.
-      event = { since, mailsOf: holder => mailsLike(holder, since, `Global role change on Alkemio: ${target.displayName}`, 'added', PlatformRole.AUDIT_READER) };
+      // NTF-23: the mail says whether the role was given or removed, and shows the role by its name — the label, not
+      // the slug (the subject carried the slug `audit-reader` until server-go #113, develop 3fa5410 of 2026-12-13,
+      // restored the legacy copy; this case and the four that depend on it were red from then until 2026-12-14).
+      event = {
+        since,
+        mailsOf: holder => mailsLike(holder, since, `Global role change on Alkemio: ${target.displayName}`, `added - ${ROLE_LABEL[PlatformRole.AUDIT_READER]}`),
+      };
     });
 
     afterAll(async () => {
@@ -422,8 +432,12 @@ describe('platform-admin notification routing — feature roles', () => {
     expect((await setPlatformRoles(target.id, [PlatformRole.FEATURE_BETA_TESTER, PlatformRole.AUDIT_READER], operator)).error).toBeUndefined();
     try {
       const about = (fragment: string) => mailsLike(holderOf(PlatformRole.ROLES_ADMIN), since, `Global role change on Alkemio: ${target.displayName}`, fragment);
-      await eventually(async () => (await about(PlatformRole.AUDIT_READER)).length, 1, MAIL_WAIT_MS, 2_000);
+      await eventually(async () => (await about(ROLE_LABEL[PlatformRole.AUDIT_READER])).length, 1, MAIL_WAIT_MS, 2_000);
+      // A mail about the feature role would name it by its label; the slug is looked for as well, the form it had
+      // when the defect was seen. The roles admin got exactly one mail about this user: the platform role's.
+      expect(await about(ROLE_LABEL[PlatformRole.FEATURE_BETA_TESTER])).toEqual([]);
       expect(await about(PlatformRole.FEATURE_BETA_TESTER)).toEqual([]);
+      expect((await about('')).map(m => m.subject)).toEqual([`Global role change on Alkemio: ${target.displayName} - added - ${ROLE_LABEL[PlatformRole.AUDIT_READER]}`]);
     } finally {
       await setPlatformRoles(target.id, [], TestUser.GLOBAL_ADMIN);
     }

@@ -289,7 +289,11 @@ export const deleteCallout = async (calloutId: string, userRole: GraphqlActor = 
   return legacy(result, 'deleteCallout', d => ({ id: d.deletePost.deletedId }));
 };
 
-/** Legacy transferCallout → `movePost` to another space (Phoenix: UNAVAILABLE across spaces on this stack). */
+/**
+ * Legacy transferCallout → `movePost` to another space. Re-checked 2026-12-14 on develop 3f4861a: the platform admin
+ * moved a callout to another top-level space of the same account and the answer named the target space (the earlier
+ * note here said UNAVAILABLE across spaces).
+ */
 export const transferCallout = async (calloutID: string, targetCalloutsSetID: string, userRole: GraphqlActor = TestUser.GLOBAL_ADMIN) => {
   const result = await movePost(calloutID, { parent: targetCalloutsSetID }, userRole);
   return legacy(result, 'transferCallout', d => asLegacyCallout(d.movePost.post));

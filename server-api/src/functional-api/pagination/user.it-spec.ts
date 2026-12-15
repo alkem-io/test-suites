@@ -102,6 +102,8 @@ describe('Pagination - user', () => {
     // PHOENIX GAP: Phoenix's connections page forward only — `actors` declares `first`/`after`, no `last`/`before`
     // (phoenix/internal/adapter/graphql/schema/actors.graphql), so "the last N" cannot be asked for: a document with
     // `last: 17` is refused by GraphQL validation (HTTP 422, VALIDATION "invalid"). PAG-06 (legacy defect F1) is moot.
+    // Re-checked 2026-12-14 on develop 3f4861a: still open — `actors(filter, first, after)` has no `last`/`before`,
+    // and `{ actors(last: 17) { … } }` sent to the running server is answered VALIDATION "invalid".
     test.skip('Quering: first: "undefined" and last: "17", returns users: "space.admin@alkem.io","non.space@alkem.io", and userCount: "12" ', () => {});
   });
 

@@ -29,9 +29,9 @@ describe('Platform configuration', () => {
     expect(config.geo?.endpoint).toMatch(/\/api\/public\/rest\/geo$/);
   });
 
-  // PHOENIX DEFECT: phoenix/alkemio.yml declares `storage: {max_file_size: 15728640}` but `config.storage.maxFileSize`
-  // answers 0 on the local stack, so a client cannot tell the upload limit.
-  test.skip('the configuration reports the configured upload limit', async () => {
+  // Served since server-go cedfce9 (10 December 2026); before, `config.storage.maxFileSize` answered 0. The value is
+  // the stack's `storage: {max_file_size: 15728640}` (alkemio.yml).
+  test('the configuration reports the configured upload limit', async () => {
     const res = await fullConfiguration();
     expect(res.data!.config.storage.maxFileSize).toBe(15728640);
   });

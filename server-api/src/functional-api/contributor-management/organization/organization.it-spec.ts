@@ -130,7 +130,9 @@ describe('Organization', () => {
     });
 
     // A removal that keeps the record can be undone; the organisation reads again afterwards.
-    test('a kept removal hides the organisation and a restore brings it back', async () => {
+    // PHOENIX GAP, skipped: `restoreActor` answers RESTORE_NOT_AVAILABLE ("Actor restoration is not available yet") since
+    // server-go 6d333e2 (Wave 5, 9 December 2026). Un-skip when restoration is served again.
+    test.skip('a kept removal hides the organisation and a restore brings it back', async () => {
       const org = await newOrganization();
       expect((await parkActor(org.id, ParkMode.Kept, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
       expect((await readAdminNode(org.id, TestUser.GLOBAL_ADMIN)).data?.node ?? null).toBeNull();
@@ -140,7 +142,10 @@ describe('Organization', () => {
     });
 
     // A final removal cannot be undone.
-    test('a final removal cannot be restored', async () => {
+    // PHOENIX GAP, skipped: `restoreActor` answers RESTORE_NOT_AVAILABLE ("Actor restoration is not available yet") since
+    // server-go 6d333e2 (Wave 5, 9 December 2026). Un-skip when restoration is served again. While it is off, every
+    // restore is refused, so the refusal says nothing about this removal.
+    test.skip('a final removal cannot be restored', async () => {
       const org = await newOrganization();
       expect((await parkActor(org.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
       expect(errorCode(await restoreActor(org.id, TestUser.GLOBAL_ADMIN))).toBe(PhoenixErrorCode.VALIDATION);

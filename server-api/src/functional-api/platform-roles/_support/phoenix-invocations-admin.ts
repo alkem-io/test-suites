@@ -322,7 +322,7 @@ const SUPPORT_ORG_PEOPLE = {
   PLATFORM_SUPPORT: {
     half: 'positive' as const,
     note:
-      'PHOENIX DEFECT against product ruling P2 (provisional, 2026-12-09: "everything an organisation admin can do, but ' +
+      'PHOENIX DEFECT against product ruling P2 (confirmed 2026-12-14: "everything an organisation admin can do, but ' +
       'never adding someone directly and never acting on itself"): Platform Support invites to an organisation, resends ' +
       'and reads its requests, but is answered FORBIDDEN for promoting, removing, approving / rejecting an application ' +
       'and taking back an invitation (legacy 090 FR-005/FR-009: Support manages the organisation Community tab).',
@@ -340,14 +340,14 @@ const ORG_DELETE = {
   PLATFORM_SUPPORT: {
     half: 'positive' as const,
     note:
-      'PHOENIX DEFECT against product ruling P1 (provisional, 2026-12-09: "its admin, its owner and Platform Support"): ' +
+      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "its admin, its owner and Platform Support"): ' +
       'Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
   },
   // Content Full Access: ruling P1 did not choose it, so it has no defect cell — Phoenix refuses it, as ruled.
   PLATFORM_USERS_ADMIN: {
     half: 'negative' as const,
     note:
-      'PHOENIX DEFECT against product ruling P1 (provisional, 2026-12-09; the Users Admin is not named): Platform Users ' +
+      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14; the Users Admin is not named): Platform Users ' +
       'Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
   },
 };

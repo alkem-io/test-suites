@@ -1,91 +1,52 @@
- 
 /**
- * PHOENIX GAP: Phoenix has no second factor (no TOTP / recovery codes / AAL2 sign-in, no second-factor requirement,
- * rules, reset or authentication audit rows). Every helper the legacy second-factor suite used stands here as an
- * untyped placeholder so the suite compiles and keeps its case titles; every file is `describe.skip`.
+ * What the legacy second-factor suite did through its harness back doors and Phoenix offers no API for
+ * (re-checked 2026-12-14 on server-go develop 3f4861a). Each stands here as a placeholder that throws, so a case
+ * that needs one stays written in full and names what is missing when it is run.
+ *
+ * - `ageRuleSince`: the legacy harness moved a rule's switch-on time into the past by SQL. On Phoenix the time is
+ *   written by `setSecondFactorRequirement` only (the `security` block of `core.org_settings` /
+ *   `core.platform_settings` is read-only to `setSettings`, db/seed/attributes/attribute_type.tsv), and specs here do
+ *   not touch the database. Every assertion past a rule's deadline needs it.
+ * - `mintBffSession`: the legacy harness wrote session records into Redis (any `acr`, any count of second-step ways,
+ *   any creation time). Phoenix sessions come from real sign-ins only (`_support/sessions.ts`), so a session Kratos
+ *   would never grant (a password-only session of an enrolled identity, a session with no count, a session begun at
+ *   an exact second) cannot be made.
+ * - `addressCounters` / `addressCountersExpireAt`: the login proxy's Redis counters; the stack's Redis is not
+ *   published to the runner and specs do not read stores.
  */
-const gap: any = () => {
-  throw new Error('PHOENIX GAP: Phoenix has no second factor');
-};
+const gap =
+  (what: string): any =>
+  () => {
+    throw new Error(`PHOENIX GAP: ${what}`);
+  };
 
-export const TestUser: any = gap;
-export const addressCounters: any = gap;
-export const addressCountersExpireAt: any = gap;
-export const ageRuleSince: any = gap;
-export const assignOrganizationAssociate: any = gap;
-export const authenticationAuditRows: any = gap;
-export const awaitLive: any = gap;
-export const changePasswordInBrowser: any = gap;
-export const clearAddressCounters: any = gap;
-export const createBrowserSettingsFlow: any = gap;
-export const createPrivateRoom: any = gap;
-export const createSettingsFlow: any = gap;
-export const createThrowawayUser: any = gap;
-export const createUser: any = gap;
-export const credentialTypes: any = gap;
-export const deleteBffSession: any = gap;
-export const deleteIdentity: any = gap;
-export const deleteThrowawayUser: any = gap;
-export const deleteThrowawayUsers: any = gap;
-export const deleteUser: any = gap;
-export const disableRecoveryCodes: any = gap;
-export const enrolTotp: any = gap;
-export const errorCodes: any = gap;
-export const eventually: any = gap;
-export const flowMessages: any = gap;
-export const generateRecoveryCodes: any = gap;
-export const getUserToken: any = gap;
-export const identitySessions: any = gap;
-export const isInvalidCodeVerdict: any = gap;
-export const kratosErrorId: any = gap;
-export const loginWithPassword: any = gap;
-export const loginWithRecoveryCode: any = gap;
-export const loginWithTotp: any = gap;
-export const mintBffSession: any = gap;
-export const mintBffSessionForUser: any = gap;
-export const passwordLogin: any = gap;
-export const platformConfigurationRowsNamingSecurity: any = gap;
-export const platformRoleEmail: any = gap;
-export const platformRuleOn: any = gap;
-export const postGraphqlRawAs = <_T = any>(..._args: any[]): any => gap();
-export const postToRoom: any = gap;
-export const queryHarnessDb = <_T = any>(..._args: any[]): any => gap();
-export const readIdentity: any = gap;
-export const readMySessionRaw: any = gap;
-export const readOrganizationSecondFactorRequired: any = gap;
-export const readPlatformSecurity: any = gap;
-export const readSecondFactorRequirement: any = gap;
-export const readServedUser: any = gap;
-export const readSettingsFlow: any = gap;
-export const readSubjectMarker: any = gap;
-export const recoverViaLink: any = gap;
-export const recoveryCodesOf: any = gap;
-export const registerTwoStep: any = gap;
-export const removeTotp: any = gap;
-export const resetSecondFactor: any = gap;
-export const restorePlatformRule: any = gap;
-export const savePlatformRule: any = gap;
-export const secondFactorCredentialsLeft: any = gap;
-export const seedPlatformRoleUsers: any = gap;
-export const setOrganizationRule: any = gap;
-export const setPlatformRule: any = gap;
-export const startSecondStep: any = gap;
-export const submitLogin: any = gap;
-export const submitSettings: any = gap;
-export const submitWrongTotp: any = gap;
-export const subscribeToRoom: any = gap;
-export const testConfiguration: any = gap;
-export const totpCode: any = gap;
-export const updateSettings: any = gap;
-export const upgradeBrowserSessionWithTotp: any = gap;
-export const verifyInKratosOrFail: any = gap;
-export const whoami: any = gap;
-export const whoamiInBrowser: any = gap;
-export const withThrowawayOrganization: any = gap;
-export const wrongTotpCode: any = gap;
-export type AuthenticationAuditRow = any;
-export type GraphqlActor = any;
-export type KratosAnswer = any;
+export const ageRuleSince: (target: { organizationId: string }, days: number) => Promise<void> = gap(
+  'a rule cannot be aged through the API (no database access from specs)'
+);
+export const mintBffSession: any = gap(
+  'a platform session cannot be fabricated; sessions come from real sign-ins only'
+);
+export const addressCounters: () => Promise<{ address: string; value: string | null }[]> = gap(
+  "the login proxy's counters cannot be read (no store access from specs)"
+);
+export const addressCountersExpireAt: () => Promise<number | null> = gap(
+  "the login proxy's counters cannot be read (no store access from specs)"
+);
+
+/*
+ * The legacy names `subscription-cost.measure.ts` imports. That file is a measurement, not a case; it cannot be built
+ * on server-go as designed (reasons in its own header), runs nowhere, and keeps compiling against these placeholders.
+ * The other three measurements were ported on 2026-12-14 and use the real helpers in `kratos.ts` and `graphql.ts`.
+ */
+const notPorted = gap('subscription-cost.measure.ts is not ported to Phoenix');
+export const awaitLive: any = notPorted;
+export const clearAddressCounters: any = notPorted;
+export const createPrivateRoom: any = notPorted;
+export const eventually: any = notPorted;
+export const postToRoom: any = notPorted;
+export const setOrganizationRule: any = notPorted;
+export const subscribeToRoom: any = notPorted;
+export const withThrowawayOrganization: any = notPorted;
+export const queryHarnessDb = <_T = any>(..._args: any[]): any => notPorted();
 export type RoomSubscription = any;
-export type SecondStep = any;
 export type ThrowawayUser = any;

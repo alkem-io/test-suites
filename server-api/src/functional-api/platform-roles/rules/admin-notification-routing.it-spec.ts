@@ -18,9 +18,9 @@ describe('N1.admin-notification-routing', () => {
   test.skip('user profile created → Users Admin only', () => {});
 
   // Covered: PLATFORM_ADMIN_GLOBAL_ROLE_CHANGED › "emailRecipients: …" (Roles Admin only) and "the acting operator is
-  // left out on every channel, and nobody else is". The Feature-role half is there too, as the skipped PHOENIX DEFECT
-  // case "giving a feature role notifies nobody; giving a platform role to the same user does": Phoenix mails the
-  // Roles Admins for a Feature-role grant as well (seen 2026-12-08).
+  // left out on every channel, and nobody else is". The Feature-role half is there too, as the case "giving a feature
+  // role notifies nobody; giving a platform role to the same user does" (a PHOENIX DEFECT on 2026-12-08, fixed by
+  // server-go #26; the case runs and passes, re-checked 2026-12-14 on develop 3f4861a).
   test.skip('global role changed → Roles Admin only, minus the operator; a Feature-role grant emits nothing', () => {});
 
   // Covered: PLATFORM_ADMIN_SPACE_CREATED › "emailRecipients: …" (Support + License Manager), for a PUBLIC space; that

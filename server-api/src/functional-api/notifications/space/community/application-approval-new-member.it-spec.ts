@@ -7,10 +7,11 @@
  * Phoenix purposes: `member_joined` (to the admins; e-mail `User "<name>" joined <space>`) and
  * `user_membership_space_community_joined` (the welcome; e-mail "<space> - Welcome to the Community!").
  *
- * PRODUCT RULING P17 (provisional, 2026-12-09): "Nobody is notified about their own action, so the approving admin
+ * PRODUCT RULING P17 (confirmed 2026-12-14): "Nobody is notified about their own action, so the approving admin
  * gets no 'X joined'. The new member always gets 'Welcome to...'. Admins only, not leads." Not chosen: "tell the
- * approver too, as today". Phoenix tells the approver too: that case is skipped as a Phoenix defect against the
- * ruling. The lead half runs.
+ * approver too, as today". Confirmed with two clarifications: the other admins are told, for transparency; the
+ * welcome is sent both when an application is approved and when an invitation is accepted (the invitation half is in
+ * user-invitation-outcomes.it-spec.ts).
  */
 import { apply, readRequests, RequestEvent, respondToRequest, TestUser, TestUserManager, updateSpaceSettings } from '@alkemio/tests-lib';
 import { newSpace, seat, type SpaceRef } from '../../../journey/conversion/move.support';

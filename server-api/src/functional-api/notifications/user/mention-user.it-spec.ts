@@ -15,11 +15,13 @@ import {
   type TestUserAccount,
 } from '@alkemio/tests-lib';
 import { roomOfPost } from '@functional-api/communications/communication.params';
-import { inAppRows, mailsTo, messageUuid, naming, sendMention, setPrefs, settle, type Recipient } from '../notification.helpers';
+import { inAppRows, mailsTo, mailText, messageUuid, naming, sendMention, setPrefs, settle, type Recipient } from '../notification.helpers';
 
 /**
  * Mentions: a comment whose content carries `m.mentions.user_ids` notifies each mentioned user with purpose `mention`
- * (mail "<author> mentioned you in a comment on Alkemio" + an in-app row naming the message). Comments are Matrix
+ * (mail "<author> mentioned you in a comment on Alkemio" + an in-app row naming the message; the subject is the old
+ * platform's, alkem-io/notifications develop 18a7226 service/src/email-templates/user.mention.js, and server-go
+ * develop 3f4861a words it the same). Comments are Matrix
  * messages in the post's room — a callout's room ("comments callout") or a response's room ("post").
  * The preference case uses a throwaway member (personas are never muted).
  *
@@ -39,20 +41,37 @@ let publicCalloutRoom = '';
 
 const id = (r: Recipient) => (typeof r === 'object' ? Promise.resolve(r.id) : TestUserManager.id(r as TestUser));
 
-/** Sends a mention as `author`, waits, and returns per recipient its mention mails and in-app rows for that message. */
+/**
+ * Sends a mention as `author`, waits, and returns per recipient its mention mails and in-app rows for that message.
+ *
+ * Each call sends a comment of its own, and only a mail that quotes it is counted: the mail of an earlier call that
+ * arrives late is not taken for this one. A mail can trail its in-app row (seen 2026-12-14 in a run of the whole
+ * notifications project: four cases read 0 mails for a row that was there, and the next read 2), so after the settle
+ * the read is repeated, for at most a minute, until no recipient has fewer mails than rows.
+ */
+let comments = 0;
 const mention = async (author: TestUser, room: string, mentioned: Recipient[], observed: Recipient[] = mentioned) => {
   const since = Date.now() - 1_000;
   const t0 = new Date(since).toISOString();
-  const res = await sendMention(author, room, await Promise.all(mentioned.map(id)), `comment ${uniqueId}`);
+  const comment = `comment ${uniqueId}-${++comments}:`;
+  const res = await sendMention(author, room, await Promise.all(mentioned.map(id)), comment);
   await settle();
   const message = res.status === 200 ? messageUuid(res.body.event_id) : '';
   const seen = new Map<Recipient, { mails: number; rows: number }>();
-  for (const r of observed) {
-    seen.set(r, {
-      mails: (await mailsTo(r, since, SUBJECT)).length,
-      rows: message ? (await inAppRows(r, t0, 'mention')).filter(naming(message)).length : 0,
-    });
-  }
+  const read = async () => {
+    for (const r of observed) {
+      seen.set(r, {
+        mails: (await mailsTo(r, since, SUBJECT)).filter(m => mailText(m).includes(comment)).length,
+        rows: message ? (await inAppRows(r, t0, 'mention')).filter(naming(message)).length : 0,
+      });
+    }
+  };
+  await vi
+    .waitFor(async () => {
+      await read();
+      for (const { mails, rows } of seen.values()) expect(mails).toBeGreaterThanOrEqual(rows);
+    }, { timeout: 60_000, interval: 2_000 })
+    .catch(() => undefined);
   return { status: res.status, seen };
 };
 

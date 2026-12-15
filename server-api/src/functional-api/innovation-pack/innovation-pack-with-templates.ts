@@ -4,8 +4,10 @@ import { createWhiteboardTemplate } from '@functional-api/templates/whiteboard/w
 
 /**
  * Seeding script (not a spec): an innovation pack with a whiteboard template.
- * PHOENIX GAP: packs cannot be created (no createInnovationPack) and organizations cannot be created either, so this
- * script reports the gap: `ORG_ID` must name an existing account/organization and the pack call answers UNAVAILABLE.
+ * NOT PORTED (re-checked 2026-12-14 on server-go develop 3f4861a): it still calls the legacy-named placeholder in
+ * innovation_pack.request.params.ts, which answers UNAVAILABLE without calling the server. Packs and organizations
+ * CAN be created on server-go (lib `createInnovationPack(account, displayName, actor)`, `createOrganization`); the
+ * script has to be rewritten onto those before it seeds anything.
  */
 const uniqueId = UniqueIDGenerator.getID();
 const packName = process.env.PACK_NAME || `Default Innovation Pack Name ${uniqueId}`;

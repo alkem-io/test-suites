@@ -179,7 +179,7 @@ describe('Invite an unregistered address to an organisation', () => {
       expect((await requestsAs(org.id, support.actor)).rows.filter(r => r.email === email).map(r => r.state)).toEqual(['INVITED']);
     });
 
-    // PRODUCT RULING P2 (provisional, 2026-12-09): Support does "everything an organisation admin can do".
+    // PRODUCT RULING P2 (confirmed 2026-12-14): Support does "everything an organisation admin can do".
     // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite to an
     // organisation but is answered FORBIDDEN when it withdraws or resends an invitation. Legacy 090 US1-AS8 gives Support all four:
     // invite, list, resend, revoke.

@@ -1,31 +1,35 @@
-import { afterEach, beforeEach, inject } from 'vitest';
-import { clearAddressCounters, createThrowawayUser, deleteThrowawayUsers, readServedUser, type ThrowawayUser } from './phoenix-gap';
+import { afterEach, inject } from 'vitest';
+import type { GraphqlActor } from '@alkemio/tests-lib';
+import { createThrowawayUser, deleteThrowawayUsers, type ThrowawayUser } from './throwaway';
+import type { RoleUser, SecondFactorRunContext } from './global-setup';
 
-/** The run's role tokens (seeded once by the project's global setup). */
-export const roleTokens = () => inject('secondFactor').tokens;
+/** A single-role user of the run (seeded once by the project's global setup), signed in on first use. */
+export type RoleActor = RoleUser & { actor: GraphqlActor };
 
-/** The platform user a bearer token signs in as. */
-export const userIdOf = async (bearerToken: string): Promise<string> => {
-  const me = await readServedUser({ bearerToken });
-  const id = me.body.data?.me.user?.id;
-  if (!id) {
-    throw new Error(`second-factor: a role token is served as no user: ${me.raw}`);
-  }
-  return id;
+/** The run's single-role users: Platform Support, Users Admin, Settings Admin and Audit Reader. */
+export const roleUsers = (): Record<keyof SecondFactorRunContext['users'], RoleActor> => {
+  const users = inject('secondFactor').users;
+  const withActor = (user: RoleUser): RoleActor => ({ ...user, actor: { email: user.email } });
+  return {
+    support: withActor(users.support),
+    usersAdmin: withActor(users.usersAdmin),
+    settingsAdmin: withActor(users.settingsAdmin),
+    auditReader: withActor(users.auditReader),
+  };
 };
 
 /**
- * Wires a spec file's cases: every case starts with the runner's address
- * counters cleared, and every identity a case makes through the returned
- * function is deleted (platform user and Kratos identity) after it.
+ * Wires a spec file's cases: every identity a case makes through the returned function is removed (platform user,
+ * sessions and Kratos identity) after it.
+ *
+ * Phoenix: nothing clears the login proxy's counters between cases. The harness cannot reach them, and it does not
+ * need to: a successful password sign-in clears the runner's address (server-go deploy/dev/kratos/hooks.json), and
+ * every case signs in more often than it sends a wrong code.
  */
 export const secondFactorCases = (): ((tag: string) => Promise<ThrowawayUser>) => {
   const made: ThrowawayUser[] = [];
-  beforeEach(async () => {
-    await clearAddressCounters();
-  });
   afterEach(async () => {
-    await deleteThrowawayUsers(made.splice(0).reverse(), roleTokens().usersAdmin);
+    await deleteThrowawayUsers(made.splice(0).reverse());
   });
   return async tag => {
     const user = await createThrowawayUser(tag);

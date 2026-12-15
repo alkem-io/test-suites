@@ -19,8 +19,8 @@
  * - UNSIGNED DEVIATION: the tag lists are served as stored, one list per source. Nothing is merged, a tag that
  *   differs only by case from an earlier one is kept, and a blank tag is kept (FR-004 as amended 2026-09-28).
  * - UNSIGNED DEVIATION: the tagline is served as stored — not trimmed, and a blank one is not null (FR-001).
- * - UNSIGNED DEVIATION: the website is served as stored — `javascript:alert(1)` and `www.example.org` come back
- *   verbatim and a spaced one is not trimmed (FR-026, "injection-safe").
+ * - (Was a deviation on 78226a9; holds on develop 3f4861a, in since server-go 9c97ba3 of 10 December 2026: the card's website is trimmed, and
+ *   an empty, `javascript:` or schemeless one is null — FR-026.)
  * - PHOENIX GAP: a virtual contributor has no capabilities (the `Agent` type has `keywords` only).
  *
  * Every fixture is created here: the space, its members, the organisations (each by its own throwaway creator) and
@@ -336,9 +336,9 @@ describe('Contributor card enrichment — tagline and tags (FR-004 as amended 20
 // =====================================================================================================================
 
 describe('Contributor card enrichment — website', () => {
-  // UNSIGNED DEVIATION (file header): came back '  HTTPS://Spacey.example/about  ', '' (bare),
-  // 'javascript:alert(1)' and 'www.example.org'.
-  test.skip('US5 — a valid absolute URL passes through, spaced/upper-case is trimmed and otherwise kept, empty/hostile/schemeless are null', async () => {
+  // FR-026. The organisations are created with these websites as written (the create is checked), so the nulls are
+  // the card's doing; the valid and the spaced one are the positives.
+  test('US5 — a valid absolute URL passes through, spaced/upper-case is trimmed and otherwise kept, empty/hostile/schemeless are null', async () => {
     const organizations = await cardsByType('organization');
     const website = (key: OrgKey) => cardFor(organizations, orgs[key].id).actor.website;
 
@@ -349,7 +349,6 @@ describe('Contributor card enrichment — website', () => {
     expect(website('schemeless')).toBeNull();
   });
 
-  // Control of the skipped case above.
   test('a valid absolute URL passes through', async () => {
     expect(cardFor(await cardsByType('organization'), orgs.valid.id).actor.website).toBe('https://example.org');
   });

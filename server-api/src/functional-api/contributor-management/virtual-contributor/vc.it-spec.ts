@@ -66,8 +66,8 @@ describe('Virtual Contributor', () => {
   // CM-25: "A user cannot be deleted while their account still hosts a Space, virtual contributor, innovation pack
   // or innovation hub." Refused for the user and for an admin alike (legacy: the generic refusal).
   test('should not delete user who hosts an account', async () => {
-    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, host.actor))).toBe('CONFLICT');
-    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN))).toBe('CONFLICT');
+    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, host.actor))).toBe('ACCOUNT_DELETION_BLOCKED');
+    expect(errorCode(await parkActor(host.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN))).toBe('ACCOUNT_DELETION_BLOCKED');
     expect(await userExists(host.id)).toBe(true);
     expect((await agentAs(vcId, host.actor))?.account?.id).toEqual(host.accountId);
 
@@ -77,18 +77,35 @@ describe('Virtual Contributor', () => {
     expect(await userExists(free.id)).toBe(false);
   });
 
-  // Legacy: after the virtual contributor is deleted, the space it was invited to lists no invitation for it.
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a virtual contributor cannot be deleted — `parkActor(vc, SCRUB)`
-  // and `parkActor(vc, KEPT)` answer VALIDATION for its account admin and for the platform admin, and the schema has
-  // no other deletion.
-  test.skip('should return invitations after virtual contributor is removed', async () => {
-    const sent = (await invite(spaceId, { actors: [vcId] }, host.actor)).data!.invite[0];
-    const open = async () =>
-      (await readRequests({ resource: spaceId }, host.actor)).data!.requests.edges.filter(e => e.node.id === sent.request?.id && e.node.state === 'INVITED');
+  // Legacy: after the virtual contributor is deleted, the space it was invited to lists no invitation for it
+  // (CM-50: "A deleted contributor must not linger in a community's pending list").
+  // Was a PHOENIX GAP on 2026-12-08 (develop 78226a9: `parkActor(vc, …)` answered VALIDATION in both modes).
+  // Re-checked 2026-12-14 on develop 3f4861a: `parkActor(vc, KEPT)` is carried out for the account's host, and that
+  // is the deletion this case drives (FC-I3, signed). `parkActor(vc, SCRUB)` still answers SCRUB_NOT_AVAILABLE; that
+  // refusal changes nothing, which is asserted first. Phoenix keeps the invitation as a closed record (CANCELLED, no
+  // actor, no event left to take) instead of removing the row: the rule holds as "no open invitation".
+  test('should return invitations after virtual contributor is removed', async () => {
+    // A contributor of its own, so the cases above do not depend on this one.
+    const vc = await createAgent(host.accountId, { displayName: uid(), knowledgeSource: 'owned' }, host.actor);
+    expect(vc.error, JSON.stringify(vc.error)).toBeUndefined();
+    const removedVc = vc.data!.createAgent.node.id;
+    const sent = (await invite(spaceId, { actors: [removedVc] }, host.actor)).data!.invite[0];
+    expect(sent.outcome).toBe('SENT');
+    const requests = async () => (await readRequests({ resource: spaceId }, host.actor)).data!.requests.edges.map(e => e.node);
+    const open = async () => (await requests()).filter(r => r.state === 'INVITED');
+    expect((await open()).map(r => ({ id: r.id, actor: r.actor?.id }))).toEqual([{ id: sent.request!.id, actor: removedVc }]);
+
+    expect(errorCode(await parkActor(removedVc, ParkMode.Scrub, host.actor))).toBe('SCRUB_NOT_AVAILABLE');
     expect(await open()).toHaveLength(1);
 
-    expect((await parkActor(vcId, ParkMode.Scrub, host.actor)).error).toBeUndefined();
+    const removed = await parkActor(removedVc, ParkMode.Kept, host.actor);
+    expect(removed.error, JSON.stringify(removed.error)).toBeUndefined();
+    expect(removed.data!.parkActor).toEqual({ id: removedVc, mode: 'KEPT' });
 
-    await expect.poll(open, { timeout: 15_000 }).toHaveLength(0);
+    // The contributor is gone, and the space lists no open invitation: for it or for anybody (it was the only one).
+    expect(await agentAs(removedVc, host.actor)).toBeNull();
+    await expect.poll(open, { timeout: 15_000 }).toEqual([]);
+    const closed = (await requests()).find(r => r.id === sent.request!.id);
+    expect(closed).toMatchObject({ state: 'CANCELLED', actor: null, availableEvents: [] });
   });
 });

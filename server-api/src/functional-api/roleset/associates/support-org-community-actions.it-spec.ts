@@ -9,7 +9,7 @@
  * writes one row in the category `organization_administration` (action `set_roles`, the subject, the initiator, what
  * was granted and removed), whoever made it. Invitations and their answers write no row. Since Support may only
  * invite (support-org-community-scope.it-spec.ts), a Support action leaves no row at all today: that is the Phoenix
- * defect against PRODUCT RULING P21 (provisional, 2026-12-09: "Yes, the invitation and the role given on accept" are
+ * defect against PRODUCT RULING P21 (confirmed 2026-12-14: "Yes, the invitation and the role given on accept" are
  * in the audit trail) pinned at the end. Rows are read by an Audit Reader.
  */
 import { errorCode, invite, PlatformRole, readAuditEntries, RequestEvent, respondToRequest, setRoles } from '@alkemio/tests-lib';
@@ -70,7 +70,7 @@ describe('Audit trail of an organisation\'s people', () => {
     const owner = await personIn(org, 'supact-owner', ['associate', 'owner']);
     const before = await rowsAbout(owner.id);
 
-    expect(errorCode(await setRoles(org.id, owner.id, ['associate'], org.admin.actor))).toBe('VALIDATION');
+    expect(errorCode(await setRoles(org.id, owner.id, ['associate'], org.admin.actor))).toBe('ORGANIZATION_OWNER_REQUIRED');
     expect(await rolesOn(org.id, owner.id, org.admin.actor)).toEqual(['associate', 'owner']);
     expect(await rowsAbout(owner.id)).toHaveLength(before.length);
   });
@@ -103,10 +103,11 @@ describe('Audit trail of an organisation\'s people', () => {
     }
   });
 
-  // PRODUCT RULING P21 (provisional, 2026-12-09): an invitation by Platform Support and the role given on accept are
+  // PRODUCT RULING P21 (confirmed 2026-12-14): an invitation by Platform Support and the role given on accept are
   // written to the audit trail.
   // PHOENIX DEFECT against the ruling (file header). Legacy A-01 / A-12: Support's invitation leaves one row on the invitee,
   // attributed to Support. Phoenix writes no row for an invitation or its answer, by anybody.
+  // Issue: alkem-io/server-go#171 (filed 2026-12-14).
   test.skip('an invitation by Platform Support, and its acceptance, are in the trail and attributed to Support', async () => {
     const support = await platformUser('supact-support', PlatformRole.SUPPORT);
     const user = await plainUser('supact-invitee');

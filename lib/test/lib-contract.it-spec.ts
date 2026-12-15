@@ -39,6 +39,8 @@ import {
   deleteFile,
   deleteLink,
   deletePost,
+  deleteSpace,
+  deleteSpaceTree,
   deleteStage,
   downloadFile,
   errorCode,
@@ -87,12 +89,14 @@ import {
   readSubtree,
   readTemplates,
   readUnreadCounts,
+  readUserSettings,
   readViewer,
   registerTestUser,
   reorderStages,
   reorderSubspaces,
   requestRecoveryLink,
   resolveUrl,
+  scenarioHandle,
   respondToRequest,
   revokeOffer,
   sendContactMessage,
@@ -167,6 +171,18 @@ describe('identity and session', () => {
     const viewer = unwrap(await readViewer({ session: throwaway.session }), 'viewer').viewer;
     expect(viewer.id).toBe(throwaway.id);
     expect(viewer.account?.id).toBe(throwaway.accountId);
+  });
+
+  // A new forum discussion mails every registered user with the row on: throwaway users start with it off.
+  it('a throwaway user starts with the forum-discussion e-mail off, unless asked to keep it (forumMail)', async () => {
+    const row = async (user: TestUserAccount) =>
+      unwrap(await readUserSettings(user.id, { session: user.session }), 'settings').user?.notificationPrefs?.forum_discussion;
+    expect(await row(throwaway)).toEqual({ email: false, inapp: false, push: false });
+    // The server default, kept on request; the row next to it is not touched by the switch-off either.
+    const keeper = await registerTestUser({ prefix: 'contract-forum', forumMail: true });
+    expect(await row(keeper)).toEqual({ email: true, inapp: false, push: false });
+    const all = async (user: TestUserAccount) => unwrap(await readUserSettings(user.id, { session: user.session }), 'settings').user?.notificationPrefs;
+    expect({ ...(await all(throwaway)), forum_discussion: undefined }).toEqual({ ...(await all(keeper)), forum_discussion: undefined });
   });
 
   it('a bad cookie is UNAUTHENTICATED (HTTP 401)', async () => {
@@ -337,6 +353,47 @@ describe('spaces', () => {
   it('inspects access', async () => {
     const access = unwrap(await inspectAccess(ids[TestUser.SPACE_MEMBER]!, l0.id, TestUser.GLOBAL_ADMIN), 'inspect').inspectAccess;
     expect(access.privileges).toContain('READ');
+  });
+
+  it('deletes a space, refuses one with a subspace, and deletes a tree subspaces first', async () => {
+    const admin = TestUser.GLOBAL_ADMIN;
+    const account = (await TestUserManager.user(admin)).accountId;
+    const make = async (where: { account: string } | { parent: string }) =>
+      unwrap(await createSpace({ ...where, handle: scenarioHandle('contract-del'), displayName: 'Contract delete' }, admin), 'create')
+        .createSpace.node.id;
+    const top = await make({ account });
+    const sub = await make({ parent: top });
+    const leaf = await make({ parent: sub });
+
+    expect(errorCode(await deleteSpace(top, admin))).toBe(PhoenixErrorCode.CONFLICT);
+    const deleted = unwrap(await deleteSpace(leaf, admin), 'deleteSpace').deleteSpace;
+    expect(deleted.deletedId).toBe(leaf);
+    expect(deleted.parent?.id).toBe(sub);
+
+    const second = await make({ parent: sub });
+    // Somebody who may not delete the tree deletes nothing, and is told so without a throw.
+    const refused = await deleteSpaceTree(top, TestUser.SPACE_MEMBER);
+    expect(refused.deleted).toEqual([]);
+    expect(refused.failed.map(space => space.id)).toContain(top);
+    expect(await deleteSpaceTree(top, admin)).toEqual({ deleted: [second, sub, top], failed: [] });
+    for (const id of [top, sub, second, leaf]) expect(unwrap(await readSpace(id, admin), 'read').node).toBeNull();
+    // A tree that is gone is reported, not thrown.
+    const again = await deleteSpaceTree(top, admin);
+    expect(again.deleted).toEqual([]);
+    expect(again.failed.map(space => space.id)).toEqual([top]);
+  });
+
+  it('a scenario clean-up deletes the scenario\'s own tree and nothing else', async () => {
+    const scenario = await TestScenarioFactory.createBaseScenario({ name: 'contract-cleanup', space: { subspace: {} } });
+    const [top, sub] = [scenario.space!.id, scenario.space!.subspace!.id];
+
+    await TestScenarioFactory.cleanUpBaseScenario(scenario);
+
+    for (const id of [top, sub]) expect(unwrap(await readSpace(id, TestUser.GLOBAL_ADMIN), 'read').node).toBeNull();
+    expect((unwrap(await readSpace(l0.id, TestUser.GLOBAL_ADMIN), 'read').node as { id: string } | null)?.id).toBe(l0.id);
+    // Cleaning up twice, or nothing, is quiet.
+    await TestScenarioFactory.cleanUpBaseScenario(scenario);
+    await TestScenarioFactory.cleanUpBaseScenario(undefined);
   });
 });
 
@@ -708,7 +765,7 @@ describe('actors', () => {
     expect(mail.subject.length).toBeGreaterThan(0);
   });
 
-  it.skip('PHOENIX GAP: createOrganization / createVirtualContributor / deleteUser / deleteSpace are not served (WP-W7, WP-W2)', () => {});
+  it.skip('PHOENIX GAP: createOrganization / createVirtualContributor / deleteUser are not served (WP-W7, WP-W2)', () => {});
 });
 
 describe('notifications, activity, admin', () => {

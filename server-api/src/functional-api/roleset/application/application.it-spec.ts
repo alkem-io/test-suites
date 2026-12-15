@@ -2,8 +2,9 @@
  * Applications to join a space (roleset knowledge: the application rules, RS-03).
  *
  * Phoenix: `apply(actor, target, answers)` creates an inbound MembershipRequest (state NEW); the lifecycle is
- * `respondToRequest(id, event)` — admin: approve / reject, then reopen / archive; the applicant's only event on a NEW
- * application is `reject` (withdraw). Applications are listed by `requests(resource)` (deciders only) and by
+ * `respondToRequest(id, event)` — admin: approve / reject / cancel, then reopen / archive; the applicant's events on a NEW
+ * application are `cancel` (withdraw: the request ends as CANCELLED and leaves the pending list; server-go 9d5f345,
+ * 10 December 2026) and `reject`. Applications are listed by `requests(resource)` (deciders only) and by
  * `viewer.pendingApplications` (the applicant). Applicants are throwaway users (personas are never mutated by a
  * membership they keep).
  */
@@ -100,6 +101,7 @@ describe('Application', () => {
   // or approved into both communities (RS-69, combined flow). Both are running cases in
   // hierarchy-parity/application-hierarchy-parity.it-spec.ts ('setting-disabled guard', 'combined flow'); checked
   // 2026-12-08. The title stays so the legacy case is not lost; there is nothing left to write here.
+  // Re-checked 2026-12-14 on develop 3f4861a: unchanged — both cases are still there and not skipped.
   test.skip('should throw error for APPROVING subspace application, when user is not space member', () => {});
 
   test('User should not be able to approve own application', async () => {
@@ -115,10 +117,9 @@ describe('Application', () => {
 
   // CM-26: "A deletion removes, all together, the user's invitations, applications, profile, …" (legacy: the count
   // of the space's applications is back to what it was before the user applied).
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): `parkActor(user, SCRUB)` succeeds, but the application stays
-  // in `requests(resource)` in state NEW with `actor: null` — an open application from nobody. Read three times over
-  // 5 s: unchanged.
-  test.skip('should return applications after user is removed', async () => {
+  // Holds on develop 3f4861a (2026-12-14): parking a user closes their open requests (actor_lifecycle.sql
+  // FinishParkingRequests). On 78226a9 the application stayed NEW with `actor: null`.
+  test('should return applications after user is removed', async () => {
     const user = await newApplicant();
     const open = async () => (await spaceApplications(baseScenario.space.id)).filter(a => a.state === RequestState.New).map(a => a.id);
     const request = (await createApplication(baseScenario.space.id, { session: user.session })).data!.apply.request!;
@@ -162,17 +163,20 @@ describe('Application-flows', () => {
         expect.objectContaining({ id: request.id, state: RequestState.New, space: { id: baseScenario.subspace.id } }),
       ])
     );
-    // The decider sees the decision events; the applicant only the withdrawal.
-    expect((await spaceApplications(baseScenario.subspace.id)).find(a => a.id === request.id)?.nextEvents.sort()).toEqual(['approve', 'reject']);
-    expect(pending.find(a => a.id === request.id)?.availableEvents).toEqual(['reject']);
+    // The decider sees the decision events and the cancellation; the applicant the two ways out, never the approval.
+    expect((await spaceApplications(baseScenario.subspace.id)).find(a => a.id === request.id)?.nextEvents.sort()).toEqual(['approve', 'cancel', 'reject']);
+    expect([...(pending.find(a => a.id === request.id)?.availableEvents ?? [])].sort()).toEqual(['cancel', 'reject']);
     await deleteApplication(request.id, { session: user.session });
   });
 
   test('should return updated membershipUser applications', async () => {
     const request = (await createApplication(baseScenario.subspace.id, { session: user.session })).data!.apply.request!;
 
-    await deleteApplication(request.id, { session: user.session });
+    // The applicant withdraws with `cancel`: the request ends as CANCELLED and is no longer pending.
+    const withdrawn = await deleteApplication(request.id, { session: user.session }, 'cancel');
 
+    expect(withdrawn.error, JSON.stringify(withdrawn.error)).toBeUndefined();
+    expect(withdrawn.data!.respondToRequest.request!.state).toEqual('CANCELLED');
     expect((await pendingApplications(user)).map(a => a.id)).not.toContain(request.id);
   });
 

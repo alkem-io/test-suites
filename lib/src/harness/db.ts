@@ -41,7 +41,7 @@ export const closeHarnessDb = async (): Promise<void> => {
   await current?.end();
 };
 
-/** The harness's own account plan: high limits so a run never exhausts the space slots (spaces cannot be deleted yet). */
+/** The harness's own account plan: high limits so a run never exhausts the space slots (most files leave their spaces behind). */
 export const HARNESS_ACCOUNT_PLAN = 'QA_HARNESS_ACCOUNT';
 
 const HARNESS_ENTITLEMENTS: Record<string, number> = {

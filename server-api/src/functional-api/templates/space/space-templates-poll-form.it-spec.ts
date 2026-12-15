@@ -14,7 +14,7 @@
  * `updateCollaborationFromSpaceTemplate` with addCallouts is `applyTemplate(target, template, 'add')`.
  * Where Phoenix differs from a rule the rule stays as the assertion in a skipped case with its label.
  *
- * PRODUCT RULING P13 (provisional, 2026-12-09): "polls and forms start open, without votes or answers, and forms get
+ * PRODUCT RULING P13 (confirmed 2026-12-14): "polls and forms start open, without votes or answers, and forms get
  * fresh question ids." Not chosen: "keep their open or closed state". For the Form this replaces R25's "the state is
  * copied as it is": a Form that was CLOSED in the source is OPEN in the template and in every space made from it. Its
  * other settings still travel as they are. Phoenix copies the poll status, the Form state and the question ids; those
@@ -152,11 +152,12 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(sourcePosts[names.poll].room?.id).toBeTruthy();
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): polls start open, without votes.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): polls start open, without votes.
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
   // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
   // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
   // travels. No row in phoenix specs/000-domain-model/functional-changes.md signs the difference.
+  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
   test.skip('the template content space holds the poll OPEN, whatever the status of the source poll', async () => {
     const { poll } = await fixturePosts(template.body.id);
 
@@ -174,11 +175,12 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): "forms get fresh question ids".
+  // PRODUCT RULING P13 (confirmed 2026-12-14): "forms get fresh question ids".
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
   // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
   // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
   // no id of the template Form is an id of the source Form): new ids. Poll options do get new ids. No ledger row.
+  // Issue: alkem-io/server-go#170 (filed 2026-12-14).
   test.skip('the template Form carries none of the ids of the source Form', async () => {
     const { form } = await fixturePosts(template.body.id);
 
@@ -193,7 +195,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     expect(closedForm.id).not.toBe(sourcePosts[names.closedForm].id);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open; "keep their open or closed state" was not chosen.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open; "keep their open or closed state" was not chosen.
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
   // passed): the template's copy of a CLOSED Form is CLOSED — its policy reads `accept_new: false`.
   test.skip('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
@@ -219,6 +221,7 @@ describe('R25 — a Form inside a template content space never accepts responses
   // FR-027b; legacy code FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
   // Needs a ruling: which Phoenix code the refusal carries (Phoenix has no FORM_TEMPLATE_NOT_RESPONDABLE); the case
   // accepts VALIDATION or FORBIDDEN until one is named.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
   test.skip('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const { form } = await fixturePosts(template.body.id);
 
@@ -243,6 +246,7 @@ describe('R25 — a Form inside a template content space never accepts responses
   // `vote(post: <the OPEN poll in the template's content space>, [first option])` as the platform admin: accepted, and
   // the template poll then reads `totalVotes: 1`. The rule (TPL-13): a template keeps a poll at zero votes.
   // Needs a ruling on the refusal code, as for the Form above.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
   test.skip('a vote on a poll in the template content space is refused and the poll stays at zero votes', async () => {
     const { openPoll } = await fixturePosts(template.body.id);
     expect(openPoll.content.status).toBe('OPEN');
@@ -253,26 +257,49 @@ describe('R25 — a Form inside a template content space never accepts responses
     expect((await postAs(openPoll.id))!.content.totalVotes).toBe(0);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9): a template cannot be refreshed from a space. The signed contract
-  // names it `updateTemplate(id, source)` (phoenix specs/000-domain-model/templates.md §5.2; FC-D11), but the schema's
-  // `updateTemplate(id, about, tags, settings, init)` has no `source` argument: the request below answers HTTP 422
-  // VALIDATION (unknown argument).
-  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
-    // A space template with no Form: made from a subspace that holds none.
+  // Refreshing a template from a space is served since the schema's `UpdateTemplateInput` has `source` (FC-D11,
+  // signed 2026-11-15: "updateTemplate atomically replaces the whole template body from the source"; re-checked
+  // 2026-12-14 on develop 3f4861a). Until then this was a PHOENIX GAP (seen 2026-12-08 on develop 78226a9), and the
+  // call was sent as `updateTemplate(id:, source:)`, which the server answers 422; it is `updateTemplate(input:)`.
+  /** A space template made from a subspace with no Form, then refreshed from the fixture source; the refreshed body's id. */
+  const refreshedFromSource = async () => {
     const plain = await newSpace({ parent: space.id });
     const target = await captureTemplate({ scope: space.id, kind: 'SPACE', source: plain.id, displayName: `upd-from-space-${uid()}` });
     expect(Object.values(await postsByName(target.body.id)).map(p => p.contentKind)).not.toContain('form');
 
     const updated = await execute<any, any>(
-      'mutation RefreshTemplate($id: UUID!, $source: UUID!) { updateTemplate(id: $id, source: $source) { node { id ... on Template { body { id } } } } }' as any,
+      'mutation RefreshTemplate($id: UUID!, $source: UUID!) { updateTemplate(input: { id: $id, source: $source }) { node { id ... on Template { body { id } } } } }' as any,
       { id: target.id, source: source.id },
       ADMIN
     );
     expect(updated.error, JSON.stringify(updated.error)).toBeUndefined();
+    expect((updated.data as any).updateTemplate.node.id).toBe(target.id);
+    return (updated.data as any).updateTemplate.node.body.id as string;
+  };
 
-    const form = (await postsByName((updated.data as any).updateTemplate.node.body.id))[names.form];
+  // FC-D11: the whole body is replaced from the source — the Form the template did not have is there afterwards,
+  // with the source's questions, a post of its own and no response.
+  test('a template refreshed from a space by updateTemplate(source) takes over the Form of the source', async () => {
+    const form = (await postsByName(await refreshedFromSource()))[names.form];
+
     expect(form, 'the refreshed template holds the Form').toBeDefined();
+    expect(form.id).not.toBe(sourcePosts[names.form].id);
+    expect(formShape(form)).toEqual(formShape(sourcePosts[names.form]));
+    expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
+  });
+
+  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a Form that came into a template by a refresh takes a
+  // response, as the captured one above does. Sent `updateTemplate(input: { id: <a space template with no Form>,
+  // source: <the fixture space> })` as the platform admin: answered, and the template holds the Form. Then
+  // `submitCalloutFormResponse` on that Form with valid answers: accepted, no error (the case expects VALIDATION or
+  // FORBIDDEN). The rule (TPL-13; product, 2026-12-14, page entry N2): a form inside a template takes no answers.
+  // Issue: alkem-io/server-go#175 (filed 2026-12-14).
+  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+    const form = (await postsByName(await refreshedFromSource()))[names.form];
+    expect(form, 'the refreshed template holds the Form').toBeDefined();
+
     const result = await submitFormResponseRaw(form.id, answersTo(form), ADMIN, 'members');
+
     expect([PhoenixErrorCode.VALIDATION, PhoenixErrorCode.FORBIDDEN]).toContain(errorCode(result));
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
@@ -295,11 +322,12 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     expect(copy.form.room?.id).toBeTruthy();
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09) confirms TPL-27: polls and forms start open.
+  // PRODUCT RULING P13 (confirmed 2026-12-14) confirms TPL-27: polls and forms start open.
   // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
   // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
   // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
   // space made from the template (the copy of the template's poll, see the defect above).
+  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
   test.skip('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
     const { poll } = await fixturePosts(created.id);
 
@@ -309,7 +337,7 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
     expect((await postAs(poll.id))!.content.totalVotes).toBe(1);
   });
 
-  // PRODUCT RULING P13 (provisional, 2026-12-09): forms start open, also the one that was CLOSED in the source.
+  // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open, also the one that was CLOSED in the source.
   // PHOENIX DEFECT against the ruling: the state travels with the template (see the template case above).
   test.skip('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
     const { closedForm } = await fixturePosts(created.id);

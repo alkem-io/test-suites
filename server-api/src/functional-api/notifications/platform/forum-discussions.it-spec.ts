@@ -26,7 +26,9 @@ import { eventually, mailsWith, mark, MAIL_WAIT_MS, named, rowsAbout, toldInApp,
  * discussion) and `comment_reply` (a Matrix `m.thread` relation; e-mail off by default, so the in-app rows are the
  * oracle of the reply cases).
  *
- * EVERY new discussion mails every registered user of the stack. The creation and comment cases therefore share two
+ * EVERY new discussion mails every registered user of the stack who has the row's e-mail on. Throwaway users start
+ * with it OFF (`registerTestUser` switches it off, so that a discussion does not mail every user ever registered); the
+ * `reader` of this file switches it on for itself in `buildWorld`, the personas keep the server default (on). The creation and comment cases therefore share two
  * discussions and four comments, made once (`world`): discussion A by the platform admin persona and B by the QA
  * persona, on each a comment by its creator and one by the other persona. A comment sent later is the control of an
  * earlier one's silence. The comment mail does not name the comment or its author, so the four comments are sent in an
@@ -139,6 +141,7 @@ const channelsOf = async (persona: TestUser, id: string): Promise<Record<string,
 
 const buildWorld = async (): Promise<World> => {
   const [reader, muted] = await Promise.all(['Forumreader', 'Forummuted'].map(named));
+  // The opt-in: a throwaway user starts with the "new discussion" e-mail off (see `registerTestUser`).
   await setPrefs(reader, { [CREATED]: { email: true, inapp: true } });
   await setPrefs(muted, { [CREATED]: { email: false, inapp: false, push: false }, [COMMENTED]: { email: false, inapp: false, push: false } });
   const [gaId, qaId] = [await TestUserManager.id(GA), await TestUserManager.id(QA)];
