@@ -33,9 +33,7 @@ import {
 
 baseTest.describe.configure({ mode: 'serial' });
 
-const orgAdminTest = createPersonaTest(
-  `${TestUser.ORGANIZATION_ADMIN}@alkem.io`
-);
+const orgAdminTest = createPersonaTest(`${TestUser.ORGANIZATION_ADMIN}@alkem.io`);
 const emailA = `us081c-twoa-${runSuffix}@example.com`;
 const emailB = `us081c-twob-${runSuffix}@example.com`;
 
@@ -64,57 +62,35 @@ baseTest.describe('us3-as1-two-rows', () => {
       }
       await Promise.all([settledMailsTo(emailA, 1), settledMailsTo(emailB, 1)]);
 
-      const row = (email: string) =>
-        page.getByRole('row', { name: new RegExp(escapeRegExp(email)) });
-      const resend = (email: string) =>
-        row(email).getByRole('button', { name: 'Resend invitation email' });
+      const row = (email: string) => page.getByRole('row', { name: new RegExp(escapeRegExp(email)) });
+      const resend = (email: string) => row(email).getByRole('button', { name: 'Resend invitation email' });
 
       const aBefore = (await mailsTo(emailA)).length;
       const bBefore = (await mailsTo(emailB)).length;
-      const graphqlResends: Array<{ at: number; status: number; ok: boolean }> =
-        [];
+      const graphqlResends: Array<{ at: number; status: number; ok: boolean }> = [];
       page.on('response', async r => {
         if (!r.url().includes('graphql')) return;
         const post = r.request().postData() ?? '';
         if (!/ResendMembershipInvitation/.test(post)) return;
         const body = await r.text().catch(() => '');
-        graphqlResends.push({
-          at: Date.now(),
-          status: r.status(),
-          ok: !body.includes('"errors"'),
-        });
+        graphqlResends.push({ at: Date.now(), status: r.status(), ok: !body.includes('"errors"') });
       });
 
-      await page.goto(
-        `${baseUrl}/organization/${org.nameId}/settings/associates`
-      );
+      await page.goto(`${baseUrl}/organization/${org.nameId}/settings/associates`);
       await expect(row(emailA)).toBeVisible({ timeout: 25_000 });
       await expect(row(emailB)).toBeVisible();
-      const rowBefore = {
-        a: await row(emailA).innerText(),
-        b: await row(emailB).innerText(),
-      };
+      const rowBefore = { a: await row(emailA).innerText(), b: await row(emailB).innerText() };
 
       // Back-to-back: no awaiting of A's outcome before B is clicked.
       await resend(emailA).click();
       await expect(resend(emailB)).toBeEnabled();
       await resend(emailB).click();
 
-      await expect(
-        page.getByText('Invitation email sent again').first()
-      ).toBeVisible({ timeout: 15_000 });
-      expect(await settledMailsTo(emailA, aBefore + 1)).toHaveLength(
-        aBefore + 1
-      );
-      expect(await settledMailsTo(emailB, bBefore + 1)).toHaveLength(
-        bBefore + 1
-      );
+      await expect(page.getByText('Invitation email sent again').first()).toBeVisible({ timeout: 15_000 });
+      expect(await settledMailsTo(emailA, aBefore + 1)).toHaveLength(aBefore + 1);
+      expect(await settledMailsTo(emailB, bBefore + 1)).toHaveLength(bBefore + 1);
       // Two success toasts (one per row) or at least two successful resend calls.
-      await expect
-        .poll(() => graphqlResends.filter(r => r.ok).length, {
-          timeout: 10_000,
-        })
-        .toBe(2);
+      await expect.poll(() => graphqlResends.filter(r => r.ok).length, { timeout: 10_000 }).toBe(2);
       expect(await row(emailA).innerText()).toEqual(rowBefore.a);
       expect(await row(emailB).innerText()).toEqual(rowBefore.b);
 
@@ -123,19 +99,13 @@ baseTest.describe('us3-as1-two-rows', () => {
       await resend(emailA).click();
       // The refusal is an ERROR toast, not a success one: sonner marks the variant on the toast element
       // (`data-type`), so the oracle is the typed element with the readable message.
-      const errorToast = page
-        .locator('[data-sonner-toast][data-type="error"]')
-        .filter({
-          hasText: 'Already resent recently — try again in a few minutes',
-        });
+      const errorToast = page.locator('[data-sonner-toast][data-type="error"]').filter({
+        hasText: 'Already resent recently — try again in a few minutes',
+      });
       await expect(errorToast).toBeVisible({ timeout: 15_000 });
-      expect(await settledMailsTo(emailA, aAfterFirst)).toHaveLength(
-        aAfterFirst
-      );
+      expect(await settledMailsTo(emailA, aAfterFirst)).toHaveLength(aAfterFirst);
       // Entries are pushed once each response body has been read; wait for the third.
-      await expect
-        .poll(() => graphqlResends.length, { timeout: 10_000 })
-        .toBe(3);
+      await expect.poll(() => graphqlResends.length, { timeout: 10_000 }).toBe(3);
       expect(graphqlResends.filter(r => r.ok)).toHaveLength(2);
     }
   );
