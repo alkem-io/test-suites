@@ -5,11 +5,13 @@
  * notifications.graphql). It replaces legacy `activityFeed` (paginated) and `activityFeedGrouped`.
  * - server#6640 rule (ACT-50/51): a caller who can read no space gets nothing; a space filter naming only spaces the
  *   caller does not hold gives nothing. Ported onto `activity`.
- * - server#6561 rule (ACT-53..57): `mine` is ported (legacy `myActivity`). PHOENIX GAP (seen 2026-12-08 on develop
- *   78226a9): there is no `excludeMyActivity` argument and no grouped feed in Phoenix's schema — `activity` takes only
- *   space, mine, roles, types, excludeTypes, first, after (notifications.graphql:9), and a request that names
- *   `excludeMyActivity` or `activityFeedGrouped` is refused as an invalid document (HTTP 422, VALIDATION). Those four
- *   cases are skipped; their bodies send the argument as the rule names it and run once it is served.
+ * - server#6561 rule (ACT-53..56): one switch, `mine`, carries both legacy flags. `mine: true` is legacy
+ *   `myActivity`; `mine: false` is legacy `excludeMyActivity` (the dashboard's "latest activity in my spaces" sends
+ *   it); unset returns everybody's entries. So the two legacy flags cannot be combined, and the legacy decision-table
+ *   rows for "false behaves as unset" and "both true" have no request to send.
+ *   PRODUCT RULING Q27 (2026-12-15): not a defect. The legacy name `excludeMyActivity` is not served and is not
+ *   wanted; the grouped feed (ACT-57, legacy activityFeedGrouped) is not wanted either, "filtering by Space and by
+ *   role is enough". Neither is tested here.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -97,7 +99,7 @@ describe('activityFeedGrouped — empty authorization scope (server#6640)', () =
 // ---------------------------------------------------------------------------------------------
 // server#6561 — excludeMyActivity
 // ---------------------------------------------------------------------------------------------
-describe('activityFeed — excludeMyActivity (server#6561)', () => {
+describe('activityFeed — own activity in and out (server#6561)', () => {
   const tag = `afx-${UniqueIDGenerator.getID()}`;
   let space: ScenarioSpace;
   let callerId = '';
@@ -107,12 +109,12 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
   const ids = (entries: ActivityEntry[]) => entries.map(e => e.id);
   const ours = (entries: ActivityEntry[]) => entries.filter(e => seeded.responses.includes(e.payload?.post_id));
 
-  /** The feed with the legacy `excludeMyActivity` switch, which Phoenix's `activity` does not have (PHOENIX GAP). */
+  /** One page of the feed with its total and cursor, which the shared helper does not return. */
   type FeedPage = { entries: ActivityEntry[]; total: number | null; hasNextPage: boolean; endCursor: string | null; error?: unknown };
-  const feedExcluding = async (variables: { excludeMyActivity?: boolean; mine?: boolean; first?: number; after?: string | null }): Promise<FeedPage> => {
+  const feedPage = async (variables: { mine?: boolean; first?: number; after?: string | null }): Promise<FeedPage> => {
     const res = await execute<any, any>(
-      `query ActivityExcludingMine($space: UUID, $mine: Boolean, $excludeMyActivity: Boolean, $first: Int, $after: String) {
-        activity(space: $space, mine: $mine, excludeMyActivity: $excludeMyActivity, first: $first, after: $after) {
+      `query ActivityPage($space: UUID, $mine: Boolean, $first: Int, $after: String) {
+        activity(space: $space, mine: $mine, first: $first, after: $after) {
           totalCount
           pageInfo { hasNextPage endCursor }
           edges { node { id type payload createdAt actor { id } subject { id } space { id } } }
@@ -149,8 +151,8 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
 
   // ACT-53: "'Exclude my activity' removes the caller's own entries: every page stays full, the total counts only
   // others, and paging returns each of the others' entries once and in order."
-  // PHOENIX GAP: `activity` has no excludeMyActivity argument (file header).
-  test.skip('AF-11 — excludeMyActivity: no caller rows, page 1 full at the limit, paging continues without them', async () => {
+  // On Phoenix the switch is `mine: false` (file header).
+  test('AF-11 — mine: false leaves the caller out: no caller rows, page 1 full at the limit, paging continues without them', async () => {
     const PAGE = 5;
     const all = (await getActivityFeed({ space: space.id, first: 100 }, caller)).entries;
     const others = all.filter(e => !authoredByCaller(e));
@@ -158,7 +160,7 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
     // could not fill the page.
     expect(all.slice(0, PAGE).filter(authoredByCaller)).toHaveLength(4);
 
-    const page1 = await feedExcluding({ excludeMyActivity: true, first: PAGE });
+    const page1 = await feedPage({ mine: false, first: PAGE });
     expect(page1.error).toBeUndefined();
     expect(page1.entries, 'page 1 is full').toHaveLength(PAGE);
     expect(page1.entries.filter(authoredByCaller)).toEqual([]);
@@ -170,14 +172,14 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
     let current = page1;
     for (let pages = 1; current.hasNextPage; pages++) {
       expect(pages, 'paging ends').toBeLessThanOrEqual(Math.ceil(others.length / PAGE) + 1);
-      current = await feedExcluding({ excludeMyActivity: true, first: PAGE, after: current.endCursor });
+      current = await feedPage({ mine: false, first: PAGE, after: current.endCursor });
       expect(current.error).toBeUndefined();
       walked.push(...ids(current.entries));
     }
     expect(walked).toEqual(ids(others));
   });
 
-  describe('AF-12 — myActivity × excludeMyActivity decision table', () => {
+  describe('AF-12 — the `mine` switch: unset and true', () => {
     test("AF-12 D1 (control) — neither flag: the whole scope, caller rows and others' rows", async () => {
       const { entries, error } = await getActivityFeed({ space: space.id }, caller);
       expect(error).toBeUndefined();
@@ -189,14 +191,6 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
       expect([...times].sort().reverse()).toEqual(times);
     });
 
-    // PHOENIX GAP: no excludeMyActivity argument (file header).
-    test.skip('AF-12 D2 — excludeMyActivity: false behaves as unset', async () => {
-      const unset = await getActivityFeed({ space: space.id, first: 100 }, caller);
-      const off = await feedExcluding({ excludeMyActivity: false, first: 100 });
-      expect(off.error).toBeUndefined();
-      expect(ids(off.entries)).toEqual(ids(unset.entries));
-    });
-
     test("AF-12 D4 — myActivity: true returns exactly the caller's rows", async () => {
       const all = (await getActivityFeed({ space: space.id }, caller)).entries;
       const mine = await getActivityFeed({ space: space.id, mine: true }, caller);
@@ -205,23 +199,6 @@ describe('activityFeed — excludeMyActivity (server#6561)', () => {
       expect(ids(mine.entries)).toEqual(ids(all.filter(authoredByCaller)));
       expect(ours(mine.entries)).toHaveLength(4);
     });
-
-    // ACT-56. PHOENIX GAP: no excludeMyActivity argument (file header).
-    test.skip('AF-12 D5 — myActivity: true with excludeMyActivity: true composes to an empty result, not an error', async () => {
-      const both = await feedExcluding({ mine: true, excludeMyActivity: true, first: 5 });
-      expect(both.error).toBeUndefined();
-      expect(both.entries).toEqual([]);
-      expect(both.total).toBe(0);
-      expect(both.hasNextPage).toBe(false);
-    });
-  });
-
-  // ACT-57: the grouped feed (one entry per person, subject and type) has the same two switches.
-  // PHOENIX GAP: Phoenix has no grouped feed (legacy activityFeedGrouped) and no excludeMyActivity (file header). No
-  // row of functional-changes.md retires the grouped feed. Without a grouped query there is nothing to send, so the
-  // body is not written.
-  test.skip('AF-14 — the grouped feed honours excludeMyActivity', () => {
-    expect.fail('not written: needs a grouped feed');
   });
 
   // Phoenix-only check of the type filters the dashboard uses (ACT-60): excludeTypes removes a type.
