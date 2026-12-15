@@ -24,6 +24,24 @@ const project = (name: string, include: string[], exclude?: string[]) => ({
   },
 });
 
+/**
+ * Nightly files that pass only when no other file runs beside them. `test:nightly` runs everything one file at a
+ * time, so there the list changes nothing; `test:nightly:parallel` runs the `nightly` project with several workers
+ * and then these, one at a time.
+ *
+ *  - platform-admin-notification-routing: it reads who gets a push for a role change, and the platform's push
+ *    limit per minute is shared, so other files' pushes empty the recipient list.
+ *  - the two "join an organisation by e-mail domain" files: the join needs the platform to have taken over the new
+ *    user's verified address, a background step that falls behind while other files register users (server-go#164).
+ *    A join asked before that is refused, and the "join on registration" step can run after the test has switched
+ *    the organisation's setting.
+ */
+const NIGHTLY_ALONE = [
+  'src/functional-api/notifications/platform/platform-admin-notification-routing.it-spec.ts',
+  'src/functional-api/contributor-management/organization/organization-settings.it-spec.ts',
+  'src/functional-api/roleset/associates/organization-associate-join.it-spec.ts',
+];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -340,8 +358,22 @@ export default defineConfig({
         // (it was left out for mails the old MailSlurper dropped; the mail catcher has been replaced).
         [
           'src/functional-api/contributor-management/user/delete-own-account.baseline.it-spec.ts',
+          ...NIGHTLY_ALONE,
         ]
       ),
+      // The nightly files that must not run beside another file (see
+      // NIGHTLY_ALONE). They run one at a time, after the `nightly` group.
+      // Group 5 keeps them apart from the platform-roles groups (1-3) and
+      // second-factor (4), which are never selected together with them.
+      {
+        extends: true as const,
+        test: {
+          name: 'nightly-alone',
+          include: NIGHTLY_ALONE,
+          fileParallelism: false,
+          sequence: { groupOrder: 5 },
+        },
+      },
     ],
   },
 });

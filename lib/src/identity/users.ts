@@ -1,5 +1,5 @@
 import { testConfig } from '../config/config';
-import { loginWithPassword, type Session } from '../client/session';
+import { firstLoginWithPassword, type Session } from '../client/session';
 import { execute, unwrap } from '../client/graphql';
 import { SetSettingsDocument, ViewerDocument } from '../generated/graphql';
 import { UniqueIDGenerator } from '../utils/uniqueId';
@@ -36,7 +36,8 @@ export const registerTestUser = async (
   const identity = await registerVerifiedIdentity(email, options.name ?? { first: 'QA', last: 'User' }, password);
   if (!identity) throw new Error(`registerTestUser: ${email} already has an identity`);
   try {
-    const session = await loginWithPassword(email, password);
+    // A new user's first sign-in can be refused for a moment (server-go#164): see firstLoginWithPassword.
+    const session = await firstLoginWithPassword(email, password);
     const viewer = unwrap(await execute(ViewerDocument, {}, { session }), `viewer of ${email}`).viewer;
     if (!viewer.actor || !viewer.account) throw new Error(`registerTestUser: core has no user for ${email}`);
     if (!options.forumMail) {

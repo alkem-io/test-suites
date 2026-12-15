@@ -5,7 +5,7 @@
  * and core captures the identity (`createUser` in user.request.params.ts drives that). Input validation (address,
  * names) is therefore Kratos's registration form; the display name is derived by core as "<first> <last>".
  */
-import { listActors, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { deleteIdentity, listActors, loginWithPasswordOnce, registerVerifiedIdentity, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createUser, createUserDataOrFail, getUserData } from './user.request.params';
 
 describe('Create User', () => {
@@ -16,6 +16,22 @@ describe('Create User', () => {
     expect(user.id).toBeTruthy();
     expect(user.profile.displayName).toEqual(`first${uniqueId} last${uniqueId}`);
     expect(user.handle).toBeTruthy();
+  });
+
+  // PHOENIX DEFECT (server-go#164; seen 2026-12-15 on develop 56a32a3): a user who has just verified the address can
+  // be refused at the first sign-in ("Sign-in could not be completed", /login?app_signin=failed), because the platform
+  // has not taken the new identity over yet. It passes on an idle stack and fails in waves under load (27 of 501 new
+  // users during a four-worker run), so it is skipped, not left to flake. Every other test gets its new users through
+  // registerTestUser, which waits this refusal out.
+  test.skip('a newly verified user is signed in at the first attempt', async () => {
+    const email = `firstsignin${UniqueIDGenerator.getID()}@alkem.io`;
+    const identity = await registerVerifiedIdentity(email, { first: 'First', last: 'SignIn' });
+    try {
+      const session = await loginWithPasswordOnce(email);
+      expect(session.cookieHeader).toBeTruthy();
+    } finally {
+      await deleteIdentity(identity!.identityId).catch(() => undefined);
+    }
   });
 
   // Phoenix: the second registration of one address is refused by Kratos (the identity exists), so no second user.
