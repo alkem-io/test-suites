@@ -16,9 +16,9 @@
  *
  * What Phoenix does differently from the rule (each pinned below as a skipped case with the rule as its body, seen
  * 2026-12-08 on develop 78226a9; none has a row in phoenix specs/000-domain-model/functional-changes.md):
- * - UNSIGNED DEVIATION: the tag lists are served as stored, one list per source. Nothing is merged, a tag that
+ * - ACCEPTED (product ruling Q30, 2026-12-15, "Leave it"): the tag lists are served as stored, one list per source. Nothing is merged, a tag that
  *   differs only by case from an earlier one is kept, and a blank tag is kept (FR-004 as amended 2026-09-28).
- * - UNSIGNED DEVIATION: the tagline is served as stored — not trimmed, and a blank one is not null (FR-001).
+ * - ACCEPTED (product ruling Q30, 2026-12-15, "Leave it"): the tagline is served as stored — not trimmed, and a blank one is not null (FR-001).
  * - (Was a deviation on 78226a9; holds on develop 3f4861a, in since server-go 9c97ba3 of 10 December 2026: the card's website is trimmed, and
  *   an empty, `javascript:` or schemeless one is null — FR-026.)
  * - PHOENIX GAP: a virtual contributor has no capabilities (the `Agent` type has `keywords` only).
@@ -56,18 +56,14 @@ const uid = (prefix: string) => `${prefix}${UniqueIDGenerator.getID()}`.toLowerC
  * wins); ' ' is a blank. */
 const MERGED_SKILLS = ['Urban Planning', 'Sustainability', 'Facilitation'];
 const MERGED_KEYWORDS = ['sustainability', ' ', 'Mobility', 'URBAN PLANNING', 'Water'];
-const MERGED_EXPECTED = ['Urban Planning', 'Sustainability', 'Facilitation', 'Mobility', 'Water'];
 const TAGLINE = 'Building inclusive, well-run civic spaces.';
 const KEYWORDS_ONLY = ['Policy', 'Energy'];
 
 /** Organizations: keywords (Phoenix `tags`) then capabilities, merged. */
 const ORG_KEYWORDS = ['Renewable Energy', 'Grid'];
 const ORG_CAPABILITIES = ['grid', 'Funding'];
-const ORG_EXPECTED = ['Renewable Energy', 'Grid', 'Funding'];
 const CAPABILITIES_ONLY = ['Funding'];
 const VC_KEYWORDS = ['Assistant', 'research'];
-const VC_CAPABILITIES = ['Research', 'Summaries'];
-const VC_EXPECTED = ['Assistant', 'research', 'Summaries'];
 const VC_TAGLINE = 'Answers questions about this space.';
 
 const ORG_KEYS = ['valid', 'bare', 'hostile', 'schemeless', 'spacey'] as const;
@@ -249,14 +245,10 @@ describe('Contributor card enrichment — null matrix', () => {
 // =====================================================================================================================
 
 describe('Contributor card enrichment — tagline and tags (FR-004 as amended 2026-09-28)', () => {
-  // UNSIGNED DEVIATION (file header): skills and keywords are served as stored — came back
-  // skills ['Urban Planning','Sustainability','Facilitation'], keywords ['sustainability',' ','Mobility','URBAN PLANNING','Water'].
-  test.skip('US1-AS3 — a user gets skills then keywords merged, case-duplicates kept once with the first spelling, blank tags dropped, no cap', async () => {
-    const card = cardFor(await cardsByType('user'), users.merged.id);
-    expect(tagsOf(card)).toEqual(MERGED_EXPECTED);
-  });
-
-  // Control of the skipped case above: the two lists do reach the card, each in its stored order.
+  // PRODUCT RULING Q30 (2026-12-15): "Leave it" — the new server serves a card's tags and tagline as stored (two lists,
+  // not merged or de-duplicated, not trimmed). The cases that asked for the merged list (US1-AS3, US1-AS5) and the
+  // trimmed tagline (FR-001) are retired; the cases below pin what the server serves.
+  // The two lists reach the card, each in its stored order.
   test('a user’s skills and keywords are on the card, each in its stored order', async () => {
     const card = cardFor(await cardsByType('user'), users.merged.id);
     expect(card.actor.skills).toEqual(MERGED_SKILLS);
@@ -274,32 +266,14 @@ describe('Contributor card enrichment — tagline and tags (FR-004 as amended 20
     expect(card.actor.keywords).toEqual([]);
   });
 
-  // UNSIGNED DEVIATION (file header): the tagline came back '  Building inclusive, well-run civic spaces.  ' and the
-  // blank one as '   '.
-  test.skip('FR-001 — the tagline is trimmed; a whitespace-only or absent tagline is null', async () => {
-    const userCards = await cardsByType('user');
-    expect(cardFor(userCards, users.merged.id).actor.about?.tagline).toBe(TAGLINE);
-    expect(cardFor(userCards, users.keywordsOnly.id).actor.about?.tagline).toBeNull();
-    expect(cardFor(userCards, users.empty.id).actor.about?.tagline).toBeNull();
-  });
-
-  // Control of the skipped case above: the tagline reaches the card, and a user who never set one has none.
+  // The tagline reaches the card as stored, and a user who never set one has none.
   test('a user’s tagline is on the card; a user who never set one has null', async () => {
     const userCards = await cardsByType('user');
     expect(cardFor(userCards, users.merged.id).actor.about?.tagline?.trim()).toBe(TAGLINE);
     expect(cardFor(userCards, users.empty.id).actor.about?.tagline).toBeNull();
   });
 
-  // UNSIGNED DEVIATION (file header): tags ['Renewable Energy','Grid'] and capabilities ['grid','Funding'] are served
-  // as two lists; 'grid' is not dropped as a case-duplicate of 'Grid'.
-  test.skip('US1-AS3 — an organization gets keywords then capabilities merged and deduplicated; capabilities alone are used when keywords are empty; none ⇒ []', async () => {
-    const organizations = await cardsByType('organization');
-    expect(tagsOf(cardFor(organizations, orgs.valid.id))).toEqual(ORG_EXPECTED);
-    expect(tagsOf(cardFor(organizations, orgs.hostile.id))).toEqual(CAPABILITIES_ONLY);
-    expect(tagsOf(cardFor(organizations, orgs.bare.id))).toEqual([]);
-  });
-
-  // The part of the case above that needs no merge.
+  // Keywords and capabilities are two lists on the card.
   test('an organization’s keywords and capabilities are on the card; capabilities alone are used when keywords are empty; none ⇒ []', async () => {
     const organizations = await cardsByType('organization');
     expect(cardFor(organizations, orgs.valid.id).actor.tags).toEqual(ORG_KEYWORDS);
@@ -308,20 +282,7 @@ describe('Contributor card enrichment — tagline and tags (FR-004 as amended 20
     expect(tagsOf(cardFor(organizations, orgs.bare.id))).toEqual([]);
   });
 
-  // PHOENIX GAP (file header): a virtual contributor has no capabilities, so VC_CAPABILITIES cannot be stored and the
-  // merge has one source. UNSIGNED DEVIATION: an empty tagline is '' (as stored), not null.
-  test.skip('US1-AS5 — a virtual contributor gets its tagline and keywords then capabilities merged (first spelling wins); an empty VC gets null and []', async () => {
-    const agents = await cardsByType('virtual_contributor');
-    const helper = cardFor(agents, vcs.helper);
-    expect(helper.actor.about?.tagline).toBe(VC_TAGLINE);
-    expect(VC_CAPABILITIES.length).toBeGreaterThan(0);
-    expect(tagsOf(helper)).toEqual(VC_EXPECTED);
-    const quiet = cardFor(agents, vcs.quiet);
-    expect(quiet.actor.about?.tagline).toBeNull();
-    expect(tagsOf(quiet)).toEqual([]);
-  });
-
-  // What of US1-AS5 Phoenix can serve.
+  // PHOENIX GAP (file header): a virtual contributor has no capabilities. What of US1-AS5 the server serves.
   test('a virtual contributor’s tagline and keywords are on the card; one without keywords gets []', async () => {
     const agents = await cardsByType('virtual_contributor');
     const helper = cardFor(agents, vcs.helper);

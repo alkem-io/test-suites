@@ -303,6 +303,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | Q-COM-15 | Stays as today: mentions do not notify in chats. No wish until rules for chat mentions are defined. | Product, 2026-11-20 | COM-15 |
 | Q-COM-17 | Stays as today: messages from virtual contributors and organisations create no activity entry and no notification. No wish. | Product, 2026-11-20 | COM-17 |
 | P20 | A conversation picture is set only by uploading a picture, never by a web address. Today's server accepts an https address on a group; changing that is on the product issues list. | Product, 2026-12-09; confirmed 2026-12-14 | COM-55; PRODUCT-ISSUES P20 |
+| Q34 | New server, left as it is: moving a forum discussion to another category leaves no audit record. Not a bug. | Product, 2026-12-15 | COM-35 |
 
 ## Appendix
 

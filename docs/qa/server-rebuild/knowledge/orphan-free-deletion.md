@@ -199,6 +199,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the deletion blocker kinds, the blocker list cap and the deleted-user sentinel, ticked "yes" in Appendix E. Error texts go to the Technical Lead. | Product, 2026-11-20 | Appendix E |
 | F1 | Stays as today: a deleted user's chat (Matrix) account, room memberships and messages stay, and the help page keeps saying so (054 FR-024). Closing the chat account is a wish on the product issues list, linked to server#6728. | Product, 2026-11-20 | DEL-08; PRODUCT-ISSUES F1 |
 | OQ2 | server#6728 is the record that tracks the follow-up; the wish on the product issues list links to it. | Product, 2026-11-20 | DEL-08 |
+| Q36 | After a Space is deleted, a file uploaded to it is gone for everyone, its uploader included. Filed, regular backlog. | Product, 2026-12-15 | DEL-12; alkem-io/server-go#239 |
 
 ## Appendix
 

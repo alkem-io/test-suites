@@ -226,6 +226,8 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | F1 | Stays as today: an account without a plan creates nothing and gets no AI budget. That every account actually gets the approved free tier (1 free space, 1,000,000 AI tokens; spec 004 FR-027) is a wish on the product issues list; web-assistant F4b is the same decision. | Product, 2026-11-20 | ENT-13, ENT-15; PRODUCT-ISSUES F1 (entitlements) |
 | F5 | Stays as today: every visitor, signed in or not, can read any account's licence, limits, usage and plans. Restricting this to the account's own admins and the licence managers is a priority (security/privacy) wish; the Security Lead and the DPO Lead assess it. | Product, 2026-11-20 | ENT-44; PRODUCT-ISSUES F5 (entitlements) |
 | P15 | A Platform License Manager assigns a plan to any Space, also one it cannot read. It sees the name and the licence, not the content. Not chosen: only Spaces it can read. | Product, 2026-12-09; confirmed 2026-12-14 | ENT-50 |
+| C14 | Ruling P15 stands on the new server: a Platform License Manager gives a plan to a private Space it is no member of. Filed; fixed by the server on 2026-12-15. | Product, 2026-12-14 | ENT-50; P15; alkem-io/server-go#177 |
+| N4, N5 | New server, accepted: a disabled plan can still be given to a Space and gives nothing; the same plan can be given twice and the second adds nothing. Not bugs. | Product, 2026-12-14 | no rule; server FC-L1 |
 
 ## Appendix
 

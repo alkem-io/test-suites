@@ -338,6 +338,16 @@ _One section per role, so each owner reads only their own part. **To answer** li
 | OQ1 | A template made from a collection callout does drop the selection, the fixed map view and the member-information setting: the code that does it was found. | QA, templates extraction, 2026-11-06 | CAL-69 (still untested: no case) |
 | P24 | The rule stands: a Subspaces callout holds only Spaces of its own Space's account; the ruling words it as "only the direct subspaces of its own space". A foreign Space is refused and nothing is saved. It stands for now: Product wants a callout to show any Space later, after UX work (PRODUCT-ISSUES P24). | Product, 2026-12-09; confirmed 2026-12-14 | CAL-64; the wording difference (same account or direct Subspaces) was not settled in the second review and stays open |
 | P25 | A signed-out visitor of a public Space sees the contributor cards and counts that the Space's privacy setting allows. | Product, 2026-12-09 (provisional, first ruling) | CAL-61 and the Contributors rules; spec 077 |
+| C16 | Ruling P24 stands on the new server: a Space of another account is refused when a Subspaces collection is saved. Filed. | Product, 2026-12-14 | CAL-64; P24; alkem-io/server-go#178 |
+| V1 | Ruling P25 is decided: what a signed-out visitor of a public Space sees follows the Space's User information visibility. Follow space visibility: users, organisations and virtual contributors. Members only: organisations and virtual contributors, no users and no user count. Filed. | Product, 2026-12-14; user count answered 2026-12-15 | CAL-61; P25; alkem-io/server-go#172 |
+| N1 | CAL-04 holds through the API too: members may not create Subspaces or Contributors collections, also where they may create posts. Filed. | Product, 2026-12-14 | CAL-04; alkem-io/server-go#174 |
+| Q5 | When two members submit their first answer to a form at the same moment, both are stored. Filed, unless the Technical Lead says the behaviour is intended. | Product, 2026-12-15 | CAL-45; alkem-io/server-go#203 |
+| Q24 | A form's title is at most 512 characters and its description at most 2048, both trimmed, empty stored as none. Filed. | Product, 2026-12-15 | spec 080; alkem-io/server-go#208 |
+| Q31 | A change to a form that names a question or option id the form never had is refused. To file once the Technical Lead confirms the client does not rely on it. | Product, 2026-12-15 | CAL-45; spec 080 |
+| Q32 | Only a deletion of a form response made under a platform role is audited, and the record names that role. Filed. | Product, 2026-12-15 | CAL-48; ruling of 2026-10-06 (alkem-io/server#6622); alkem-io/server-go#235 |
+| Q33 | A post moved to another Space lands on the phase of the same name, and on the first phase only when there is none. Filed, regular backlog. | Product, 2026-12-15 | alkem-io/server#6021; alkem-io/server-go#238 |
+| Q30 | New server, left as it is: a contributor card returns tags and tagline as stored (not merged, not de-duplicated, not trimmed). Not a bug. | Product, 2026-12-15 | CAL-61 |
+| Q43 | New server, left as it is: the list of who reacted is served without a fixed order. Not a bug. | Product, 2026-12-15 | CAL-55 |
 
 ## Appendix
 

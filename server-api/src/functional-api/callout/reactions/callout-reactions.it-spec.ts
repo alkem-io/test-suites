@@ -332,11 +332,9 @@ describe('US2 — See who reacted and when', () => {
     await removeReactionFromCallout(publishedCalloutId, TestUser.SPACE_ADMIN);
   });
 
-  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
-  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
-  // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
-  // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
-  test.skip('US2-AS1 — 3 reactors: who-reacted list returns name-resolvable users, emoji slugs, updatedDate, most recent first', async () => {
+  // PRODUCT RULING Q43 (2026-12-15): "Leave it" — the new server serves the who-reacted list without a fixed order, so
+  // "most recent first" (old platform) is no longer asserted. The list itself is served since the build of 13 December (Q3).
+  test('US2-AS1 — 3 reactors: who-reacted list returns name-resolvable users, emoji slugs and updatedDate', async () => {
     const res = await getCalloutReactions(
       publishedCalloutId,
       TestUser.GLOBAL_ADMIN
@@ -350,13 +348,6 @@ describe('US2 — See who reacted and when', () => {
       expect(reaction.updatedDate).toBeTruthy();
       expect(reaction.user).toBeDefined();
       expect(reaction.user?.profile?.displayName).toBeTruthy();
-    }
-
-    // Most-recent-first ordering: each updatedDate must be >= the next
-    for (let i = 0; i < reactions.length - 1; i++) {
-      const current = new Date(reactions[i].updatedDate).getTime();
-      const next = new Date(reactions[i + 1].updatedDate).getTime();
-      expect(current).toBeGreaterThanOrEqual(next);
     }
   });
 

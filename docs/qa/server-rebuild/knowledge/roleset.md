@@ -332,6 +332,16 @@ _One section per role, so each owner reads only their own part. **To answer** li
 | P5 | From outside an organisation only Platform Support manages its Admin and Owner roles, and only for existing members or invitees. Not chosen: nobody from outside. | Product, 2026-12-09; confirmed 2026-12-14 | RS-60; RS-16 reads stricter and is to be checked against this ruling |
 | P21 | The rule stands: an invitation by Platform Support and the role given on accept are written to the audit trail. | Product, 2026-12-09; confirmed 2026-12-14 | RS-60 |
 | P22 | The rule stands: when an offered role could not be given, the invitee and the admins are told which role. | Product, 2026-12-09; confirmed 2026-12-14 | RS-56 |
+| C4 | Platform Support never acts on itself, so inviting itself into an organisation is refused. Filed. | Product, 2026-12-15 | RS-60; P2; alkem-io/server-go#196 |
+| C5, C6, Q29 | Platform Support may do everything an organisation admin may, plus give and take the Owner role (P5), minus acting on itself. So it decides applications and revokes any pending invitation of the organisation; one admin may revoke an invitation another admin sent. RS-16 and RS-53 are to be reworded to this. Filed. | Product, 2026-12-14; C6 answered 2026-12-15 | RS-16, RS-44, RS-53, RS-60; P2, P5; alkem-io/server-go#195 |
+| C15 | Ruling P21 stands: Platform Support's invitation and the role given on accept are written to the audit trail. Filed. | Product, 2026-12-14 | RS-60; P21; alkem-io/server-go#171 |
+| Q6 | When a user is deleted, their pending application goes with them. Filed. | Product, 2026-12-15 | RS-28; alkem-io/server-go#204 |
+| Q7 | When an organisation is deleted, its open e-mail invitations go with it; the invited address cannot register through one. Filed. | Product, 2026-12-15 | RS-73; alkem-io/server-go#205 |
+| Q8 | An address that is invited again after its invitation was taken back gets the new invitation by e-mail. Filed. | Product, 2026-12-15 | RS-62; alkem-io/server-go#206 |
+| Q9 | A user who registers on the e-mail domain of a verified organisation becomes an associate. Filed, unless the Technical Lead says the behaviour is intended. | Product, 2026-12-15 | RS-59; server FC-D37; alkem-io/server-go#207 |
+| Q38 | Somebody who is already an associate of an organisation is offered neither join nor apply. Filed, regular backlog. | Product, 2026-12-15 | RS-21, RS-59; spec 062 US4-AS6; alkem-io/server-go#240 |
+| Q15, Q26 | The audit record of a platform role being given or taken names the role that authorised it, and a refused change is recorded as a rejected attempt. Filed. | Product, 2026-12-15 | RS-71; spec 027 FR-015, FR-025; alkem-io/server-go#210 |
+| Q19 | The Platform Roles Admin and the Platform Audit Reader read the lists of who holds a platform role. Filed. | Product, 2026-12-15 | RS-71; spec 027 A20; alkem-io/server-go#213 |
 
 ## Appendix
 

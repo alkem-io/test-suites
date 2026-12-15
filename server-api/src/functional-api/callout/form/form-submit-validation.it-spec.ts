@@ -724,6 +724,7 @@ describe('Form definition — limits', () => {
   // never had is accepted as a new question/option (internal/kind/form_submission.go normalizeFormQuestions checks
   // only uniqueness). Evidence: updateCalloutForm(questions: [{ id: randomUUID(), prompt: 'x', type: 'short_text' }])
   // → no error, the Form now holds that question.
+  // PRODUCT RULING Q31 (2026-12-15): file once the Technical Lead confirms the client does not rely on it. Not filed yet.
   test.skip('an update that names an unknown option id is rejected', async () => {
     const choice = await createFormCallout(setId(), {
       displayName: uniqueFormName(`unknown-option-${uniqueId}`),

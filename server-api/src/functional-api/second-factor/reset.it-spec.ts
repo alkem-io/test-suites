@@ -172,6 +172,7 @@ describe('Second factor — support reset', () => {
   // says the rows name the role the reset was made under (`platform_support`, `platform_users_admin`). The service
   // writes one fixed value (internal/app/second_factor_reset.go: InitiatorRole: audit.InitiatorPlatformAdmin). The
   // same finding stands for platform role assignments (platform-roles/audit-records.it-spec.ts, FR-025).
+  // Issue: alkem-io/server-go#235 (filed 2026-12-15; product ruling of 2026-12-15: file).
   test.skip('US2-AS5 D6 both rows of a reset name the role it was made under', async () => {
     const { user: bySupport } = await enrolledMember('rolesupport');
     const { user: byUsersAdmin } = await enrolledMember('roleusers');

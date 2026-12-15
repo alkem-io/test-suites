@@ -96,6 +96,7 @@ describe('Transfer callout - destination flow state matching', () => {
     // callout.transfer.service.ts re-binds the flow state by name against the target, else the default) keeps the
     // matching state. Phoenix takes the first stage whenever the request names none (internal/app/post_write.go
     // postMovePlacement -> postStageChoice(choices, nil)); no FC row signs the difference.
+    // Issue: alkem-io/server-go#238 (filed 2026-12-15; product ruling of 2026-12-15: file).
     test.skip('callout keeps its matching flow state', () => {
       expect(transfer.result.error, JSON.stringify(transfer.result.error)).toBeUndefined();
       expect(transfer.inDestination.state).toEqual(transfer.sourceState);
@@ -163,6 +164,7 @@ describe('Transfer callout - destination flow state matching', () => {
     // `movePost(id, { parent: <the L1 subspace of another L0, same five states> })`; the move succeeded and the
     // callout came back on "Explore", the destination's first state. The rule (server#6021, server#4970) keeps the
     // matching state — see the L0 -> L0 case above for the server code; no FC row signs the difference.
+    // Issue: alkem-io/server-go#238 (filed 2026-12-15; product ruling of 2026-12-15: file).
     test.skip('callout keeps its matching flow state', () => {
       expect(transfer.result.error, JSON.stringify(transfer.result.error)).toBeUndefined();
       expect(transfer.inDestination.state).toEqual(transfer.sourceState);

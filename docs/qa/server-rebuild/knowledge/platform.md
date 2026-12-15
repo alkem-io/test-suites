@@ -201,6 +201,9 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 |---|---|---|---|
 | Q-PLT-05 | Every signed-in user may read the list of well-known virtual contributors and a visitor is refused, as today: the list serves signed-in users. | Product, 2026-11-20 | PLT-05 |
 | CONST | Product rules on the release-post source, the well-known virtual contributor keys, the blacklist cap, the forum categories and the restricted space names, ticked "yes" in Appendix E. Error texts, rights and wire shapes go to the Technical Lead or the Security Lead. | Product, 2026-11-20 | Appendix E |
+| Q13, Q20, Q21 | Platform Content Full Access does not define licence plans, does not change another user's URL name and does not read an organisation's pending applications. Filed. | Product, 2026-12-15 | PLT-21; spec 027 A13, A17; spec 090 FR-011; alkem-io/server-go#209 |
+| Q42 | The audit records of a second-factor reset name the platform role the reset was made under. Filed. | Product, 2026-12-15 | second-factor decision D6; alkem-io/server-go#235 |
+| Q37 | Open, for the Technical Lead: the removed routes for API keys answer "unsupported endpoint" (501) on the new server, not "not found". | open, asked 2026-12-15 | PLT-31; spec 038 FR-016 |
 
 ## Appendix
 

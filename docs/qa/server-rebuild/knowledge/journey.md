@@ -278,6 +278,14 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | P11 | The rule stands: when the URL name is taken at the top level, the promotion goes through and the name gets a number (-1, -2). | Product, 2026-12-09; confirmed 2026-12-14 | JRN-35 |
 | P12 | Every phase keeps its own sidebar list; a Subspace shows the first phase's. When the first phase is deleted, the Subspace's sidebar stays as it is. Not chosen: one sidebar per Subspace. | Product, 2026-12-09; confirmed 2026-12-14 | JRN-20 |
 | P27 | The rule stands: the account admin reads only the About and the licence of their archived Space. | Product, 2026-12-09 (provisional, first ruling) | JRN-34 |
+| C9 | Asked of the new server as a change request: number the URL name on promotion, as it does for imported duplicates. A clear error is acceptable until then. | Product, 2026-12-14 | JRN-35; P11; alkem-io/server-go#176 |
+| C10 | Ruling P12 stands on the new server: every phase of a Subspace keeps its own sidebar list. Filed. | Product, 2026-12-14 | JRN-20; P12; alkem-io/server-go#167 |
+| N6 | JRN-20 holds for a template made from a top-level Space: each phase keeps its own sidebar list. Filed. | Product, 2026-12-14 | JRN-20; alkem-io/server-go#168 |
+| V4 | Ruling P27 is confirmed: the account admin reads the About and the licence of their own archived Space, not its content. The account admin does not restore the Space for now; that stays with the Platform License Manager. Filed. | Product, 2026-12-14; restore answered 2026-12-15 | JRN-34; P27; alkem-io/server-go#173 |
+| Q1 | Only those who can read a Subspace read its updates, also after it is moved. A privacy finding on the new server, reported privately; fix proposed in server-go pull request 233. | Product, 2026-12-15 | JRN-53 |
+| Q11 | The invitation message of a move is refused above 500 characters. Filed, low priority. | Product, 2026-12-15 | JRN-52; alkem-io/server-go#208 |
+| Q12 | Classifications are part of the About, so every reader of the About of a private Space gets them. Filed. | Product, 2026-12-15 | JRN-59; alkem-io/server-go#194 |
+| Q23 | A Subspace's URL name is 3 to 28 characters. Filed. | Product, 2026-12-15 | JRN-01; alkem-io/server-go#208 |
 
 ## Appendix
 

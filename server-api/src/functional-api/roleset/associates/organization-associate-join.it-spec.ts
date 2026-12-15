@@ -98,6 +98,7 @@ describe('Organization live join door (US4)', () => {
   // (MembershipDomainOrganizations) and `can.apply` the APPLY verdict and the `allow_applications` setting; neither
   // looks at the viewer's own roles. The calls behind them do: a second join changes nothing and an associate's
   // `apply` is refused (organization-associate-application.it-spec.ts). No functional-changes row signs this.
+  // Issue: alkem-io/server-go#240 (filed 2026-12-15; product ruling of 2026-12-15: file).
   test.skip('US4-AS6: an existing associate sees no join or apply action (ALREADY_ASSOCIATE)', async () => {
     const domain = newDomain();
     const org = await organizationAt(domain, { domainJoin: false });

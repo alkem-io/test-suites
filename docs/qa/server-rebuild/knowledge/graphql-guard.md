@@ -207,6 +207,8 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 |---|---|---|---|
 | F9 | By design: visitors and non-members read the About card of a private top-level Space. The cross-reference to the Space rules is enough; no ruling is needed here. | Product, 2026-11-20 | GQL-16 |
 | CONST | No constant here needs a product ruling: all are engineering or security values, ticked "no" in Appendix E. | Product, 2026-11-20 | Appendix E |
+| Q18 | An id in the wrong format is answered with a clear "invalid value" error, not "internal error". Filed, unless the Technical Lead says the behaviour is intended. | Product, 2026-12-15 | GQL-14; alkem-io/server-go#212 |
+| Q35 | Open, for the Technical Lead: every answer of the new server, refusals included, carries the caller's own id in a block of its own. | open, asked 2026-12-15 | GQL-13 |
 
 ## Appendix
 

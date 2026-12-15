@@ -182,7 +182,9 @@ describe('Virtual contributor access', () => {
     // out, `actors(filter: { types: ["virtual_contributor"], terms: <its name> })` for a virtual contributor set to
     // ACCOUNT and for one set to HIDDEN: each came back with its id and name, exactly as the PUBLIC one does. The rule
     // (settings screen, kept by product on 2026-12-14, page entry C7): "Account: only members of the host account" can
-    // find it; "Hidden: hidden from search". No issue yet; a person has to rule whether this list counts as "search".
+    // find it; "Hidden: hidden from search". PRODUCT RULING Q28 (2026-12-15): "Looking up by name
+    // in the contributor directory counts as search."
+    // Issue: alkem-io/server-go#241 (filed 2026-12-15; product ruling of 2026-12-15: file).
     test.skip.each(['ACCOUNT', 'HIDDEN'] as Visibility[])('a signed-out visitor does not find a %s virtual contributor in the directory', async visibility => {
       const agent = agents[visibility];
       expect(await found(agent, host.actor), 'control: the host finds it').toEqual([agent.id]);

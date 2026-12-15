@@ -296,6 +296,13 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | P9 | The rule stands: a public virtual contributor is read by everybody, an account one by the members of the Spaces its account hosts, a hidden one by the account admin and Platform Content Full Access only. | Product, 2026-12-09; confirmed 2026-12-14 | CM-46 |
 | P23 | A hidden virtual contributor asked for by its id is answered "not found", as an unknown id is. | Product, 2026-12-09; confirmed 2026-12-14 | CM-46 |
 | P26, Q-CM-05 in part | The limit stays at 128 characters for the first name and the phone. 32 for the phone was not chosen. The why (Q-CM-05) and the other lengths of CM-05 stay open. | Product, 2026-12-09 (provisional, first ruling) | CM-05 |
+| C1–C3 | Ruling P1 stands over the new server's signed change FC-I3: an organisation is deleted by its admin, its owner and Platform Support; a Platform Users Admin with no part in it does not delete it. Filed as a bug on the new server. | Product, 2026-12-14 | CM-36; P1; alkem-io/server-go#166 |
+| C7 | New server: what it does today stays while virtual contributors are reworked, and ruling P9 is parked for it. The settings screen is the condition: Public is found by everyone, signed-out visitors included; Account only by members of the host account; Hidden is hidden from search. | Product, 2026-12-14 | CM-46; P9 (parked) |
+| C8 | New server: a hidden virtual contributor asked for by its id is answered, and that stays while virtual contributors are reworked. Ruling P23 is not applied to virtual contributors for now: Hidden promises hiding from search, which a lookup by id is not. | Product, 2026-12-14 | CM-46; P23 |
+| Q28 | Looking up by name in the contributor directory counts as search under C7: a signed-out visitor must not get Hidden or Account-only virtual contributors back. Filed. | Product, 2026-12-15 | CM-46; C7; alkem-io/server-go#241 |
+| V2, V3 | The new server's limits stand: first name at most 64, last name at most 63, and no 128-character limit on the phone number. Ruling P26 is amended to this. Not bugs. | Product, 2026-12-14 | CM-05; P26; server FC-SIGNUP-NAME-LIMIT |
+| Q14 | A Platform role for an organisation is left as the new server has it for now: no admin-type role fits an organisation today, but roles for organisations may come. No issue. | Product, 2026-12-15 | spec 027 FR-002; server FC-ANY-ACTOR-ANY-CREDENTIAL |
+| Q25 | Open: the Technical Lead says whether restoring a removed user or organisation is built yet. If not, it is a gap against the server's own FC-I3, not a bug. | open, asked 2026-12-15 | server FC-I3 |
 
 ## Appendix
 
