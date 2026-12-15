@@ -39,7 +39,9 @@ import {
   type WalkUser,
 } from './organization-user-associates.helpers';
 
-test.describe.configure({ mode: 'serial' });
+// Declaration order on one worker, but not a chain: every case answers an invitation of its own (AS4's is seeded in
+// beforeAll), so a failing case must not skip the ones after it.
+test.describe.configure({ mode: 'default' });
 
 let orgO: TestOrganization;
 let orgAdmin: WalkUser; // associate + admin of orgO — the inviter
