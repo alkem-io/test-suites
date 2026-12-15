@@ -147,6 +147,7 @@ describe('Second factor — support reset', () => {
   // new unread count, where the rule (US2-AS5, R11) says the reset ends the member's subscriptions: closed with 4401,
   // nothing more delivered. A socket is admitted once and then ends only at its session's expiry
   // (internal/adapter/graphql/server.go admitSocket); a push is read under the actor without the session.
+  // Knowledge: docs/qa/server-rebuild/knowledge/second-factor.md 2FA-03; question Q41, open with the Security Lead since 2026-12-15.
   test.skip('US2-AS5 an open subscription of the reset member delivers nothing more and closes with 4401', async () => {
     const { user: member, secret } = await enrolledMember('resetsub');
     const poster = await throwawayUser('poster');
@@ -238,6 +239,7 @@ describe('Second factor — support reset', () => {
   // a contact message was sent to the member. The socket stayed open for 30 s and delivered the new unread count,
   // where the rule (D37, R11) says a subscription whose session record is gone is closed with 4401 and delivers
   // nothing. Same cause as the reset case above.
+  // Knowledge: docs/qa/server-rebuild/knowledge/second-factor.md 2FA-03; question Q41, open with the Security Lead since 2026-12-15.
   test.skip('D37 a subscription whose session record is gone is closed with 4401 and delivers nothing', async () => {
     const member = await throwawayUser('dropped');
     const poster = await throwawayUser('dposter');

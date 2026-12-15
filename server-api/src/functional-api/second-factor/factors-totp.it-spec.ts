@@ -83,6 +83,7 @@ describe('Second factor — authenticator app', () => {
   // specs here read no store, so this one proves the same rule by what the 21st submission is answered.
   // When the defect is fixed this case leaves the runner's address locked until the window (120 s) ends: nothing
   // from the runner's side can clear it, so it must then run last and alone.
+  // Knowledge: docs/qa/server-rebuild/knowledge/second-factor.md 2FA-01; question Q39, open with the Security Lead since 2026-12-15.
   test.skip('D28 D34 D36 the per-address bound survives a re-login and forged address headers', async () => {
     const { user, secret } = await enrolled('bound');
     // Core's bound: more than 20 submissions from one address inside 120 s (internal/app/identity_service_backoff.go).
