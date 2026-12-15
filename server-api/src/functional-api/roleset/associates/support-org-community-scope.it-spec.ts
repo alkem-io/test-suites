@@ -8,9 +8,8 @@
  * PRODUCT RULING P2 (confirmed 2026-12-14): "Everything an organisation admin can do, but never adding someone
  * directly and never acting on itself." Not chosen: "Support adds people directly."
  *
- * Phoenix (develop 78226a9): Support invites and reads the lists; every other community action is answered FORBIDDEN,
- * and Support can invite itself. The "never adds directly" half of the ruling holds. The rest is a Phoenix defect
- * against the ruling and is pinned below, skipped, with its body. The per-capability view of the same facts is in platform-roles (group A23).
+ * server-go follows the ruling since server-go#143 (2026-12-15, develop 32ec240): before it, Support could only
+ * invite and read the lists. The per-capability view of the same facts is in platform-roles (group A23).
  */
 import {
   apply,
@@ -114,12 +113,12 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // PRODUCT RULING P2 (confirmed 2026-12-14): "everything an organisation admin can do".
-  // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): each of these is answered FORBIDDEN for
-  // Platform Support. Legacy 090 gives Support all of them (A-05 promote / demote / remove, A-06 decide applications,
-  // A-07 revoke an invitation). No ledger row covers the narrowing.
+  // PRODUCT RULING P2 (confirmed 2026-12-14): "everything an organisation admin can do". Legacy 090: A-05 promote /
+  // demote / remove, A-06 decide applications, A-07 revoke an invitation.
   describe('what an organisation admin can do, it can do too (ruling P2)', () => {
-    test.skip('it promotes an associate to Admin, demotes again and removes the associate', async () => {
+    test('it promotes an associate to Admin, demotes again and removes the associate', async () => {
+      // Its own associate: the shared one must stay a plain associate for the cases below.
+      const associate = await personIn(org, 'supscope-promote');
       expect((await setRoles(org.id, associate.id, ['associate', 'admin'], support.actor)).error).toBeUndefined();
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['admin', 'associate']);
       expect((await setRoles(org.id, associate.id, ['associate'], support.actor)).error).toBeUndefined();
@@ -128,6 +127,9 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual([]);
     });
 
+    // PHOENIX DEFECT against ruling P2 (seen 2026-12-15 on develop 7589288): server-go#143 gave Support the role
+    // changes and the cancelling of e-mail invitations, not the deciding of applications: APPROVE and REJECT by
+    // Support are still answered FORBIDDEN. Legacy 090 A-06.
     test.skip('it approves an application, and rejects another', async () => {
       const applicant = await plainUser('supscope-approve');
       expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
@@ -143,8 +145,9 @@ describe('Platform Support in an organisation community', () => {
       expect((await requestsAs(org.id, org.admin.actor)).rows.find(r => r.id === second.id)?.state).not.toBe('NEW');
     });
 
-    // C6 check (2026-12-14, develop 3f4861a; the 'C6' block at the end of this file): a second organisation admin
-    // does revoke an invitation the first admin sent, so by the product's test this refusal is a defect to file.
+    // PHOENIX DEFECT against ruling P2 and RS-44 (seen 2026-12-15 on develop 7589288): Support cancels a pending
+    // e-mail invitation since server-go#143, but an invitation to a registered user is still answered FORBIDDEN. A
+    // second organisation admin does revoke it (the 'C6' block at the end of this file). Legacy 090 A-07.
     test.skip('it revokes a pending invitation an organisation admin made', async () => {
       const invitee = await plainUser('supscope-revoke');
       const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
@@ -153,26 +156,24 @@ describe('Platform Support in an organisation community', () => {
     });
   });
 
-  // The other side of the defect, as a live guard: if any of these starts to succeed, Phoenix follows ruling P2 and
-  // the skips above are due.
-  test('today: promoting, removing, approving and revoking are refused for Support, and nothing changes', async () => {
+  // Live guard for the two skips above: when this goes red, server-go follows the rest of ruling P2 and they are due.
+  test('today: deciding an application and revoking an invitation to a registered user are refused for Support', async () => {
     const applicant = await plainUser('supscope-guard-applicant');
     const invitee = await plainUser('supscope-guard-invitee');
     expect((await apply(org.id, applicant.id, [], applicant.actor)).error).toBeUndefined();
     const sent = (await invite(org.id, { actors: [invitee.id] }, org.admin.actor)).data!.invite[0];
     const application = (await requestsAs(org.id, support.actor)).rows.find(r => r.actor?.id === applicant.id)!;
 
-    expect(errorCode(await setRoles(org.id, associate.id, ['associate', 'admin'], support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
-    expect(errorCode(await setRoles(org.id, associate.id, [], support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
     expect(errorCode(await respondToRequest(application.id, RequestEvent.APPROVE, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(errorCode(await respondToRequest(application.id, RequestEvent.REJECT, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
     expect(errorCode(await respondToRequest(sent.request!.id, RequestEvent.CANCEL, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
 
-    expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['associate']);
     expect(await rolesOn(org.id, applicant.id, org.admin.actor)).toEqual([]);
     const rows = (await requestsAs(org.id, org.admin.actor)).rows;
     expect(rows.find(r => r.id === application.id)?.state).toBe('NEW');
     expect(rows.find(r => r.id === sent.request!.id)?.state).toBe('INVITED');
   });
+
   // Product, 2026-12-14 (page entry C6, "needs a test"): Support may do what an organisation admin may. "Test
   // whether one organisation admin can revoke an invitation another admin sent: if yes, this is a bug; if no, it is
   // not." — "this" being the Support refusal pinned above ('it revokes a pending invitation an organisation admin

@@ -192,11 +192,9 @@ describe('Organization associate invitations', () => {
     });
 
     // PRODUCT RULING P3 (confirmed 2026-12-14): "Yes, the role is given on accept if the limits allow." Not chosen:
-    // "invite as member first, give the role afterwards".
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): an invitation cannot offer Admin or Owner
-    // — the outcome is NOT_ALLOWED and no invitation is made. Legacy 061 US1-AS5 / US2-AS6 and 090 A-01: the inviter
-    // offers an extra role and the invitee gets it on accept. No ledger row covers the change.
-    test.skip('accepting an invitation that offers Admin makes the invitee associate and admin', async () => {
+    // "invite as member first, give the role afterwards". Legacy 061 US1-AS5 / US2-AS6 and 090 A-01. server-go refused
+    // such an invitation (NOT_ALLOWED) until server-go#143 (2026-12-15, develop 32ec240).
+    test('accepting an invitation that offers Admin makes the invitee associate and admin', async () => {
       const invitee = await plainUser('orginv-accept-admin');
       const sent = await inviteOne(org, { actors: [invitee.id], roles: ['associate', 'admin'] });
       expect(sent.outcome).toBe('SENT');
@@ -205,8 +203,7 @@ describe('Organization associate invitations', () => {
     });
 
     // Ruling P3, the three roles in one go (the organisation of this block has no owner yet, so the limit allows it).
-    // Same Phoenix defect as the case above.
-    test.skip('accepting an invitation that offers Admin and Owner makes the invitee associate, admin and owner', async () => {
+    test('accepting an invitation that offers Admin and Owner makes the invitee associate, admin and owner', async () => {
       const invitee = await plainUser('orginv-accept-owner');
       const sent = await inviteOne(org, { actors: [invitee.id], roles: ['associate', 'admin', 'owner'] });
       expect(sent.outcome).toBe('SENT');
@@ -215,18 +212,6 @@ describe('Organization associate invitations', () => {
       expect(await rolesOf(org, invitee.id)).toEqual(['admin', 'associate', 'owner']);
     });
 
-    // Live guard for the two skips above: when this goes red, Phoenix has started to follow ruling P3.
-    test('today: an invitation that offers Admin or Owner is not made', async () => {
-      for (const role of ['admin', 'owner']) {
-        const invitee = await plainUser('orginv-offer');
-        const res = await invite(org, { actors: [invitee.id], roles: ['associate', role] }, ADMIN);
-        const refused = !!res.error || res.data!.invite[0].outcome === 'NOT_ALLOWED';
-        expect(refused, `${role}: ${JSON.stringify(res.data)}`).toBe(true);
-        expect((await requestsOf(org)).filter(r => r.actor === invitee.id)).toEqual([]);
-      }
-    });
-
-    // US2-AS3 / AS7: a rejection leaves the user out, and a fresh invitation can follow.
     test('rejecting leaves the invitee out, and they can be invited again', async () => {
       const invitee = await plainUser('orginv-reject');
       const first = await inviteOne(org, { actors: [invitee.id] });

@@ -67,19 +67,22 @@ describe('Platform discussions - CRUD operations', () => {
     const { id } = await create('test');
     const after = await allDiscussionIds();
 
-    expect(after.length).toEqual(before.length + 1);
-    expect(after).toContain(id);
+    // The forum is shared with other files, which add and delete discussions meanwhile: the oracle is this
+    // discussion's own presence, once, not the size of the list.
+    expect(before).not.toContain(id);
+    expect(after.filter(listed => listed === id)).toEqual([id]);
   });
 
   test('Delete discussion', async () => {
-    const before = await allDiscussionIds();
     const { id } = await create('test');
+    const listed = await allDiscussionIds();
 
     const del = await deleteDiscussion(id);
     const after = await allDiscussionIds();
 
+    // As above: this discussion was listed and is not any more; the list's size belongs to every file.
+    expect(listed).toContain(id);
     expect(unwrap(del, 'delete').deletePost.deletedId).toEqual(id);
-    expect(after.length).toEqual(before.length);
     expect(after).not.toContain(id);
   });
 
