@@ -140,6 +140,7 @@ describe('Organization settings', () => {
     // joined (the "verified" event converts invitations but does not join). Outbox rows of 2026-12-07 show both
     // orders within one run, so this case passes or fails by timing. CM-10 and Phoenix's own FC-D37 say registration
     // applies the rule.
+    // Issue: alkem-io/server-go#207 (filed 2026-12-15).
     test.skip('assign new user to organization,domain setting enabled', async () => {
       const domain = `${uid()}.test`;
       const organizationId = await newOrganization(domain);

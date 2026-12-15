@@ -295,6 +295,7 @@ describe('Calendar Events - Add to Calendar URLs', () => {
   // (resolver/posts.go eventContent sets no Location). Sent setEvent(location:"Amsterdam, Netherlands") → read
   // content.location null, google url "...&location=".
   // Seen again 2026-12-08 on develop 78226a9: "expected '' to contain 'Amsterdam'".
+  // Issue: alkem-io/server-go#202 (filed 2026-12-15).
   test.skip('should contain correct location in Google Calendar URL', async () => {
     const res = await getCalendarEventById(timedEventId);
     const event = res.data?.lookup?.calendarEvent;
@@ -392,6 +393,7 @@ describe('Calendar Events - ICS Download', () => {
   // DTSTAMP, DTSTART, DTEND, SUMMARY, DESCRIPTION only), and the event location is not served back either (see the
   // Google URL case). EVT-21 requires the location.
   // Seen again 2026-12-08 on develop 78226a9: the file has no LOCATION line.
+  // Issue: alkem-io/server-go#202 (filed 2026-12-15).
   test.skip('should contain location in ICS', async () => {
     const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
     expect(ics.body).toMatch(/LOCATION:.*Berlin/);

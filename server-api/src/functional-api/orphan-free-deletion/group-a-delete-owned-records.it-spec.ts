@@ -278,6 +278,7 @@ describe('Orphan-free deletion - group A policies (server#6614, #6678)', () => {
   // space>)`: the application is still listed in state NEW with no actor, and `node(id: <application>)` still reads.
   // The rule (DEL-04; legacy GA-8 control): pending applications and invitations are removed with the user. No ledger
   // row keeps them (FC-I3 is about the actor's identity and historical references).
+  // Issue: alkem-io/server-go#204 (filed 2026-12-15).
   test.skip('GA-8 - deleting a user deletes its pending application (control)', async () => {
     const { space, user, applicationId } = await userWithApplication();
     await expectReadable([applicationId]);

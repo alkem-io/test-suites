@@ -323,9 +323,10 @@ const SUPPORT_ORG_PEOPLE = {
     half: 'positive' as const,
     note:
       'PHOENIX DEFECT against product ruling P2 (confirmed 2026-12-14: "everything an organisation admin can do, but ' +
-      'never adding someone directly and never acting on itself"): Platform Support invites to an organisation, resends ' +
-      'and reads its requests, but is answered FORBIDDEN for promoting, removing, approving / rejecting an application ' +
-      'and taking back an invitation (legacy 090 FR-005/FR-009: Support manages the organisation Community tab).',
+      'never adding someone directly and never acting on itself"): since server-go#143 Platform Support also promotes ' +
+      'and demotes an associate (A23.assignRoleToUser runs), but is still answered FORBIDDEN for approving / rejecting an ' +
+      'application and taking back an invitation to a registered user (server-go#195), and for removing an associate ' +
+      'through leave (seen 2026-12-15 on develop f853c6f; setRoles to no roles does work for Support).',
   },
 };
 const CFA_DEFINES_PLANS = {
@@ -333,7 +334,7 @@ const CFA_DEFINES_PLANS = {
     half: 'negative' as const,
     note:
       'PHOENIX DEFECT: Platform Content Full Access creates, renames and deletes license plans (upsertPlan / deletePlan ' +
-      'succeed). Defining plans belongs to Platform Settings Admin only (027 A13).',
+      'succeed). Defining plans belongs to Platform Settings Admin only (027 A13). Issue: server-go#209.',
   },
 };
 const ORG_DELETE = {
@@ -356,7 +357,8 @@ const CFA_READS_ORG_REQUESTS = {
     half: 'negative' as const,
     note:
       'UNSIGNED DEVIATION: Content Full Access reads the pending applications of an organisation (requests(resource)); ' +
-      '090 FR-011 keeps that list to the organisation admins and Platform Support.',
+      '090 FR-011 keeps that list to the organisation admins and Platform Support. Product, 2026-12-15: a defect; ' +
+      'issue server-go#209.',
   },
 };
 
@@ -788,7 +790,6 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       };
     },
     verify: async ({ target }) => expect(await rolesIn(target!.id, (target as unknown as { user: string }).user)).toContain('admin'),
-    defects: SUPPORT_ORG_PEOPLE,
   },
   'A23.removeRoleFromUser': {
     gate: 'leave',

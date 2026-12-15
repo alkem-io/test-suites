@@ -84,9 +84,9 @@ describe('Organisation owner', () => {
   // "only Platform Support, for existing members or invitees". Not chosen: "nobody from outside" — "an organisation
   // without an admin can then never be repaired".
   describe('from outside the organisation (ruling P5)', () => {
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): only somebody inside the organisation can;
-    // Platform Support is answered FORBIDDEN (the Admin half is in roleset/associates/support-org-community-scope).
-    test.skip('Platform Support gives the Owner role to an associate and takes it away again', async () => {
+    // server-go follows it since server-go#143 (2026-12-15, develop 32ec240); before, Platform Support was answered
+    // FORBIDDEN. The Admin half is in roleset/associates/support-org-community-scope.
+    test('Platform Support gives the Owner role to an associate and takes it away again', async () => {
       const org = await newOrganization();
       const user = await personIn(org, 'orgowner-by-support');
       const second = await personIn(org, 'orgowner-kept');

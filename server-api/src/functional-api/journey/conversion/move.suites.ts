@@ -91,6 +91,7 @@ export const describeMoveBasics = (title: string, shape: Shape) =>
     // The same through the `subspaces` field of the two parents.
     // PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): `Space.subspaces` reads [] for every
     // space ("expected [] to include <moved id>"), so neither list can be checked through it.
+    // Issue: alkem-io/server-go#142.
     test.skip('the subspaces field of the new parent holds the space and that of the old parent does not', async () => {
       const newParent = (await placementOf(world.destination))!;
       const oldParent = (await placementOf(before.parent!.id))!;
@@ -415,6 +416,7 @@ export const describeMoveAutoInvite = (title: string, shape: Shape) =>
 
     // JRN-52: "The invitation message may be at most 500 characters." PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on
     // develop 78226a9): a message of 501 characters is accepted and the space moves.
+    // Issue: alkem-io/server-go#208 (filed 2026-12-15).
     test.skip('a message of 501 characters is refused and nothing moves', async () => {
       const world = await buildWorld(shape, { community: false });
       const res = await move(world, { autoInvite: true, message: 'x'.repeat(501) });

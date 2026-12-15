@@ -134,11 +134,10 @@ describe('Organization associates — an organisation with two admins and an own
 
     // PRODUCT RULING P22 (confirmed 2026-12-14): "The invitee and the admins are told which role was not given."
     // (P3: the offered role is given on accept if the limits allow.)
-    // PHOENIX DEFECT against the rulings (seen 2026-12-08 on develop 78226a9): an invitation cannot offer Owner — `invite` with roles
-    // ['associate', 'owner'] answers NOT_ALLOWED and makes no invitation (pinned in
-    // roleset/associates/organization-associate-invitation.it-spec.ts), so an acceptance can never have a role
-    // withheld. Legacy 062 US2-AS5: Owner is offered, the two Owner places are taken before the invitee accepts, and
-    // the "accepted" e-mail to the admins says the Owner role could not be granted.
+    // PHOENIX DEFECT against the rulings (server-go#223; seen 2026-12-15 on develop f853c6f): the "accepted" e-mail to
+    // the admins has no sentence about the Owner role. Until server-go#143 an invitation could not offer Owner at all,
+    // so this could not be reached. Legacy 062 US2-AS5: Owner is offered, the Owner places are taken before the
+    // invitee accepts, and the "accepted" e-mail to the admins says the Owner role could not be granted.
     test.skip('accepting with a consumed Owner cap: the accepted email states Owner was not granted', async () => {
       const invitee = await named('Capped');
       const offered = await invite(org.id, { actors: [invitee.id], roles: ['associate', 'owner'] }, org.admin.actor);

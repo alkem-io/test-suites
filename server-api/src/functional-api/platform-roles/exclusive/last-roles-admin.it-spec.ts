@@ -94,6 +94,7 @@ describe.skip('R5.last-roles-admin', () => {
 
   // PHOENIX GAP (seen 2026-12-08 on develop d455e66 for every other refused role change, see AR2 in
   // ../audit-records.it-spec.ts): a refused role change leaves no audit record. FR-018a asks for one.
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: the refusal is recorded against the last holder', async () => {
     const before = await auditTrail({ subject: last.id, category: ROLE_ASSIGNMENT });
     await execute<unknown, { resource: string; role: string }>(STEP_DOWN, { resource: platformId, role: ROLE }, last.actor);
