@@ -195,6 +195,7 @@ describe('An open invitation and the e-mail domain rule', () => {
   // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9; cause in the note below): by timing, the invited user is either
   // left outside with the invitation open (wanted) or made an associate by the domain rule while the invitation still
   // reads INVITED. Three runs in a row gave pass, fail, pass — so the case is skipped, not left to flake.
+  // Issue: alkem-io/server-go#207 (filed 2026-12-15).
   test.skip('an invited address on the organisation\'s domain registers: the invitation is converted and waits for an answer', async () => {
     const { org, domain } = await verifiedOrgWithDomainJoin();
     const email = newEmail(domain);
@@ -215,6 +216,7 @@ describe('An open invitation and the e-mail domain rule', () => {
   // applies the rule.
   // Until it is fixed the case above cannot tell "the invitation won" from "the domain rule did not run", so this
   // control is kept, skipped, next to it.
+  // Issue: alkem-io/server-go#207 (filed 2026-12-15).
   test.skip('control: an address on the same domain with no invitation is made an associate at registration', async () => {
     const { org, domain } = await verifiedOrgWithDomainJoin();
     const user = await registerTestUser({ email: newEmail(domain) });

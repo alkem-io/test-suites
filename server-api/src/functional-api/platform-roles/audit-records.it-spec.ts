@@ -126,6 +126,7 @@ describe('AR2.self-affecting-predicate', () => {
   // the same holds for a Users Admin granting a Platform role (NOT_FOUND, no record) and for Audit Reader + another
   // Platform role (VALIDATION, no record). In the local database on that date all 915 platform_role_assignment
   // records have outcome "committed" (read-only query on audit_entry) — after a day of refused attempts by this suite.
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('positive: a rejected self-grant is returned by initiator = subject', async () => {
     const operator = await platformUser('pr-ar2-self', Role.ROLES_ADMIN);
     expect(await selfAffecting(operator.id)).toEqual([]);

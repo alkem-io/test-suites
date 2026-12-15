@@ -80,6 +80,7 @@ describe('R1.assigner-capability', () => {
   // PHOENIX GAP (seen 2026-12-08 on develop d455e66): a refused assignment is not recorded. After the refusal above
   // `auditEntries(subject: <target>)` holds the committed changes only (action set_platform_roles, outcome
   // committed); there is no rejected outcome in the trail and no ledger row saying refusals are left out.
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: the refusal is recorded against the target', async () => {
     const target = await subject('r1-recorded');
     await expectRefusalRecorded(target.id, () => setPlatformRoles(target.id, [SUPPORT], usersAdmin.actor));
@@ -127,6 +128,7 @@ describe('R2.holder-kind', () => {
   });
 
   // Same ruling as above, and PHOENIX GAP: a refused assignment is not recorded (see R1).
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: rejection audit record for the organization', async () => {
     await expectRefusalRecorded(org.id, () => setPlatformRoles(org.id, [SUPPORT], rolesAdmin.actor));
   });
@@ -162,6 +164,7 @@ describe('R3.spaces-reader-service-account', () => {
   });
 
   // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: the refusal is recorded against the target', async () => {
     const human = await subject('r3-recorded');
     await expectRefusalRecorded(human.id, () => setPlatformRoles(human.id, [SPACES_READER], rolesAdmin.actor));
@@ -309,6 +312,7 @@ describe('R6.self-assignment', () => {
   });
 
   // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: a self-grant refusal is recorded against the acting admin itself', async () => {
     await expectRefusalRecorded(adminOne.id, () => setOneRole(adminOne.id, SUPPORT, true, adminOne.actor));
   });
