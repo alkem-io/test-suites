@@ -103,18 +103,8 @@ test.describe(
   'Callout reaction notifications — US1 P1 acceptance walk',
   { tag: ['@callout-reaction-notifications'] },
   () => {
-    // CLIENT GAP (re-checked 2026-12-07, phoenix 78226a9, client-web 60a2f211f). Phoenix now notifies: a member's
-    // `react(post, "clapping-hands")` on a post the admin published gave the admin, within 3 s,
-    // `notifications { type: "space_collaboration_callout_reaction", category: SPACE_MEMBER, payload: { emoji:
-    // "clapping-hands", refs: { actors: [<reactor>], posts: [<post>], spaces: [<space>] } } }` (the 3 December reason,
-    // "reactions produce no notification", is no longer true). What is missing is the client's row: the native inbox
-    // (src/main/inAppNotifications/native/notificationItem.tsx) titles every row
-    // `t('notifications.purposes.<type>', { defaultValue: type.replaceAll('_', ' ') }) · <actor name>`, and
-    // notifications.en.json has no entry for this type, so the row reads
-    // "space collaboration callout reaction · <reactor>" — no "<reactor> reacted to your Post with <glyph>", no bold
-    // name, no emoji. Every case below reads that copy (AS1 the glyph, AS2 that the row keeps its emoji, AS4 the
-    // row attributed to the admin, AS6 finds the row by it), so the walk stays off until the client renders it.
-    test.skip(true, 'CLIENT GAP: the notification centre has no row copy for space_collaboration_callout_reaction (it shows the raw type name and no emoji); Phoenix does send the notification');
+    // The notification centre renders this row since client-web#10778 (observed 2026-12-15, client-web 1f54b50c5):
+    // "<reactor> reacted to your Post with <glyph>". The row's button is an overlay named by the text beside it.
 
     let scenario: OrganizationWithSpaceModel;
     let calloutId: string;
@@ -319,9 +309,11 @@ test.describe(
       await expect(row).toHaveAccessibleName(
         new RegExp(`^${reactorDisplayName} reacted to your Post with ${GLYPH.heart}$`)
       );
-      await expect(row.locator('strong')).toHaveText(reactorDisplayName); // bold reactor
-      await expect(row).toContainText(GLYPH.heart); // glyph rendered
-      await expect(row).not.toContainText('heart'); // never the wire slug
+      // The text sits beside the overlay button, in the same entry.
+      const entry = row.locator('xpath=..');
+      await expect(entry.locator('strong')).toHaveText(reactorDisplayName); // bold reactor
+      await expect(entry).toContainText(GLYPH.heart); // glyph rendered
+      await expect(entry).not.toContainText('heart'); // never the wire slug
       await closeBellIfOpen(authPage);
     });
 

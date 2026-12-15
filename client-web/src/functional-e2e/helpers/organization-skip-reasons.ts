@@ -4,28 +4,14 @@
  * `test.skip(true, REASON)` line is the only thing to delete. Register of the blockers:
  * `docs/qa-knowledge/deferred.md`.
  *
- * Pins: server-go `origin/develop` 8483734, client-web `origin/develop` 65fec90.
+ * Pins: server-go `origin/develop` 8483734, client-web `origin/develop` 65fec90, unless a reason names its own.
+ *
+ * Closed and removed on 2026-12-15 (server-go 8d96a74, client-web 1f54b50c5): DEFECT-2 (Admin or Owner in an
+ * organization invitation, server-go#143), DEFECT-11 (the organization invitation mail is sent), the disabled
+ * "Respond to invitation" (client-web#10800) and the resend-throttle wording (client-web#10815).
  */
-export const DEFECT_2 =
-  'PHOENIX DEFECT (DEFECT-2): an organization invitation offering Admin or Owner is refused NOT_ALLOWED (server-go db/schema.sql:6000,6002 @8483734: the organization admin/owner roles have no invite entry mode)';
-export const DEFECT_11 =
-  'PHOENIX DEFECT (DEFECT-11): an organization email invitation sends no email (server-go notification_intake.sql:119 @8483734 drafts the invitation mail for a Space only)';
-export const CLIENT_GAP_THROTTLE =
-  'CLIENT GAP: "Already resent recently" is shown only for ROLESET_INVITATION_RESEND_THROTTLED (client-web resendPlatformInvitationFeedback.ts:16); server-go answers INVITATION_RESEND_TOO_SOON (internal/app/membership_invite.go:29)';
-export const RESEND_WINDOW =
-  'ENVIRONMENT LIMIT: the server-go resend interval is 300 s in platform config (db/schema.sql:5967 message_budgets.invitation-resend-interval) with no override a walk can set';
-export const SUPPORT_REPAIR = `${DEFECT_2}; and Platform Support cannot promote an associate to Admin afterwards (server-api support-org-community-scope.it-spec.ts › "today: promoting, removing, approving and revoking are refused for Support"; e2e authz-admin-guard 4.2)`;
 export const SELF_TARGET_GAP =
   'PHOENIX GAP: server-go emits no PLATFORM_SUPPORT_SELF_TARGET error code (none under internal/ @8483734), and the client shows the dedicated message only for that code (client-web selfTargetRefusal.ts). The refusal itself is pinned by server-api support-org-community-scope.it-spec.ts › "it cannot give itself a role"';
-/**
- * Found while porting U2-AS3 (test-suites#799, reproduced 2026-12-10, probed through the API): the organization
- * profile hero's "Respond to invitation" renders disabled for an invitee. The client resolves the pending invitation
- * from `Organization.membership.request` only when `direction === INBOUND` (CrdOrganizationProfilePage.tsx:132), and
- * server-go reports an invitation as OUTBOUND (an application is INBOUND), so the invitation never resolves.
- */
-export const CLIENT_DEFECT_RESPOND_DISABLED =
-  'CLIENT DEFECT (client-web#10800): the organisation profile hero\'s "Respond to invitation" stays disabled for an invitee: the client resolves the pending invitation only for direction INBOUND (client-web CrdOrganizationProfilePage.tsx:132) while server-go reports an invitation as OUTBOUND (Organization.membership.request), so the invitation never resolves';
-
 /**
  * Found while porting U3-AS2 (probe P-5, reproduced 2026-12-10): the mail every organization admin gets for a new
  * application ("<applicant> applied to associate with <organisation>") does not carry the applicant's note, which
@@ -46,6 +32,19 @@ export const DEFECT_APPLICATION_NOTE_NOT_MAILED =
  */
 export const CLIENT_SERVER_CONTRACT_ROLE_LIMITS =
   'CLIENT/SERVER CONTRACT GAP (client-web#10801): the row editor maps a refused role change to its readable copy from the error message text (client-web orgAssociatesMapper.ts:90-104) while server-go answers CONFLICT "conflict" (seventh Admin, fourth Owner) and VALIDATION "invalid" (last Owner) with a code only, so the generic "Operation not allowed" toast is shown instead of org.associates.errors.limitAdmin / limitOwner / minOwner; the refusal itself is correct (nothing is granted or removed)';
+
+/**
+ * Found on 2026-12-15 (server-go 8d96a74, client-web 1f54b50c5) once server-go#143 let an organization invitation
+ * offer Admin or Owner (DEFECT-2 closed) and the organization invitation mail was sent (DEFECT-11 closed).
+ */
+export const DEFECT_EMAIL_INVITE_CAP =
+  'PHOENIX DEFECT (Issue Register PHX-119): with six admins, an email invitation offering Admin to an unregistered address is answered EXTRA_ROLE_LIMIT_REACHED and creates nothing (server-go internal/app/membership_invite.go treats the address as a user at invite time); workspace spec 081 FR-004 applies the cap at accept';
+export const DEFECT_MAIL_ROLE_WORDING =
+  'PHOENIX DEFECT (Issue Register PHX-120): the organization invitation mail names the offered roles as the raw list "associate, admin" (server-go internal/kind/notification_invitation.go joins the role keys); workspace spec 081 FR-009 expects "Associate + Admin"';
+export const CLIENT_DEFECT_OFFERED_ROLE =
+  'CLIENT DEFECT (Issue Register CLI-48): the Respond-to-invitation dialog on an organisation profile shows "Offered role: Associate" for an invitation offering Associate + Admin or Associate + Owner (client-web CrdOrganizationProfilePage.tsx upper-cases the roles before the lookup)';
+export const FOLLOWS_MAIL_CASE =
+  'NOT RE-EXAMINED: continues from the invitation and the mail of the case before it in this file, which is skipped on Issue Register PHX-120 (the mail names the roles "associate, admin"); run it when that case runs';
 
 /** A case blocked by two reasons names both. */
 export const alsoBlockedBy = (first: string, second: string): string => `${first}; also ${second}`;

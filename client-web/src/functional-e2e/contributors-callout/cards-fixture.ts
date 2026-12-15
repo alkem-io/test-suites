@@ -22,6 +22,7 @@
 //   FORBIDDEN, even for the organization's admin);
 // - PHOENIX GAP: nothing can be deleted. `cleanUp` removes the users' Kratos identities only.
 
+import { expect } from '@playwright/test';
 import {
   addToSpaceByInvitation,
   addToSubspace,
@@ -207,6 +208,9 @@ export const calloutUrl = async (calloutID: string): Promise<string> => {
   return url;
 };
 
+const isNotFound = (result: { error?: { errors?: unknown } }): boolean =>
+  JSON.stringify(result.error?.errors ?? '').includes('NOT_FOUND');
+
 /** Set tagline / location / tag lists on a user, organization or virtual contributor. */
 export const setProfile = async (owner: ProfileOwner, id: string, seed: ProfileSeed) => {
   const about: Record<string, unknown> = {};
@@ -216,7 +220,22 @@ export const setProfile = async (owner: ProfileOwner, id: string, seed: ProfileS
   for (const [tagset, values] of Object.entries(seed.tags ?? {})) {
     const name = LABEL_NAME[owner][tagset as TagsetName];
     if (!name) throw new Error(`a ${owner} has no '${tagset}' tag list`);
-    must(await setLabels({ entity: id, name, values }, ADMIN), `setLabels(${owner} ${id}, ${name})`);
+    // The write is at times answered NOT_FOUND for an actor that was just updated (seen in two nightlies, cause not
+    // traced; the same call passes a moment later), so that one answer is asked again until it changes. Any other
+    // answer ends the wait at once and is judged below.
+    let answer = await setLabels({ entity: id, name, values }, ADMIN);
+    if (isNotFound(answer)) {
+      await expect
+        .poll(
+          async () => {
+            answer = await setLabels({ entity: id, name, values }, ADMIN);
+            return isNotFound(answer);
+          },
+          { message: `setLabels(${owner} ${id}, ${name}) keeps answering NOT_FOUND`, timeout: 10_000 }
+        )
+        .toBe(false);
+    }
+    must(answer, `setLabels(${owner} ${id}, ${name})`);
   }
 };
 

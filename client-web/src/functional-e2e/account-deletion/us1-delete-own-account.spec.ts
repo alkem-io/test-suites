@@ -136,10 +136,6 @@ test.describe(
       // the dialog shows "Couldn't delete your account - try again." and the
       // user is still there. `parkActor(id, mode: SCRUB)` sent as the same user
       // over the API does delete it and ends every session.
-      test.skip(
-        true,
-        'CLIENT GAP: the own-account confirm sends the legacy `deleteUser` mutation, which Phoenix rejects with VALIDATION; Phoenix deletes a user through parkActor(SCRUB), which this flow does not call (client useDeleteAccount.ts)'
-      );
       // Positive controls for the read-backs below.
       expect(await userExists(cleanSubject!.userId)).toBe(true);
       expectResolvesTo(
@@ -176,10 +172,6 @@ test.describe(
     test('US1-AS4: the deleted account can never sign in again', async ({
       browser,
     }) => {
-      test.skip(
-        true,
-        'CLIENT GAP: needs the account deleted in the browser by US1-AS3, whose confirm still sends the legacy `deleteUser` mutation (rejected by Phoenix with VALIDATION)'
-      );
       const context = await browser.newContext();
       try {
         const page = await context.newPage();

@@ -41,7 +41,8 @@ let member: Page;
 
 /**
  * A stage write (legacy `updateInnovationFlowState`) as the given persona: Phoenix's `upsertStage` on the
- * stage's owner space; `name` is required, so an unrenamed write sends the stored one. Settings are merged by key.
+ * stage's owner space. The server patches a stage: a write without `name` keeps the stored one, and settings are
+ * merged by key. An unrenamed write therefore sends no name; sending the stored one would undo a concurrent rename.
  */
 const updateState = (
   role: TestUser,
@@ -52,7 +53,7 @@ const updateState = (
     fixture!.scenario.space.id,
     {
       id: state.id,
-      name: change.displayName ?? state.displayName,
+      ...(change.displayName ? { name: change.displayName } : {}),
       ...(change.settings ? { settings: change.settings } : {}),
     },
     role
