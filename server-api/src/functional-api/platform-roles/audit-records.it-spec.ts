@@ -62,6 +62,7 @@ describe('AR1.grant-revoke-recorded', () => {
   // audit record MUST attribute an action to the precise role that authorized it, as a first-class, queryable field
   // of the record". Every platform_role_assignment record has initiatorRole "" (915 of 915 in the local database on
   // that date, read-only query on audit_entry), whether a Roles Admin or a Users Admin made the change.
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('positive: the record of a grant and of a revoke names the role that authorized it', async () => {
     const operator = await platformUser('pr-ar1-role', Role.ROLES_ADMIN);
     const subject = await plainUser('pr-ar1-attributed');
@@ -125,6 +126,7 @@ describe('AR2.self-affecting-predicate', () => {
   // the same holds for a Users Admin granting a Platform role (NOT_FOUND, no record) and for Audit Reader + another
   // Platform role (VALIDATION, no record). In the local database on that date all 915 platform_role_assignment
   // records have outcome "committed" (read-only query on audit_entry) — after a day of refused attempts by this suite.
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('positive: a rejected self-grant is returned by initiator = subject', async () => {
     const operator = await platformUser('pr-ar2-self', Role.ROLES_ADMIN);
     expect(await selfAffecting(operator.id)).toEqual([]);

@@ -122,6 +122,7 @@ describe('Error response shape', () => {
   // `{"errors":[{"message":"internal error","path":["node","id"],"extensions":{"code":"INTERNAL"}}],"data":{"node":null}}`
   // (GQL-42 wants the variable error in fixed words; the value itself is not echoed). Reproduced 2026-12-03 and
   // again 2026-12-08 on develop 78226a9 (code INTERNAL).
+  // Issue: alkem-io/server-go#212 (filed 2026-12-15).
   test.skip('a malformed id variable is refused as a variable error, not an internal error', async () => {
     const response = await postGraphqlRawAs(caller, 'query Node($id: UUID!) { node(id: $id) { id } }', {
       id: 'not-a-uuid-SECRET42',

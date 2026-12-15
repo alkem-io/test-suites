@@ -112,6 +112,7 @@ describe('Resend a Space email invitation', () => {
   // new invitation (observed on the local stack 2026-12-03: 1 mail — the first resend — where legacy sends 2). No
   // signed functional change covers it, and Phoenix's own budget `invitation-resend-interval` counts only
   // `invitation.email.resend`, not the creation of a new invitation.
+  // Issue: alkem-io/server-go#206 (filed 2026-12-15).
   test.skip('US3-AS3: a re-invitation after a revoke mails the address its new invitation', async () => {
     const { email, platformInvitationId } = await inviteNewAddress('reinvite-mail');
     const mails = await mailsToAfter(

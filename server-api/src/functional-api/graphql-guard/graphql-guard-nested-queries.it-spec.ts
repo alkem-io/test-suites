@@ -238,6 +238,7 @@ describe('GraphQL Guard - Nested Query Data Integrity', () => {
   // node(id:<L0>){... on Space{subspaces{id}}} → {"subspaces":[]}; subtree → the L1 and L2 ids). The cases above read
   // the hierarchy through `subtree` in the same request; this one pins the defect.
   describe('Space.subspaces lists the subspaces', () => {
+    // Issue: alkem-io/server-go#142.
     test.skip('GetSpaceData subspaces field lists the subspace for global admin', async () => {
       const response = await readGuardSpace(baseScenario.space.id, TestUser.GLOBAL_ADMIN);
       expect(response.data?.node?.subspaces?.map(s => s.id)).toContain(baseScenario.subspace.id);
