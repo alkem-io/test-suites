@@ -31,7 +31,7 @@
     "test:watch": "vitest --project '!second-factor*'",
     "test:debug": "vitest run --project '!second-factor*' --inspect-brk --fileParallelism=false",
     "test:nightly": "vitest run --project nightly --project nightly-alone --fileParallelism=false",
-    "test:nightly:parallel": "vitest run --project nightly --project nightly-alone --maxWorkers=4",
+    "test:nightly:parallel": "vitest run --project nightly --project nightly-alone --maxWorkers=6",
     "test:nightly:ui": "vitest --project nightly --project nightly-alone --fileParallelism=false --ui",
     "test:search:ui": "vitest --project search --fileParallelism=false --ui",
     "test:communications": "vitest run --project communication --fileParallelism=false",
