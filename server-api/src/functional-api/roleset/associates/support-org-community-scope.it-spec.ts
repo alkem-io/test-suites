@@ -85,7 +85,7 @@ describe('Platform Support in an organisation community', () => {
     });
 
     // PRODUCT RULING P2 (confirmed 2026-12-14): "never acting on itself".
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite itself to the
+    // PHOENIX DEFECT against the ruling (server-go#196; seen 2026-12-15 on develop 7589288, after server-go#143): Platform Support can invite itself to the
     // organisation and accept, and is then an associate of it. Legacy 090 A-09 refuses every Support action aimed at itself
     // (invite, self-approve, self-promote). Runs on its own Support user so the shared one stays outside.
     test.skip('it cannot invite itself into the organisation', async () => {
@@ -125,6 +125,18 @@ describe('Platform Support in an organisation community', () => {
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual(['associate']);
       expect((await setRoles(org.id, associate.id, [], support.actor)).error).toBeUndefined();
       expect(await rolesOn(org.id, associate.id, org.admin.actor)).toEqual([]);
+    });
+
+    // PRODUCT RULING P5: Support gives and takes the Owner role, so an organisation left without an owner can be
+    // repaired. Two owners, because the last one cannot be taken (ORGANIZATION_OWNER_REQUIRED).
+    test('it gives the Owner role to two associates and takes it from one again', async () => {
+      const [first, second] = [await personIn(org, 'supscope-owner'), await personIn(org, 'supscope-owner')];
+      expect((await setRoles(org.id, first.id, ['associate', 'owner'], support.actor)).error).toBeUndefined();
+      expect((await setRoles(org.id, second.id, ['associate', 'owner'], support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, second.id, org.admin.actor)).toEqual(['associate', 'owner']);
+      expect((await setRoles(org.id, second.id, ['associate'], support.actor)).error).toBeUndefined();
+      expect(await rolesOn(org.id, second.id, org.admin.actor)).toEqual(['associate']);
+      expect(await rolesOn(org.id, first.id, org.admin.actor)).toEqual(['associate', 'owner']);
     });
 
     // PHOENIX DEFECT against ruling P2 (server-go#195; seen 2026-12-15 on develop 7589288): server-go#143 gave Support the role

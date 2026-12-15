@@ -180,10 +180,9 @@ describe('Invite an unregistered address to an organisation', () => {
     });
 
     // PRODUCT RULING P2 (confirmed 2026-12-14): Support does "everything an organisation admin can do".
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 on develop 78226a9): Platform Support can invite to an
-    // organisation but is answered FORBIDDEN when it withdraws or resends an invitation. Legacy 090 US1-AS8 gives Support all four:
-    // invite, list, resend, revoke.
-    test.skip('Platform Support resends and withdraws an e-mail invitation', async () => {
+    // server-go follows it since server-go#143 (2026-12-15, develop 32ec240); before, both were answered FORBIDDEN.
+    // Legacy 090 US1-AS8 gives Support all four: invite, list, resend, revoke.
+    test('Platform Support resends and withdraws an e-mail invitation', async () => {
       const email = newEmail();
       const sent = (await inviteEmails(org, [email], support.actor)).outcomes[0];
       expect((await resendInvitation(sent.request!.id, support.actor)).error).toBeUndefined();
