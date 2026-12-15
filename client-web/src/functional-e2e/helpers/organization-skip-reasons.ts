@@ -41,8 +41,6 @@ export const DEFECT_EMAIL_INVITE_CAP =
   'PHOENIX DEFECT (Issue Register PHX-119): with six admins, an email invitation offering Admin to an unregistered address is answered EXTRA_ROLE_LIMIT_REACHED and creates nothing (server-go internal/app/membership_invite.go treats the address as a user at invite time); workspace spec 081 FR-004 applies the cap at accept';
 export const DEFECT_MAIL_ROLE_WORDING =
   'PHOENIX DEFECT (Issue Register PHX-120): the organization invitation mail names the offered roles as the raw list "associate, admin" (server-go internal/kind/notification_invitation.go joins the role keys); workspace spec 081 FR-009 expects "Associate + Admin"';
-export const CLIENT_DEFECT_OFFERED_ROLE =
-  'CLIENT DEFECT (Issue Register CLI-48): the Respond-to-invitation dialog on an organisation profile shows "Offered role: Associate" for an invitation offering Associate + Admin or Associate + Owner (client-web CrdOrganizationProfilePage.tsx upper-cases the roles before the lookup)';
 export const FOLLOWS_MAIL_CASE =
   'NOT RE-EXAMINED: continues from the invitation and the mail of the case before it in this file, which is skipped on Issue Register PHX-120 (the mail names the roles "associate, admin"); run it when that case runs';
 

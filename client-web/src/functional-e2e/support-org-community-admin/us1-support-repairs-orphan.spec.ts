@@ -16,14 +16,13 @@
 // one worker (the shared MailSlurper inbox).
 //
 // Ported to server-go (test-suites#799). W-01a runs since server-go#143 (2026-12-15, server-go 8d96a74): Platform
-// Support invites with an Admin offer and manages roles. W-01b and W-01c stay skipped, with full bodies, on the
-// organisation profile's respond dialog, which names the offered role as "Associate" only (CLIENT_DEFECT_OFFERED_ROLE).
+// Support invites with an Admin offer and manages roles. W-01b and W-01c run since client-web#10886 names the
+// offered roles in the organisation profile's respond dialog (Issue Register CLI-48).
 // W-02 (us3-community-only-shell.spec.ts) runs the shell checks that W-01a starts with.
 // The pre-port file is in git history (git show d0a79b7:client-web/src/functional-e2e/support-org-community-admin/us1-support-repairs-orphan.spec.ts).
 
 import { expect, test as baseTest } from '@playwright/test';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
-import { CLIENT_DEFECT_OFFERED_ROLE } from '../helpers/organization-skip-reasons';
 import { openPersonaPage } from '../helpers/space-access.helper';
 import {
   organizationRolesOf,
@@ -111,7 +110,6 @@ supportTest.describe('W-01 — Support repairs an orphaned organisation: reach t
 
 baseTest.describe('W-01 — the invitee accepts', () => {
   baseTest('W-01b the invitee responds to the invitation from the organisation profile and accepts', async ({ browser }) => {
-    baseTest.skip(true, CLIENT_DEFECT_OFFERED_ROLE);
     baseTest.setTimeout(120_000);
     const ui = await openPersonaPage(browser, invitee!.email);
     try {
@@ -132,7 +130,6 @@ baseTest.describe('W-01 — the invitee accepts', () => {
 
 supportTest.describe('W-01 — Support sees the repaired organisation', () => {
   supportTest('W-01c reloading the Community tab lists the invitee as Associate + Admin, and the server agrees', async ({ page }) => {
-    supportTest.skip(true, CLIENT_DEFECT_OFFERED_ROLE);
     await openCommunityTab(page, orphan!);
     const member = page.getByRole('listitem').filter({ hasText: invitee!.displayName });
     await expect(member).toBeVisible({ timeout: 15_000 });
