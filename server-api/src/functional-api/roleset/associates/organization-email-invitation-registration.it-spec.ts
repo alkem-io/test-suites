@@ -163,6 +163,7 @@ describe('The organisation is deleted', () => {
   // this case stalls every other registration test. Evidence: audit category `outbox`, action `dead_letter`,
   // capability `invitation_claim`.
   // US4-AS6
+  // Issue: alkem-io/server-go#205 (filed 2026-12-15).
   test.skip('its open e-mail invitation goes with it: the address registers and finds nothing, and other registrations are not held up', async () => {
     const org = await newOrganization();
     const email = newEmail();

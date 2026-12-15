@@ -194,6 +194,7 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
   // members who submit their first response at the same moment do not both succeed — one is refused CONFLICT (20
   // of 20 Forms on the local stack; with three members submitting, 31 of 90 members stored nothing). The limit is
   // per member (CAL-44), so both must be stored.
+  // Issue: alkem-io/server-go#203 (filed 2026-12-15).
   test.skip('two members who submit at the same moment both store their response', async () => {
     const shared = await newForm('single-two-members', { responseMode: SINGLE });
 

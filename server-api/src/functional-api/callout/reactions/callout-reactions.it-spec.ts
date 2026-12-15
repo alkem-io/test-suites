@@ -521,6 +521,7 @@ describe('US4 — Lifecycle + authorization edges', () => {
   // answered `reactions: { total: 1, emojis: ["heart"] }`. The rule (TPL-13; legacy "Reactions are not allowed on
   // template Callouts"): refused whatever the reactor's CONTRIBUTE privilege, by the same lifecycle guard that refuses
   // a reaction on a draft — which answers VALIDATION to the same admin (the control below).
+  // Issue: alkem-io/server-go#175.
   test.skip('US4-AS2 — template callout rejects react (lifecycle guard)', async () => {
     const { bodyId } = await templateCallout('guard');
     // Control: the guard on a draft, for the same reactor.

@@ -116,7 +116,7 @@ const holderListDefect = (family: string, kind = 'user') => ({
     'this role although its viewer.platformPrivileges list PLATFORM_ROLE_HOLDERS_READ / FEATURE_ROLE_HOLDERS_READ: the ' +
     `admin listing also demands the ${kind}-listing privilege (PLATFORM_LIST_${kind === 'user' ? 'USERS' : 'ORGANIZATIONS'}), which ` +
     `${kind === 'user' ? 'only users-admin holds' : 'none of the three holder-list roles holds'}. ` +
-    'First seen 2026-12-03; still so 2026-12-08 on develop d455e66 with fresh single-role users.',
+    'First seen 2026-12-03; still so 2026-12-15 on develop f853c6f. Issue: server-go#213.',
 });
 
 const holdersInvocation = (role: string, family: 'Platform' | 'Feature'): PhoenixInvocation => ({

@@ -86,6 +86,7 @@ describe('A17.entity-admin-rename', () => {
   // user type; a space asks UPDATE_NAMEID) and Content Full Access holds UPDATE everywhere. A17 / FR-020: no platform
   // role renames an entity it does not administer, and holding UPDATE is not enough (the space case above). No row in
   // the server's ledger signs this. Not in the legacy file; added because the probe for the case above found it.
+  // Issue: alkem-io/server-go#209 (filed 2026-12-15).
   test.skip('negative: Content Full Access holds UPDATE on a user, is refused the user’s rename, and the nameID is unchanged', async () => {
     const editor = await holder('a17-cfa-user', PlatformRole.CONTENT_FULL_ACCESS);
     const target = await subject('a17-cfa-target');

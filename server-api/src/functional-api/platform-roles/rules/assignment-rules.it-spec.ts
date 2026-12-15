@@ -226,12 +226,14 @@ describe('R4.audit-reader-exclusion', () => {
   });
 
   // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: direction 1 — the refusal is recorded against the holder', async () => {
     const supportHolder = await holder('r4-recorded-1', SUPPORT);
     await expectRefusalRecorded(supportHolder.id, () => setOneRole(supportHolder.id, AUDIT_READER, true, rolesAdmin.actor));
   });
 
   // PHOENIX GAP: a refused assignment is not recorded (see R1).
+  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
   test.skip('negative: direction 2 — the refusal is recorded against the Audit Reader', async () => {
     await expectRefusalRecorded(reader.id, () => setOneRole(reader.id, SUPPORT, true, rolesAdmin.actor));
   });

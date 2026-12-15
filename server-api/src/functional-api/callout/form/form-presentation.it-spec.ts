@@ -108,6 +108,7 @@ describe('Form presentation — title and description on create', () => {
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
   // as '   '; a 513-char title / 2049-char description is accepted (no error).
+  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
   test.skip('both are stored trimmed and returned by lookup.callout', async () => {
     const form = await newForm('trimmed', {
       title: '  Event sign-up  ',
@@ -134,6 +135,7 @@ describe('Form presentation — title and description on create', () => {
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
   // as '   '; a 513-char title / 2049-char description is accepted (no error).
+  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
   test.skip('whitespace-only values are stored as null', async () => {
     const form = await newForm('blank', { title: '   ', description: ' \n ' });
 
@@ -158,6 +160,7 @@ describe('Form presentation — title and description on create', () => {
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
   // as '   '; a 513-char title / 2049-char description is accepted (no error).
+  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
   test.skip.each([
     { field: 'title', input: { title: 't'.repeat(513) } },
     { field: 'description', input: { description: 'd'.repeat(2049) } },
@@ -201,6 +204,7 @@ describe('Form presentation — editing title and description', () => {
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
   // as '   '; a 513-char title / 2049-char description is accepted (no error).
+  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
   test.skip('a new value is set (trimmed) and the other field is unchanged', async () => {
     const result = await updateCalloutForm(form.formId, {
       title: '  Second title ',
@@ -234,6 +238,7 @@ describe('Form presentation — editing title and description', () => {
   // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
   // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
   // as '   '; a 513-char title / 2049-char description is accepted (no error).
+  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
   test.skip('an over-length value on update is rejected and nothing changes', async () => {
     const set = await updateCalloutForm(form.formId, { title: 'Kept title' });
     expect(set.error).toBeUndefined();

@@ -334,7 +334,7 @@ const CFA_DEFINES_PLANS = {
     half: 'negative' as const,
     note:
       'PHOENIX DEFECT: Platform Content Full Access creates, renames and deletes license plans (upsertPlan / deletePlan ' +
-      'succeed). Defining plans belongs to Platform Settings Admin only (027 A13).',
+      'succeed). Defining plans belongs to Platform Settings Admin only (027 A13). Issue: server-go#209.',
   },
 };
 const ORG_DELETE = {
@@ -357,7 +357,8 @@ const CFA_READS_ORG_REQUESTS = {
     half: 'negative' as const,
     note:
       'UNSIGNED DEVIATION: Content Full Access reads the pending applications of an organisation (requests(resource)); ' +
-      '090 FR-011 keeps that list to the organisation admins and Platform Support.',
+      '090 FR-011 keeps that list to the organisation admins and Platform Support. Product, 2026-12-15: a defect; ' +
+      'issue server-go#209.',
   },
 };
 
