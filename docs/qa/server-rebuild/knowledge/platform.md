@@ -2,7 +2,7 @@
 
 _What the platform does today at its root: the service versions, the latest release post, the platform settings, the well-known virtual contributors, the platform authorization reset, the forum root, and the containment of a leaked MCP API key: what it does, why, who may, and what is still to answer. The file follows the three-section layout of `communications.md`: **1. Rules**, **2. Rights**, **3. Open questions**, with the evidence in an **Appendix**. The forum's own rules are in `communications.md`, the public configuration in `configuration.md`, and licensing in `entitlements.md`. The full life cycle of MCP API keys is not covered here, only the seven containment cases._
 
-_Open questions per owner: Product Lead 0 · Technical Lead 11 · Quality Lead 5 · Security Lead 2 · Service Operations Lead 2. By state: 14 open · 6 with a suggested answer · 2 decided. Proof of the 22 rules: 5 proven by a test · 17 untested (Appendix A)._
+_Open questions per owner: Product Lead 0 · Technical Lead 12 · Quality Lead 5 · Security Lead 2 · Service Operations Lead 2. By state: 15 open · 6 with a suggested answer · 2 decided. Proof of the 22 rules: 5 proven by a test · 17 untested (Appendix A)._
 
 _Whys of the 22 rules: 20 rest on a source or a product decision · 2 still carry a QA draft (PLT-01, PLT-12)._
 
@@ -123,7 +123,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 
 ### Technical Lead
 
-[Technical Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Delivery/Roles/Technical%20Lead.md) · Delivery (Anton) · 11 to answer, 1 also involved
+[Technical Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Delivery/Roles/Technical%20Lead.md) · Delivery (Anton) · 12 to answer, 1 also involved
 
 **To answer**
 
@@ -140,6 +140,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | Q-PLT-07 | Root | decision | Why does this rule exist? No source states the reason. The platform picks the innovation hub from the web address the request came in on. | Technical Lead | Product, 2026-11-20: the product why is confirmed (a hub's own address opens the hub); nothing further from product. | suggested |
 | Q-PLT-12 | Settings | decision | Why does this rule exist? No source states the reason. Adding a listed embed address and removing an unlisted one both succeed without change (the e-mail blacklist refuses both). | Technical Lead | — | open |
 | Q-PLT-14 | Settings | decision | Why does this rule exist? No source states the reason. The server keeps two lists it never uses itself; the spec only assumes that other services read them. | Technical Lead | — | open |
+| Q37 | API keys | check | The removed routes for API keys answer "unsupported endpoint" (501) on the new server, not "not found" as spec 038 FR-016 asks (PLT-31). 501 is the server's answer for every path it does not serve. Is that deliberate, or should the removed routes answer 404? Filed as alkem-io/server-go#305 on 2026-12-16. | Technical Lead | — | open, asked 2026-12-15 |
 
 **Also involved**
 
@@ -203,7 +204,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the release-post source, the well-known virtual contributor keys, the blacklist cap, the forum categories and the restricted space names, ticked "yes" in Appendix E. Error texts, rights and wire shapes go to the Technical Lead or the Security Lead. | Product, 2026-11-20 | Appendix E |
 | Q13, Q20, Q21 | Platform Content Full Access does not define licence plans, does not change another user's URL name and does not read an organisation's pending applications. Filed. | Product, 2026-12-15 | PLT-21; spec 027 A13, A17; spec 090 FR-011; alkem-io/server-go#209 |
 | Q42 | The audit records of a second-factor reset name the platform role the reset was made under. Filed. | Product, 2026-12-15 | second-factor.md 2FA-04; alkem-io/server-go#235 |
-| Q37 | Open, for the Technical Lead: the removed routes for API keys answer "unsupported endpoint" (501) on the new server, not "not found". | open, asked 2026-12-15 | PLT-31; spec 038 FR-016 |
+| Q37 | Open, for the Technical Lead: the removed routes for API keys answer "unsupported endpoint" (501) on the new server, not "not found". | open, asked 2026-12-15 | PLT-31; spec 038 FR-016; alkem-io/server-go#305 |
 
 ## Appendix
 

@@ -52,6 +52,12 @@ describe('a draft callout (CAL-19)', () => {
     ['a non-member', outsider.actor],
   ];
 
+  /** A published callout of the same Space: the control that a reader's list works. */
+  let published: CreatedPost;
+  beforeAll(async () => {
+    published = await createCallout(space.id, { displayName: `Published ${uid()}` }, spaceAdmin.actor);
+  });
+
   const expectAdminsOnly = async (callout: string) => {
     // Controls: the admin who made it, and a platform admin.
     expect(await statusFor(callout, spaceAdmin.actor)).toBe('DRAFT');
@@ -60,7 +66,12 @@ describe('a draft callout (CAL-19)', () => {
 
     for (const [who, reader] of hiddenFrom()) {
       expect(await statusFor(callout, reader), `read by id as ${who}`).toBeNull();
-      expect(await listedIn(r => spacePostsOf(space.id, r).catch(() => []), callout, reader), `listed for ${who}`).toBe(false);
+      // A lead and a member read the Space: their list must come back, with the published control in it, so that
+      // "not listed" is the draft being left out and not a list that failed. A non-member may be refused the list.
+      const entitled = reader !== outsider.actor;
+      const list = (r: GraphqlActor) => (entitled ? spacePostsOf(space.id, r) : spacePostsOf(space.id, r).catch(() => []));
+      if (entitled) expect(await listedIn(list, published.id, reader), `published control listed for ${who}`).toBe(true);
+      expect(await listedIn(list, callout, reader), `listed for ${who}`).toBe(false);
     }
   };
 

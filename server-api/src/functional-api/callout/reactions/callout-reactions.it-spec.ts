@@ -15,7 +15,7 @@
  *   src/functional-api/callout/reactions
  */
 
-import { createPost, PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createPost, PhoenixErrorCode, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { must } from '../phoenix-posts.helpers';
 import { captureTemplate } from '../../templates/template-capture.support';
 
@@ -341,6 +341,15 @@ describe('US2 — See who reacted and when', () => {
     );
     const reactions = res?.data?.lookup?.callout?.reactions ?? [];
     expect(reactions).toHaveLength(3);
+
+    // Each seeded person with the emoji they gave, in any order (Q43): three copies of one reactor, or an emoji on the
+    // wrong person, is not the list.
+    const seeded = await Promise.all(
+      ([[TestUser.SPACE_MEMBER, 'heart'], [TestUser.QA_USER, 'rocket'], [TestUser.SPACE_ADMIN, 'bullseye']] as const).map(
+        async ([who, emoji]) => `${(await TestUserManager.user(who)).id} ${emoji}`
+      )
+    );
+    expect(reactions.map((r: { user?: { id: string }; emoji: string }) => `${r.user?.id} ${r.emoji}`).sort()).toEqual([...seeded].sort());
 
     for (const reaction of reactions) {
       expect(reaction.id).toBeTruthy();

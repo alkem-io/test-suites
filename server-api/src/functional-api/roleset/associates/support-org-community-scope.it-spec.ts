@@ -92,7 +92,10 @@ describe('Platform Support in an organisation community', () => {
     // user so the shared one stays outside.
     test('it cannot invite itself into the organisation', async () => {
       const self = await platformUser('supscope-self', PlatformRole.SUPPORT);
-      const sent = (await invite(org.id, { actors: [self.id] }, self.actor)).data?.invite[0];
+      const invited = await invite(org.id, { actors: [self.id] }, self.actor);
+      const sent = invited.data?.invite[0];
+      // The invitation itself is refused; a pending invitation that only cannot be accepted would still be acting on itself.
+      expect(sent?.request ?? null, JSON.stringify(invited.data ?? invited.error)).toBeNull();
       if (sent?.request) await respondToRequest(sent.request.id, RequestEvent.ACCEPT, self.actor);
       expect(await rolesOn(org.id, self.id, org.admin.actor)).toEqual([]);
     });

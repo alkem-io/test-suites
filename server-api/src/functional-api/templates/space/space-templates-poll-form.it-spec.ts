@@ -185,7 +185,12 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
     const { form } = await fixturePosts(template.body.id);
 
     expect(formIds(sourcePosts[names.form]).length).toBeGreaterThan(R25_FORM_QUESTIONS.length);
-    for (const id of formIds(form)) expect(formIds(sourcePosts[names.form])).not.toContain(id);
+    // As many ids as the source, each one there and no two the same: a copy without ids, or with one id for all, is not "fresh ids".
+    const copied = formIds(form);
+    expect(copied).toHaveLength(formIds(sourcePosts[names.form]).length);
+    expect(copied.every(Boolean)).toBe(true);
+    expect(new Set(copied).size).toBe(copied.length);
+    for (const id of copied) expect(formIds(sourcePosts[names.form])).not.toContain(id);
   });
 
   test('the template content space keeps the other class of every setting of the CLOSED Form, as-is', async () => {

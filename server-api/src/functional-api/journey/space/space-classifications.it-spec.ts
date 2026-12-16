@@ -194,9 +194,11 @@ describe('Space classifications — read surface (FR-010d, FR-017, FR-018b)', ()
   // of a private space. Fixed by server-go#248; switched on 2026-12-16 on develop 4298429.
   test('a hidden entry is returned to anonymous and non-member readers of a PRIVATE space', async () => {
     const entry = await mustCreate('hidden private', ['Alpha']);
+    expect((await updateClassificationEntryDisplay(entry.id, false)).error).toBeUndefined();
     for (const reader of ['anonymous' as const, TestUser.NON_SPACE_MEMBER]) {
       const res = await readSpaceClassifications(spaceId, reader);
-      expect(res.data?.some(e => e.id === entry.id), `returned to ${reader}`).toBe(true);
+      expect(res.error, `read as ${reader}`).toBeUndefined();
+      expect(res.data?.find(e => e.id === entry.id), `returned to ${reader}`).toMatchObject({ display: false });
     }
   });
 

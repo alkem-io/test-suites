@@ -16,7 +16,7 @@
  */
 import http from 'node:http';
 import https from 'node:https';
-import { testConfig } from '@alkemio/tests-lib';
+import { sessionFor, testConfig, TestUser, TestUserManager } from '@alkemio/tests-lib';
 
 const LOGOUT = `${testConfig.baseUrl}/api/auth/oidc/logout`;
 const SIGNED_OUT_PAGE = `${testConfig.baseUrl}/logout`;
@@ -39,10 +39,23 @@ const askToLogOut = (options: { cookie?: string; navigation: boolean; returnTo?:
   });
 };
 
+// The session cookie's name is deployment configuration (`alkemio_session` on the dev stack, `phoenix_local_session` on
+// the local one). Under another name the server would see no session cookie at all, and both rows would be the same
+// case; so the name is taken from a real session of the harness.
+let sessionCookieName: string;
+beforeAll(async () => {
+  sessionCookieName = (await sessionFor((await TestUserManager.user(TestUser.GLOBAL_ADMIN)).email)).cookieName;
+});
+
 describe.each([
-  ['no session cookie', undefined],
-  ['a session cookie the server does not know', 'alkemio_session=not-a-session'],
-])('logout with %s', (_why, cookie) => {
+  ['no session cookie', false],
+  ['a session cookie the server does not know', true],
+])('logout with %s', (_why, unknownSession) => {
+  let cookie: string | undefined;
+  beforeAll(() => {
+    cookie = unknownSession ? `${sessionCookieName}=not-a-session` : undefined;
+  });
+
   test('a page navigation is sent on to the signed-out page', async () => {
     expect(await askToLogOut({ cookie, navigation: true, returnTo: SIGNED_OUT_PAGE })).toEqual({ status: 302, to: SIGNED_OUT_PAGE });
   });

@@ -33,6 +33,7 @@ import {
   submitFormResponse,
   uniqueFormName,
   updateCalloutForm,
+  getFormDefinition,
 } from './form.request.params';
 import { TestScenarioConfig, TestScenarioFactory, SpacePrivacyMode, OrganizationWithSpaceModel } from '@alkemio/tests-lib/legacy/scenario';
 
@@ -851,7 +852,9 @@ describe('Form lifecycle — an account deleted after responding', () => {
 });
 
 // alkem-io/server-go#208 in part (server-go#277, release 88): "A form's title and description are stored trimmed, a
-// blank one as none; this is trimming only, no length limit." The length limits of #208 wait for a product decision.
+// blank one as none; this is trimming only, no length limit." Release 88 does the trimming only. The limits are decided
+// (PRODUCT RULING Q24, 2026-12-15: title at most 512 characters, description at most 2048) and not built yet; #208 stays
+// open for them.
 describe('a Form title and description are stored trimmed (server-go#208 in part)', () => {
   test('spaces around the title and the description are dropped; the text between is kept', async () => {
     const form = await createFormCallout(setId(), {
@@ -867,7 +870,14 @@ describe('a Form title and description are stored trimmed (server-go#208 in part
   test('a title and a description of spaces only are stored as none', async () => {
     const form = await createFormCallout(setId(), { displayName: uniqueFormName(`blank-${uniqueId}`), title: '   ', description: ' \n ' });
 
-    expect(form.title ?? null).toBeNull();
-    expect(form.description ?? null).toBeNull();
+    // Read it back: the helper falls back to the creation answer when its own read fails, and that answer has no
+    // title or description at all.
+    const read = await getFormDefinition(form.calloutId);
+    expect(read.error).toBeUndefined();
+    const stored = read.data?.lookup.callout?.framing.form;
+    // The questions prove the definition itself came back, not an empty stand-in.
+    expect(stored?.questions.length).toBeGreaterThan(0);
+    expect(stored?.title ?? null).toBeNull();
+    expect(stored?.description ?? null).toBeNull();
   });
 });

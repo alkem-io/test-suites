@@ -252,7 +252,7 @@ describe('Contributor card enrichment — tagline and tags (FR-004 as amended 20
   test('a user’s skills and keywords are on the card, each in its stored order', async () => {
     const card = cardFor(await cardsByType('user'), users.merged.id);
     expect(card.actor.skills).toEqual(MERGED_SKILLS);
-    expect(card.actor.keywords?.filter(k => k.trim() !== '')).toEqual(MERGED_KEYWORDS.filter(k => k.trim() !== ''));
+    expect(card.actor.keywords).toEqual(MERGED_KEYWORDS);
   });
 
   test('US1-AS3 — a user with no skills gets the keywords', async () => {
@@ -269,7 +269,8 @@ describe('Contributor card enrichment — tagline and tags (FR-004 as amended 20
   // The tagline reaches the card as stored, and a user who never set one has none.
   test('a user’s tagline is on the card; a user who never set one has null', async () => {
     const userCards = await cardsByType('user');
-    expect(cardFor(userCards, users.merged.id).actor.about?.tagline?.trim()).toBe(TAGLINE);
+    expect(cardFor(userCards, users.merged.id).actor.about?.tagline).toBe(`  ${TAGLINE}  `);
+    expect(cardFor(userCards, users.keywordsOnly.id).actor.about?.tagline).toBe('   ');
     expect(cardFor(userCards, users.empty.id).actor.about?.tagline).toBeNull();
   });
 
