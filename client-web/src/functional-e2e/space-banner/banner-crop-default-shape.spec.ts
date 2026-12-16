@@ -129,6 +129,11 @@ test.describe('First page-banner crop opens at the 10:1 default (10178)', () => 
     await expect(save).toBeEnabled({ timeout: 10_000 });
     await save.click();
     await expect(slider).toHaveCount(0, { timeout: 30_000 });
+    // Save closes the dialog and uploads afterwards: leaving the page now would abort the upload. The re-crop
+    // control is rendered only once the banner is stored.
+    await expect(
+      page.getByRole('button', { name: 'Crop current page banner', exact: true })
+    ).toBeVisible({ timeout: 30_000 });
 
     // The space page now renders an <img> (not the gradient div) at ~10:1,
     // with no CSS aspect-ratio forcing a re-crop of the real pixels (R4).

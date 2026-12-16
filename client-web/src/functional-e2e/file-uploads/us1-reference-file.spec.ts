@@ -23,7 +23,6 @@ import {
   seedCallout,
   seedUploadSpace,
   expectUploadAccepted,
-  REFERENCE_UPLOAD_DEFECT,
   uploadAnswered,
   uploadGrantAnswered,
   type UploadPayload,
@@ -38,7 +37,6 @@ import { type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
  * · outsider `non.space` (read-only use)
  */
 // RF-1 runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): a saved file reference keeps its address.
-// RF-2 stays skipped on the wording of the refusal (file-uploads.helpers › REFERENCE_UPLOAD_DEFECT).
 
 const uid = UniqueIDGenerator.getID();
 let scenario: OrganizationWithSpaceModel | undefined;
@@ -161,7 +159,6 @@ test('RF-1 — the space admin attaches a PDF to a post as a reference; storage 
 });
 
 test('RF-2 — a file type the bucket does not accept is refused, and nothing is stored', async () => {
-  test.skip(true, REFERENCE_UPLOAD_DEFECT);
   const page = admin!.page;
   const post = posts.rejected;
   const payload = executablePayload(`j11-tool-${uid}.exe`, `J11 RF-2 ${uid}`);
@@ -192,10 +189,9 @@ test('RF-2 — a file type the bucket does not accept is refused, and nothing is
     refusal.errors?.map(e => e.message),
     'the server refuses the upload for its type'
   ).toEqual(['MIME_NOT_ALLOWED']);
-  // DEFECT CANDIDATE (2026-12-07): today the toast reads "MIME_NOT_ALLOWED", the server's raw reason. The
-  // product's own wording for a failed upload stays the oracle until product rules otherwise.
+  // The client words the server's MIME_NOT_ALLOWED refusal itself (client-web#10780).
   await expect(
-    page.getByText('Error occurred while uploading the file', { exact: true })
+    page.getByText("This file type isn't allowed here.", { exact: true })
   ).toBeVisible();
   await expect(urlField).toHaveValue('');
   // The refusal is the product's answer: nothing reached the bucket.

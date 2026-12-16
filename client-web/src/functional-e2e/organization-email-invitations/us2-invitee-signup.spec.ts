@@ -43,7 +43,7 @@ import {
 } from '@playwright/test';
 import { TestUser, testConfig } from '@alkemio/tests-lib';
 import { fillUpSignInPageElements, pressSignInButtonSignInPage } from '../identity-flows/signin-page-objects';
-import { DEFECT_11, DEFECT_2, alsoBlockedBy } from '../helpers/organization-skip-reasons';
+import { DEFECT_MAIL_ROLE_WORDING, FOLLOWS_MAIL_CASE } from '../helpers/organization-skip-reasons';
 import { addOrganizationAssociate, OrganizationRole, type TestOrganization } from '../helpers/organization.helper';
 import { openPersonaPage } from '../helpers/space-access.helper';
 import {
@@ -165,7 +165,7 @@ baseTest.describe('US2-AS1 / US2-AS7 — one dedicated email, message escaped an
   baseTest(
     'exactly one mail reaches the address: organization subject, inviter, organization, offered role, the escaped message and a link to the invitations entry point',
     async () => {
-      baseTest.skip(true, alsoBlockedBy(DEFECT_11, DEFECT_2));
+      baseTest.skip(true, DEFECT_MAIL_ROLE_WORDING);
       baseTest.setTimeout(300_000);
       await seed();
       // Exactly one: read once the count has settled, so a late second mail still fails it.
@@ -202,7 +202,7 @@ baseTest.describe('US2-AS2 → US2-AS3 — follow the link, register, find the i
   baseTest(
     'US2-AS2: a logged-out invitee following the link is sent to sign-up; after registering with the invited address the pending dialog lists the organization invitation with the role, the inviter and the message',
     async ({ browser }) => {
-      baseTest.skip(true, alsoBlockedBy(DEFECT_11, DEFECT_2));
+      baseTest.skip(true, FOLLOWS_MAIL_CASE);
       baseTest.setTimeout(300_000);
       await seed();
       expect(invitationLink).toBeTruthy();
@@ -244,7 +244,7 @@ baseTest.describe('US2-AS2 → US2-AS3 — follow the link, register, find the i
   );
 
   baseTest("US2-AS2: the invitation dialog opens in the invitation's suggested language (Dutch)", async () => {
-    baseTest.skip(true, alsoBlockedBy(DEFECT_11, DEFECT_2));
+    baseTest.skip(true, FOLLOWS_MAIL_CASE);
     baseTest.skip(eligibleLanguage !== DUTCH, DUTCH_SKIP_REASON);
     const detail = inviteePage!.getByRole('dialog');
     await expect(detail).toContainText(`Uitnodiging om betrokkene te worden bij ${org!.displayName}`);
@@ -252,7 +252,7 @@ baseTest.describe('US2-AS2 → US2-AS3 — follow the link, register, find the i
   });
 
   baseTest('US2-AS3: accepting makes the invitee an associate and an admin, and the Associates tab badges both', async () => {
-    baseTest.skip(true, DEFECT_2);
+    baseTest.skip(true, FOLLOWS_MAIL_CASE);
     baseTest.setTimeout(300_000);
     const text = labels();
     const page = inviteePage!;
@@ -287,7 +287,7 @@ baseTest.describe('US2-AS4 — a same-domain address with an open invitation is 
   baseTest(
     'registering succeeds, the user is not an associate, exactly one Admin invitation is pending with the original inviter; the control address with no invitation is auto-joined',
     async () => {
-      baseTest.skip(true, DEFECT_2);
+      baseTest.skip(true, FOLLOWS_MAIL_CASE);
       baseTest.setTimeout(300_000);
       await seed();
       // Registration must not fail mid-finalize on the colliding domain join.
@@ -317,7 +317,7 @@ baseTest.describe('US2-AS6 — the email row is gone and the converted invitatio
   baseTest(
     'the pending table shows the invitee by name with the offered role and Revoke, and no external row for their address',
     async ({ browser }) => {
-      baseTest.skip(true, DEFECT_2);
+      baseTest.skip(true, FOLLOWS_MAIL_CASE);
       baseTest.setTimeout(300_000);
       const ui = await openPersonaPage(browser, adminEmail);
       try {

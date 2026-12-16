@@ -292,19 +292,9 @@ baseTest.describe('US7-AS4 — removing an associate deletes their organization 
 });
 
 baseTest.describe('US7-AS5 — account deletion and organization deletion both clear pending rows', () => {
-  // Reproduced 2026-12-07 (an API probe, then this body run on its own): it goes red on the first read-back.
-  //   Sent: as the platform admin, parkActor(id: <user>, mode: SCRUB) for a user with one open application on
-  //         orgO and one open invitation on orgO2 (deletePreflight for that user: allowed, no blockers); then
-  //         requests(resource: <orgO>) and requests(resource: <orgO2>).
-  //   Came back: the user is gone (node(id) is null), yet the application is still listed on orgO in state NEW and
-  //         the invitation on orgO2 in state INVITED, both with `actor: null`; the application still offers
-  //         approve / reject, and approve answers FORBIDDEN. Legacy removed both rows with the user.
-  // The second half holds: parking an organization that has an open application completes, and the applicant's
-  // own pending list stops listing it.
-  baseTest.skip(
-    true,
-    "PHOENIX DEFECT (DEFECT-8): deleting a user (parkActor SCRUB) leaves their open organization application and invitation in the organizations' pending lists with a null actor"
-  );
+  // Parking a user closes their open requests since server-go 6d333e2 (2026-12-09): the application is rejected and
+  // archived and the invitation cancelled. The closed rows stay on record, so the lists are read as the open rows
+  // (DEFECT-8, where both stayed open with a null actor, is closed; observed 2026-12-15, server-go 8d96a74).
   baseTest(
     'deleting a user with open org rows removes them; deleting an organization with an open application completes',
     async () => {
@@ -333,11 +323,15 @@ baseTest.describe('US7-AS5 — account deletion and organization deletion both c
       must(await parkActor(disposable.id, TestUser.GLOBAL_ADMIN), 'delete the disposable user');
       extraUsers.splice(extraUsers.indexOf(disposable), 1); // already gone
 
-      const requestIds = async (organizationId: string) =>
+      // Parking a user closes their open requests (application rejected and archived, invitation cancelled); the
+      // closed rows stay on record, so the pending lists are read as the rows still open.
+      const openRequestIds = async (organizationId: string) =>
         must(await readRequests({ resource: organizationId }, TestUser.GLOBAL_ADMIN), `requests(${organizationId})`)
-          .requests.edges.map(e => e.node.id);
-      expect(await requestIds(orgO.id)).not.toContain(disposableApplicationId);
-      expect(await requestIds(orgO2.id)).not.toContain(disposableInvitationId);
+          .requests.edges.map(e => e.node)
+          .filter(r => r.state === RequestState.Invited || r.state === RequestState.New)
+          .map(r => r.id);
+      expect(await openRequestIds(orgO.id)).not.toContain(disposableApplicationId);
+      expect(await openRequestIds(orgO2.id)).not.toContain(disposableInvitationId);
 
       // Separately: deleting an ORGANIZATION that still holds an open application completes without error, and
       // the applicant's own pending view stops listing it.

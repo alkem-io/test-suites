@@ -277,13 +277,12 @@ test.describe('US4 — notifications on response submission', { tag: ['@forge-ac
   // (src/crd/i18n/common/common.en.json › SPACE_ADMIN_COLLABORATION_CALLOUT_FORM_RESPONSE.subject) but the native
   // inbox does not use it. Re-pin the text to what the client decides to show when it gets a label.
   test('US4-AS1b the in-app row names the submitter and the Form and opens the Post', async ({ browser }) => {
-    test.skip(
-      true,
-      'PHOENIX DEFECT: node(id).url of a response post is null unless parentPost is selected, so the in-app row opens nothing; CLIENT GAP: the row shows the raw purpose and no Form name'
-    );
     const page = await signIn(browser, 'a2');
     const panel = await openNotifications(page);
-    const item = panel.getByText(`${submitterName} responded to the form "${one.displayName}"`).first();
+    // The entry's button is an overlay named by the sentence beside it, so the click goes to the button.
+    const item = panel
+      .getByRole('button', { name: new RegExp(`^${submitterName} responded to the form "${one.displayName}"`) })
+      .first();
     await expect(item).toBeVisible();
     await item.click();
     await expect(page).toHaveURL(new RegExp(`${one.url.split('/').pop()}(/posts/[^/]+)?$`));

@@ -23,12 +23,8 @@ import { CommunityMembershipPolicy, SpacePrivacyMode, TestScenarioFactory, type 
  *    `calloutFormMapper` run `ensureHttps` over the row), Phoenix stores it as sent, and the post renders a link that
  *    resolves to `https://api/files/<id>`. RF-1 fails at "the stored reference": expected `/api/files/<id>`, received
  *    `https:///api/files/<id>`. The same happens on Create Post.
- * 2. CLIENT GAP (RF-2), wording, needs a ruling. The server refuses the executable at the grant (`MIME_NOT_ALLOWED`,
- *    code VALIDATION) and stores nothing, as it should, but the toast reads the raw code "MIME_NOT_ALLOWED". RF-2
- *    waits for "Error occurred while uploading the file", which never shows.
+ * 2. CLIENT GAP (RF-2), closed by client-web#10780: a refused file type reads "This file type isn't allowed here."
  */
-export const REFERENCE_UPLOAD_DEFECT =
-  'CLIENT GAP: a refused file type shows the raw code MIME_NOT_ALLOWED instead of an upload error (RF-2, wording needs a ruling)';
 
 /**
  * Shared steps for W2 journey 11 (docs/qa/server-rebuild/plan.md § W2 row 11):

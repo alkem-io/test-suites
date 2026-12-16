@@ -45,7 +45,6 @@ import {
   respondToRequest,
   TestUser,
 } from '@alkemio/tests-lib';
-import { DEFECT_2 } from '../helpers/organization-skip-reasons';
 import { must } from '../helpers/lib-actor.helper';
 import { baseUrl, openPersonaPage } from '../helpers/space-access.helper';
 import { readEligibleLanguage } from '../organization-email-invitations/organization-email-invitations.helpers';
@@ -232,7 +231,6 @@ test.describe('U1-AS2 → AS7 — invite, list, then revoke', () => {
   test('U1-AS2: inviting U1 as Associate and U2 as Associate + Owner with a message both show "Invitation sent"; both appear in Pending applications & invitations with the offered role, date and Revoke', async ({
     browser,
   }) => {
-    test.skip(true, DEFECT_2);
     test.setTimeout(180_000);
     await withUi(browser, orgAdminNotOwner, async page => {
       await page.goto(associatesUrl());
@@ -273,17 +271,22 @@ test.describe('U1-AS2 → AS7 — invite, list, then revoke', () => {
   test("U1-AS7: revoking U1's pending invitation removes it from the Associates pending list", async ({ browser }) => {
     // Runs again on server-go ccd5b48 / client-web d44a8b193 (2026-12-11): the pending row offers Revoke again (client-web#10799).
     test.setTimeout(120_000);
-    // The legacy chain took this invitation from AS2 (skipped on DEFECT-2): it is seeded here, Associate only, by the
-    // organization's admin.
-    const seeded = must(
-      await invite(
-        orgMain.id,
-        { actors: [as2Invitee1.id], roles: [OrganizationRole.ASSOCIATE], message: `U1-AS7 ${runSuffix}` },
-        orgAdminNotOwner.actor
-      ),
-      'seed U1 invitation'
-    ).invite[0];
-    expect(seeded?.outcome).toBe(InviteOutcomeKind.Sent);
+    // The invitation is the one U1-AS2 sent through the dialog. So that this case also stands when that one did not
+    // run, it is seeded here, Associate only, by the organization's admin, when U1 has no open invitation.
+    const open = (await openOrganizationRequestsFor(orgMain.id, as2Invitee1.id)).some(
+      r => r.state === RequestState.Invited
+    );
+    if (!open) {
+      const seeded = must(
+        await invite(
+          orgMain.id,
+          { actors: [as2Invitee1.id], roles: [OrganizationRole.ASSOCIATE], message: `U1-AS7 ${runSuffix}` },
+          orgAdminNotOwner.actor
+        ),
+        'seed U1 invitation'
+      ).invite[0];
+      expect(seeded?.outcome).toBe(InviteOutcomeKind.Sent);
+    }
 
     await withUi(browser, orgAdminNotOwner, async page => {
       await page.goto(associatesUrl());
@@ -400,7 +403,6 @@ test.describe('U1-AS3 — role-offer caps are enforced at invite time', () => {
   };
 
   test('U1-AS3a: offering Admin once six admins are already granted returns "role limit reached" and creates nothing', async () => {
-    test.skip(true, DEFECT_2);
     test.setTimeout(240_000);
     await capCase(OrganizationRole.ADMIN, 6, [
       TestUser.GLOBAL_SUPPORT_ADMIN,
@@ -413,7 +415,6 @@ test.describe('U1-AS3 — role-offer caps are enforced at invite time', () => {
   });
 
   test('U1-AS3b: offering Owner once three owners are already granted returns "role limit reached" and creates nothing', async () => {
-    test.skip(true, DEFECT_2);
     test.setTimeout(240_000);
     await capCase(OrganizationRole.OWNER, 3, [TestUser.SPACE_ADMIN, TestUser.SUBSPACE_ADMIN, TestUser.SUBSUBSPACE_ADMIN]);
   });

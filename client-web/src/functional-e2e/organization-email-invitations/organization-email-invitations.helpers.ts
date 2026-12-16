@@ -222,13 +222,11 @@ export const decodeMailBody = (body: string | undefined): string =>
 // ─── Restored from the pre-port helpers (test-suites#799, H-4) ─────────────
 
 /**
- * The subject of the organization invitation mail. DEFECT-11: server-go sends no organization invitation mail
- * (`notification_intake.sql:119` drafts it for a Space only), so there is no real subject to read yet. Until it is
- * fixed this keeps the legacy wording (legacy us2 L83: "Invitation to associate with <org>"); TODO(DEFECT-11): read
- * the subject the intake drafts and put it here, then un-skip the mail cases.
+ * The subject of the organization invitation mail, as server-go drafts it (`notification_mail/subjects.txt`,
+ * `organization_email_invitation`) and workspace spec 081 FR-009 prescribes it.
  */
 export const organizationInvitationSubject = (organizationName: string) =>
-  `Invitation to associate with ${organizationName}`;
+  `You are invited to join ${organizationName} on Alkemio`;
 
 /** The invitation entry link in an invitation mail (`/home?dialog=invitations`, the same one the Space mail carries). */
 export const invitationLinkFromMail = (body: string | undefined): string | undefined =>
@@ -253,6 +251,11 @@ export const createDomainJoinOrganization = async (label: string, domain: string
     displayName: `${label} ${runSuffix}`,
     domain,
   });
+  // Verification cannot be skipped: an organization is verified from a pending request only.
+  must(
+    await setOrganizationVerification(organization.id, VerificationEvent.Request, TestUser.GLOBAL_ADMIN),
+    `request verification of ${organization.id}`
+  );
   must(
     await setOrganizationVerification(organization.id, VerificationEvent.Verify, TestUser.GLOBAL_ADMIN),
     `verify ${organization.id}`

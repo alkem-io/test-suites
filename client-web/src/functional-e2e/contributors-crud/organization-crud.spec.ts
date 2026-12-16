@@ -57,8 +57,6 @@ import {
 
 const RUN = runId();
 
-const CLIENT_DEFECT_REMOVE_TOAST =
-  'CLIENT DEFECT (client-web#10803): the Associates row editor\'s "Remove from organisation" success toast shows the unresolved template "{{name}} removed from the organisation" (client-web useOrgAssociatesTabData.ts:234 calls t(\'org.associates.editor.removeSuccess\') without { name }); the role and the row are removed correctly';
 
 let org: OrganizationModel | undefined;
 let leaving: DisposableUser | undefined;
@@ -291,7 +289,6 @@ test.describe('Contributors CRUD — Organization', () => {
     // gone, but the success toast reads the unresolved template "{{name}} removed from the organisation", because
     // the client calls t('org.associates.editor.removeSuccess') without { name }
     // (useOrgAssociatesTabData.ts:234). The assertion on the named toast is the legacy intent and is not weakened.
-    test.skip(true, CLIENT_DEFECT_REMOVE_TOAST);
     const page = orgAdmin!.page;
     const name = leaving!.displayName;
     expect(await usersInOrgRole(org!.id, 'associate')).toContain(leaving!.id);
@@ -309,7 +306,7 @@ test.describe('Contributors CRUD — Organization', () => {
     // The toast is short-lived: watch for it from before the confirm click, not after the dialog has closed.
     const removedToast = page
       .getByText(`${name} removed from the organisation`, { exact: true })
-      .waitFor({ state: 'visible' });
+      .waitFor({ state: 'visible', timeout: 15_000 });
     removedToast.catch(() => undefined);
     await confirm
       .getByRole('button', { name: 'Remove from organisation', exact: true })
