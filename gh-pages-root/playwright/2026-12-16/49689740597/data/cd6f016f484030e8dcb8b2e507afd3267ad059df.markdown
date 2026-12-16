@@ -1,0 +1,242 @@
+# Page snapshot
+
+```yaml
+- generic [active]:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 1 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: VR
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - generic:
+                          - button:
+                            - img
+                            - generic: Invitations
+                          - button:
+                            - img
+                            - generic: Tips & Tricks
+                          - link:
+                            - /url: /user/viewer204995-reader/settings/account
+                            - img
+                            - generic: My Account
+                          - link:
+                            - /url: https://welcome.alkem.io/want-to-own-space/
+                            - img
+                            - generic: Create my own Space
+                    - generic:
+                      - generic:
+                        - generic:
+                          - img
+                        - heading [level=2]: Welcome to Alkemio
+                        - paragraph: You are not part of any Spaces yet. Explore the Welcome Space to see what is possible, or browse the documentation to get started.
+                        - generic:
+                          - link:
+                            - /url: /welcome-space
+                            - text: Visit the Welcome Space
+                            - img
+                          - link:
+                            - /url: https://alkem.io/docs
+                            - img
+                            - text: Documentation
+                      - generic:
+                        - generic:
+                          - heading [level=2]: Explore Spaces
+                          - button:
+                            - text: Explore all Spaces
+                            - img
+                        - list:
+                          - listitem:
+                            - link:
+                              - /url: /us4-0d142-1dd51
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-us4-0d142-1dd51
+                          - listitem:
+                            - link:
+                              - /url: /us4-0d142-1dd51/challenges/us4-0d142-20a84
+                              - generic:
+                                - generic: L
+                                - paragraph: l1-us4-0d142
+                          - listitem:
+                            - link:
+                              - /url: /doc-template-1202a
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-doc-template-1202a
+                          - listitem:
+                            - link:
+                              - /url: /default-template-p-0b2c9
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-default-template-p-0b2c9
+                          - listitem:
+                            - link:
+                              - /url: /w2-join-081ca-11a6d
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-w2-join-081ca-11a6d
+                          - listitem:
+                            - link:
+                              - /url: /w2-inv-38e7a-49f59
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-w2-inv-38e7a-49f59
+                          - listitem:
+                            - link:
+                              - /url: /authz-space-commun-72942
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-authz-space-commun-72942
+                          - listitem:
+                            - link:
+                              - /url: /memberships-48a72
+                              - generic:
+                                - img:
+                                  - img
+                              - generic:
+                                - generic: L
+                                - paragraph: l0-memberships-48a72
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button [expanded]:
+      - img
+  - dialog [ref=e1]:
+    - banner [ref=e2]:
+      - button [ref=e3]:
+        - img [ref=e4]
+      - button [ref=e6]:
+        - generic [ref=e9]:
+          - generic [ref=e11]: BM
+          - generic [ref=e13]: CM
+        - generic [ref=e15]: Bella204995 Member and Charlie204995 Member
+        - generic [ref=e16]: ", Group settings"
+      - button [ref=e19]:
+        - img [ref=e20]
+      - button [ref=e24]:
+        - img [ref=e25]
+      - button [ref=e28]:
+        - img [ref=e29]
+    - generic [ref=e38]:
+      - generic [ref=e40]: V
+      - generic [ref=e42]:
+        - textbox [ref=e47]:
+          - /placeholder: Write a message…
+        - generic [ref=e48]:
+          - button [ref=e49] [cursor=pointer]:
+            - img
+          - button [ref=e50] [cursor=pointer]:
+            - img
+          - button [ref=e51] [cursor=pointer]:
+            - img
+          - button [disabled]:
+            - img
+  - dialog "Group settings" [ref=e53]:
+    - generic [ref=e54]:
+      - heading "Group settings" [level=2] [ref=e55]
+      - paragraph [ref=e56]: Group settings
+    - generic [ref=e57]:
+      - button "Change photo" [ref=e59]:
+        - generic [ref=e61]: Change photo
+      - generic [ref=e62]:
+        - generic [ref=e63]: Group name
+        - textbox "Group name" [ref=e64]
+      - generic [ref=e65]:
+        - generic [ref=e66]: Members
+        - generic [ref=e69]:
+          - img
+          - textbox "Add people…" [ref=e70]
+        - list [ref=e71]:
+          - listitem [ref=e72]:
+            - generic [ref=e75]: BM
+            - generic [ref=e77]: Bella204995 Member
+            - button "Remove Bella204995 Member" [ref=e78] [cursor=pointer]: Remove
+          - listitem [ref=e79]:
+            - generic [ref=e82]: CM
+            - generic [ref=e84]: Charlie204995 Member
+            - button "Remove Charlie204995 Member" [ref=e85] [cursor=pointer]: Remove
+          - listitem [ref=e86]:
+            - generic [ref=e89]: VR
+            - generic [ref=e91]:
+              - text: Viewer204995 Reader
+              - generic [ref=e92]: (You)
+      - generic [ref=e93]:
+        - button "Leave group" [ref=e94] [cursor=pointer]
+        - generic [ref=e95]:
+          - button "Cancel" [ref=e96] [cursor=pointer]
+          - button "Save" [ref=e97] [cursor=pointer]
+    - button [ref=e98] [cursor=pointer]:
+      - img
+```
