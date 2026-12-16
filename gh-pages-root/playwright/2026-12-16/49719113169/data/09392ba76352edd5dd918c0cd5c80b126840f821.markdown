@@ -1,0 +1,354 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - generic: l0-comment-images-us2-1d037
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 4 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: MW
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=1]: l0-comment-images-us2-1d037
+                      - generic:
+                        - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - tablist:
+                          - tab [selected]: Home
+                          - tab: Community
+                          - tab: Subspaces
+                          - tab: Knowledge
+                        - generic:
+                          - generic:
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                  - generic:
+                    - generic:
+                      - navigation:
+                        - button:
+                          - img
+                          - generic: About this Space
+                        - generic:
+                          - generic:
+                            - img
+                            - searchbox
+                        - generic:
+                          - generic:
+                            - generic:
+                              - heading [level=3]: Events
+                              - img
+                          - paragraph: No upcoming events
+                          - button: Show calendar
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic:
+                                  - paragraph: 🔍 A journey of discovery! Gather insights through research and observation.
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - link:
+                                  - /url: "#"
+                                  - generic: Open Comment images us2 02187
+                                - generic:
+                                  - link:
+                                    - /url: /user/admin-alkemio
+                                    - generic:
+                                      - generic: a
+                                  - generic:
+                                    - generic:
+                                      - link:
+                                        - /url: /user/admin-alkemio
+                                        - text: admin alkemio
+                                      - generic: • Today
+                                - generic:
+                                  - button:
+                                    - img
+                              - generic:
+                                - heading [level=3]:
+                                  - link:
+                                    - /url: "#"
+                                    - text: Comment images us2 02187
+                              - generic:
+                                - generic:
+                                  - generic:
+                                    - button:
+                                      - img
+                                      - img
+                                      - generic: 4 Comments
+                                    - generic:
+                                      - generic:
+                                        - button:
+                                          - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - link:
+                                  - /url: "#"
+                                  - generic: Open 👋 Welcome to your space!
+                                - generic:
+                                  - link:
+                                    - /url: /user/admin-alkemio
+                                    - generic:
+                                      - generic: a
+                                  - generic:
+                                    - generic:
+                                      - link:
+                                        - /url: /user/admin-alkemio
+                                        - text: admin alkemio
+                                      - generic: • Today
+                                - generic:
+                                  - button:
+                                    - img
+                              - generic:
+                                - heading [level=3]:
+                                  - link:
+                                    - /url: "#"
+                                    - text: 👋 Welcome to your space!
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - generic:
+                                        - paragraph: An empty space for you to configure!.
+                              - generic:
+                                - generic:
+                                  - generic:
+                                    - button:
+                                      - img
+                                      - img
+                                      - generic: 0 Comments
+                                    - generic:
+                                      - generic:
+                                        - button:
+                                          - img
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Comment images us2 02187" [active] [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e5]:
+        - heading "Comment images us2 02187" [level=2] [ref=e6]
+        - paragraph [ref=e7]:
+          - link "admin alkemio" [ref=e8] [cursor=pointer]:
+            - /url: /user/admin-alkemio
+      - generic [ref=e9]:
+        - button "Share" [ref=e10] [cursor=pointer]:
+          - img
+        - button "Settings" [ref=e11] [cursor=pointer]:
+          - img
+        - button "Close dialog" [ref=e13] [cursor=pointer]:
+          - img
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - heading "Comment images us2 02187" [level=1] [ref=e17]
+        - link "a admin alkemio Today" [ref=e18] [cursor=pointer]:
+          - /url: /user/admin-alkemio
+          - generic [ref=e19]:
+            - generic [ref=e21]: a
+            - generic [ref=e22]:
+              - paragraph [ref=e23]: admin alkemio
+              - paragraph [ref=e24]: Today
+      - button "Add reaction" [ref=e27] [cursor=pointer]:
+        - img
+      - generic [ref=e28]:
+        - generic [ref=e29]:
+          - heading "Discussion" [level=2] [ref=e30]
+          - generic [ref=e31]: "4"
+        - generic [ref=e33]:
+          - generic [ref=e35]: M
+          - generic [ref=e37]:
+            - textbox "Add a comment..." [ref=e42]
+            - generic [ref=e43]:
+              - button "Add image" [ref=e44] [cursor=pointer]:
+                - img
+              - button "Mention someone" [ref=e45] [cursor=pointer]:
+                - img
+              - button "Add reaction" [ref=e46] [cursor=pointer]:
+                - img
+              - button "Send" [disabled]:
+                - img
+        - list [ref=e48]:
+          - listitem [ref=e49]:
+            - generic [ref=e51]:
+              - link "Owner02187 Walker" [ref=e52] [cursor=pointer]:
+                - /url: /user/owner02187-walker
+                - generic [ref=e54]: O
+              - generic [ref=e55]:
+                - generic [ref=e57]:
+                  - generic [ref=e58]:
+                    - generic [ref=e59]: Owner02187 Walker
+                    - generic [ref=e60]: 12 seconds ago
+                  - paragraph [ref=e62]: US2 comment B 02187
+                - generic [ref=e63]:
+                  - button "Add reaction" [ref=e64] [cursor=pointer]:
+                    - img
+                  - button "Reply" [expanded] [ref=e65] [cursor=pointer]
+            - list [ref=e66]:
+              - listitem [ref=e67]:
+                - generic [ref=e69]:
+                  - link "Member02187 Walker" [ref=e70] [cursor=pointer]:
+                    - /url: /user/member02187-walker
+                    - generic [ref=e72]: M
+                  - generic [ref=e73]:
+                    - generic [ref=e75]:
+                      - generic [ref=e76]:
+                        - generic [ref=e77]: Member02187 Walker
+                        - generic [ref=e78]: 3 seconds ago
+                      - paragraph [ref=e80]: US2 text reply
+                    - list "Attachments" [ref=e81]:
+                      - listitem [ref=e82]:
+                        - generic [ref=e83]:
+                          - button "Open a.png in the media viewer" [ref=e84]:
+                            - 'img "Attached image: a.png" [ref=e85]'
+                          - button "Download a.png" [ref=e86]:
+                            - img [ref=e87]
+                    - generic [ref=e90]:
+                      - button "Add reaction" [ref=e91] [cursor=pointer]:
+                        - img
+                      - button "Delete" [ref=e92] [cursor=pointer]
+                      - button "Reply in this thread" [expanded] [ref=e93] [cursor=pointer]
+            - generic [ref=e95]:
+              - generic [ref=e97]: M
+              - generic [ref=e98]:
+                - list "Files to send" [ref=e99]:
+                  - listitem [ref=e100]:
+                    - img [ref=e101]
+                    - generic [ref=e103]: b.png
+                    - generic [ref=e104]: Upload failed
+                    - button "Remove b.png" [ref=e105]:
+                      - img [ref=e106]
+                - generic [ref=e109]:
+                  - textbox "Add a comment..." [ref=e114]: US2 retried reply
+                  - generic [ref=e115]:
+                    - button "Add image" [ref=e116] [cursor=pointer]:
+                      - img
+                    - button "Mention someone" [ref=e117] [cursor=pointer]:
+                      - img
+                    - button "Add reaction" [ref=e118] [cursor=pointer]:
+                      - img
+                    - button "Send" [ref=e119] [cursor=pointer]:
+                      - img
+                - alert [ref=e120]: Upload failed. Send again to retry, or remove the file.
+          - listitem [ref=e121]:
+            - generic [ref=e123]:
+              - link "Owner02187 Walker" [ref=e124] [cursor=pointer]:
+                - /url: /user/owner02187-walker
+                - generic [ref=e126]: O
+              - generic [ref=e127]:
+                - generic [ref=e129]:
+                  - generic [ref=e130]:
+                    - generic [ref=e131]: Owner02187 Walker
+                    - generic [ref=e132]: 12 seconds ago
+                  - paragraph [ref=e134]: US2 comment A 02187
+                - generic [ref=e135]:
+                  - button "Add reaction" [ref=e136] [cursor=pointer]:
+                    - img
+                  - button "Reply" [ref=e137] [cursor=pointer]
+            - list [ref=e138]:
+              - listitem [ref=e139]:
+                - generic [ref=e141]:
+                  - link "Member02187 Walker" [ref=e142] [cursor=pointer]:
+                    - /url: /user/member02187-walker
+                    - generic [ref=e144]: M
+                  - generic [ref=e145]:
+                    - generic [ref=e148]:
+                      - generic [ref=e149]: Member02187 Walker
+                      - generic [ref=e150]: 7 seconds ago
+                    - list "Attachments" [ref=e151]:
+                      - listitem [ref=e152]:
+                        - generic [ref=e153]:
+                          - button "Open one.png in the media viewer" [ref=e154]:
+                            - 'img "Attached image: one.png" [ref=e155]'
+                          - button "Download one.png" [ref=e156]:
+                            - img [ref=e157]
+                    - generic [ref=e160]:
+                      - button "Add reaction" [ref=e161] [cursor=pointer]:
+                        - img
+                      - button "Delete" [ref=e162] [cursor=pointer]
+                      - button "Reply in this thread" [ref=e163] [cursor=pointer]
+```

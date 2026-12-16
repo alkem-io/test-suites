@@ -1,0 +1,261 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - img
+                            - link:
+                              - /url: /user/profile-orgcreator2c4dd
+                              - text: Profile orgcreator2c4dd
+                          - listitem:
+                            - img
+                          - listitem:
+                            - link:
+                              - /url: /user/profile-orgcreator2c4dd/settings
+                              - text: Settings
+                          - listitem:
+                            - img
+                          - listitem:
+                            - generic: Organisations
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 1 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: PO
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic: PO
+                        - generic:
+                          - heading [level=1]: Profile orgcreator2c4dd
+                      - tablist:
+                        - tab:
+                          - img
+                          - generic: Profile
+                        - tab:
+                          - img
+                          - generic: Account
+                        - tab:
+                          - img
+                          - generic: Membership
+                        - tab [selected]:
+                          - img
+                          - generic: Organisations
+                        - tab:
+                          - img
+                          - generic: Notifications
+                        - tab:
+                          - img
+                          - generic: Settings
+                        - tab:
+                          - img
+                          - generic: Security
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=3]:
+                          - button [expanded]:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: My Organisations
+                            - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic:
+                                  - img
+                                  - textbox:
+                                    - /placeholder: Search organisations...
+                                - paragraph: Showing 1 of 1 organisations
+                              - list:
+                                - listitem:
+                                  - generic:
+                                    - generic:
+                                      - generic: W2
+                                    - generic:
+                                      - generic:
+                                        - link:
+                                          - /url: /organization/w2-org-2c4dd
+                                          - text: W2 Org 2c4dd
+                                      - paragraph: 1 Associates · Rotterdam, NL
+                                  - generic:
+                                    - generic: Admin
+                                    - button: Step down
+                                    - button: Disassociate
+                      - generic:
+                        - heading [level=3]:
+                          - button [expanded]:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: Create Organisation
+                            - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - img
+                              - paragraph: Create a new organisation to collaborate with your team.
+                              - button:
+                                - img
+                                - text: New Organisation
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "New organisation" [ref=e2]:
+    - heading "New organisation" [level=2] [ref=e4]
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - heading "Identity" [level=2] [ref=e8]
+        - generic [ref=e9]:
+          - generic [ref=e10]: Alias (name ID) *
+          - textbox "Alias (name ID)" [ref=e11]: w2-org3-2c4dd
+        - generic [ref=e12]:
+          - generic [ref=e13]: Display name *
+          - textbox "Display name" [active] [ref=e14]: W2 Org Three 2c4dd
+        - generic [ref=e15]:
+          - generic [ref=e16]: Tagline
+          - textbox "Tagline" [ref=e17]
+      - generic [ref=e18]:
+        - heading "About" [level=2] [ref=e19]
+        - generic [ref=e20]:
+          - generic [ref=e21]: Description
+          - generic [ref=e22]:
+            - toolbar "Formatting toolbar" [ref=e23]:
+              - button "Undo" [ref=e24]:
+                - img [ref=e25]
+              - button "Redo" [disabled]:
+                - img
+              - button "Bold" [ref=e28]:
+                - img [ref=e29]
+              - button "Italic" [ref=e31]:
+                - img [ref=e32]
+              - button "Heading 1" [ref=e34]:
+                - img [ref=e35]
+              - button "Heading 2" [ref=e37]:
+                - img [ref=e38]
+              - button "Heading 3" [ref=e40]:
+                - img [ref=e41]
+              - button "Bullet list" [ref=e44]:
+                - img [ref=e45]
+              - button "Ordered list" [ref=e46]:
+                - img [ref=e47]
+              - button "Blockquote" [ref=e50]:
+                - img [ref=e51]
+              - button "Code block" [ref=e54]:
+                - img [ref=e55]
+              - button "Horizontal rule" [ref=e58]:
+                - img [ref=e59]
+              - button "Insert table" [ref=e60]:
+                - img [ref=e61]
+              - button "Link" [ref=e63]:
+                - img [ref=e64]
+              - button "Insert emoji" [ref=e67]:
+                - img [ref=e68]
+            - textbox "Formatting toolbar" [ref=e72]:
+              - paragraph [ref=e73]
+      - generic [ref=e74]:
+        - heading "Contact & legal" [level=2] [ref=e75]
+        - generic [ref=e76]:
+          - generic [ref=e77]:
+            - generic [ref=e78]: Contact email
+            - textbox "Contact email" [ref=e79]
+          - generic [ref=e80]:
+            - generic [ref=e81]: Domain
+            - textbox "Domain" [ref=e82]
+          - generic [ref=e83]:
+            - generic [ref=e84]: Legal entity name
+            - textbox "Legal entity name" [ref=e85]
+          - generic [ref=e86]:
+            - generic [ref=e87]: Website
+            - textbox "Website" [ref=e88]
+      - generic [ref=e89]:
+        - heading "References" [level=2] [ref=e90]
+        - generic [ref=e91]:
+          - generic [ref=e92]: References
+          - paragraph [ref=e93]: No references yet.
+          - button "Add another reference" [ref=e94] [cursor=pointer]:
+            - img
+            - text: Add another reference
+      - generic [ref=e95]:
+        - button "Cancel" [ref=e96] [cursor=pointer]
+        - button "Create organisation" [ref=e97] [cursor=pointer]
+    - button [ref=e98] [cursor=pointer]:
+      - img
+```
