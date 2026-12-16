@@ -756,6 +756,7 @@ describe('Form responses — a space that allows platform support as admin', () 
   // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
   // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
   // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.
+  // Issue: alkem-io/server-go#235 (filed 2026-12-15; product ruling of 2026-12-15: file).
   test.skip(
     'Global Support moderating through support-as-admin writes one id-only audit row as platform_support (R14)',
     async () => {
@@ -854,6 +855,7 @@ describe(
     // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
     // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
     // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.
+    // Issue: alkem-io/server-go#235 (filed 2026-12-15; product ruling of 2026-12-15: file).
     test.skip.each([
       { label: 'a subspace admin moderating', user: TestUser.SUBSPACE_ADMIN },
       { label: 'the submitter withdrawing', user: TestUser.SUBSPACE_MEMBER },

@@ -85,10 +85,11 @@ describe('the default template of a Space for its new Subspaces', () => {
   });
 
   // Old platform: any space template may be the subspace default (file header).
-  // PHOENIX DEFECT (server-go#161; seen 2026-12-14 on develop 470be13 and on dev): `setTemplateDefault` answers
+  // FIXED PHOENIX DEFECT (server-go#161; seen 2026-12-14 on develop 470be13 and on dev): `setTemplateDefault` answers
   // DEFAULT_UNAVAILABLE for a template made from a top-level space, nothing is stored, and the new subspace gets the
   // platform steps. The slot is declared for level 1 in the database; no signed change describes it.
-  test.skip('a template made from a top-level space is stored as the default, and a new subspace gets its steps', async () => {
+  // Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('a template made from a top-level space is stored as the default, and a new subspace gets its steps', async () => {
     const root = await newSpace({ account });
     const { template, steps } = await templateFrom(root, await newSpace({ account }));
 

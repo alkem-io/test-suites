@@ -37,11 +37,11 @@ describe('Pagination - user', () => {
     expect(pageUser).toEqual(expect.objectContaining(alone));
   });
 
-  // PHOENIX DEFECT: PAG-19 in part — the same admin reading the same user gets `firstName`/`lastName` null on the
+  // FIXED PHOENIX DEFECT: PAG-19 in part — the same admin reading the same user gets `firstName`/`lastName` null on the
   // `actors` page (filter {types:[user], email:"admin@alkem.io"}) but "admin"/"alkemio" from `node(id)`; every other
   // selected field (id, email, handle, about.displayName) agrees. Reproduced 2026-12-03 on the local stack.
-  // Issue: alkem-io/server-go#211 (filed 2026-12-15).
-  test.skip('a page item carries the same first and last name as the user read on its own', async () => {
+  // Filed as alkem-io/server-go#211. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('a page item carries the same first and last name as the user read on its own', async () => {
     const page = await paginatedUser({ first: 2, filter: { email: 'admin@alkem.io' } });
     const pageUser = page.data?.actors.edges.find(e => e.node.email === 'admin@alkem.io')?.node;
     const alone = await userAlone(pageUser!.id);

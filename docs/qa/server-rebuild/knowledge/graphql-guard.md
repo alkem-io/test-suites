@@ -2,7 +2,7 @@
 
 _What the platform does today at the door of its API: how it works out who the caller is, how each field is protected, what "me" returns to a caller without an account, the endpoints and their limits, and the shape of errors. Which role holds which right is in the access matrix and the platform-roles table, and is only cross-referenced here. What it does, why, who may, and what is still to answer. The file has three sections: **1. Rules**, **2. Rights**, **3. Open questions**, with the evidence in an **Appendix**._
 
-_Open questions per owner: Product Lead 0 · Technical Lead 7 · Quality Lead 4 · Security Lead 4 · Service Operations Lead 3 · Architecture Lead 2. By state: 15 open · 5 with a suggested answer · 2 decided. Proof of the 32 rules: 16 proven by a test · 16 untested (Appendix A)._
+_Open questions per owner: Product Lead 0 · Technical Lead 8 · Quality Lead 4 · Security Lead 4 · Service Operations Lead 3 · Architecture Lead 2. By state: 16 open · 5 with a suggested answer · 2 decided. Proof of the 32 rules: 16 proven by a test · 16 untested (Appendix A)._
 
 _Whys of the 32 rules: 31 rest on a source or a product decision · 1 technical why is still a QA draft, for the Technical Lead (GQL-15)._
 
@@ -110,7 +110,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 
 ### Technical Lead
 
-[Technical Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Delivery/Roles/Technical%20Lead.md) · Delivery (Anton) · 7 to answer, 3 also involved
+[Technical Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Delivery/Roles/Technical%20Lead.md) · Delivery (Anton) · 8 to answer, 3 also involved
 
 **To answer**
 
@@ -123,6 +123,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | Q-GQL-12 | Field gate | decision | Why can every caller list their own rights on every item? No source states a reason. | Technical Lead | Product, 2026-11-20: the product why on GQL-12 is confirmed (the app offers only the actions a user may take). A technical why is still welcome. | suggested |
 | Q-GQL-15 | Field gate | decision | Why is an item with missing or empty access rules refused outright? No source states a reason. | Technical Lead | — | open |
 | Q-GQL-30 | Endpoints | decision | Why are there three addresses for one endpoint? No source states a reason; the split dates from a sign-in chain that was retired. (F4 asks what to do with them.) | Technical Lead | — | open |
+| Q35 | Errors | check | Every answer of the new server, refusals included, carries the caller's own id in a block of its own (GQL-13). Is that intended? | Technical Lead | — | open, asked 2026-12-15 |
 
 **Also involved**
 
@@ -207,6 +208,8 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 |---|---|---|---|
 | F9 | By design: visitors and non-members read the About card of a private top-level Space. The cross-reference to the Space rules is enough; no ruling is needed here. | Product, 2026-11-20 | GQL-16 |
 | CONST | No constant here needs a product ruling: all are engineering or security values, ticked "no" in Appendix E. | Product, 2026-11-20 | Appendix E |
+| Q18 | An id in the wrong format is answered with a clear "invalid value" error, not "internal error". Filed, unless the Technical Lead says the behaviour is intended. | Product, 2026-12-15 | GQL-14; alkem-io/server-go#212 |
+| Q35 | Open, for the Technical Lead: every answer of the new server, refusals included, carries the caller's own id in a block of its own. | open, asked 2026-12-15 | GQL-13 |
 
 ## Appendix
 

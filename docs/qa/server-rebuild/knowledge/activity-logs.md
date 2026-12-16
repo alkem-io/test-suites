@@ -219,6 +219,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the actions with no entry, the entry text shapes and truncation, the deleted-author name, the grouped and "my spaces" defaults, the membership ordering, the dashboard's client-side exclusion and the activity score windows, ticked "yes" in Appendix E. Error texts, wire values and limits go to the Technical Lead. | Product, 2026-11-20 | Appendix E |
 | F1 | Stays as today: an office document added to a callout writes no activity entry. That it appears in the timeline is a wish on the product issues list; CAL-30 in `callout.md` is corrected separately. | Product, 2026-11-20 | ACT-04; PRODUCT-ISSUES F1 |
 | F9 | Stays as today: virtual contributors and organisations write no entry, and a virtual contributor joining is recorded with the admin as actor. No wish: the timeline is about people. | Product, 2026-11-20 | ACT-10, ACT-14 |
+| Q27 | Not a bug: the new server's activity feed leaves out the caller's own entries with `mine: false`. The old grouped view (one entry per person, subject and type) is not wanted; filtering by Space and by role is enough. | Product, 2026-12-15 | ACT-53, ACT-56, ACT-57 |
 
 ## Appendix
 

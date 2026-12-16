@@ -151,6 +151,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 |---|---|---|---|
 | CONST | Product rules on the default page size, the page caps, the user and organisation filter fields and the space filter, ticked "yes" in Appendix E. The rest goes to the Technical Lead or the Security Lead. | Product, 2026-11-20 | Appendix E |
 | F7 | The rule, as today: organisations and active top-level spaces can be listed by anyone with no check per item, so a private top-level Space appears in the list; that it exists is visible to everyone and its About is readable by all. Same ruling as search F2; no wish. | Product, 2026-11-20 | PAG-11, PAG-12 |
+| Q16 | The paged list of users carries the same first and last name as the user read on its own. Filed, unless the Technical Lead says the behaviour is intended. | Product, 2026-12-15 | PAG-19; alkem-io/server-go#211 |
 
 
 ## Appendix

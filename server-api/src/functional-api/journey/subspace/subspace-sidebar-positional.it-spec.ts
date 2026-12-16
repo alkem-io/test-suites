@@ -211,15 +211,15 @@ describe('Subspace sidebar - template flows follow their level', () => {
     expect((await readFlow(baseScenario.subspace.id)).states.map(s => s.name).slice(0, 3)).toEqual([a.name, b.name, c.name]);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): the flow of a template made from a TOP-LEVEL space is treated
+  // FIXED PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): the flow of a template made from a TOP-LEVEL space is treated
   // as a subspace flow. The capture keeps each step's own list (and `Template.settings.level` is 0), but writing a
   // step's sidebar in the template drops that step's list and writes the one `subspace_sidebar` of the template's
   // space instead. Sent `upsertStage(owner: <template body>, { id, name, settings: { sidebar } })` for three steps;
   // read back: the three steps have no `settings.sidebar`, and the body's `settings.subspace_sidebar` holds the last
   // list written. The rule (legacy case of the same name; "template flows follow the level of the space they were made
   // from"): every step of an L0 template keeps its own list, as on a live top-level space.
-  // Issue: alkem-io/server-go#168 (filed 2026-12-14).
-  test.skip('a template made from an L0 space keeps every list with its own state', async () => {
+  // Filed as alkem-io/server-go#168. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('a template made from an L0 space keeps every list with its own state', async () => {
     // Arrange: pad here too, so this test does not depend on the L0 reorder test above.
     await ensureAtLeastStates(baseScenario.space.id, 3);
     const { bodyId, states } = await templateFlowOf(baseScenario.space.id, 'L0 sidebar template');

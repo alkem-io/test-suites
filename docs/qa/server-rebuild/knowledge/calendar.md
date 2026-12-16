@@ -194,6 +194,7 @@ Nothing left: OQ3, where this role was involved, was decided on 2026-11-20 (see 
 | F1 | Downloading the ICS file keeps requiring sign-in; client-web spec 004 US3 scenario 4 (download from the email without signing in) is not adopted. | Product, 2026-11-20 | EVT-22 |
 | Q-EVT-11 | An event shown on a parent calendar names its subspace, as asked in client-web#6876. | Product, 2026-11-20 | EVT-11 |
 | F3 | A top-level space's calendar shows the events of its direct subspaces only; one level up is the product rule (as chosen in client-web#6876). | Product, 2026-11-20 | EVT-10 |
+| Q2 | The location of a calendar event is shown when the event is read, in the Google Calendar link and in the downloaded calendar file. Filed. | Product, 2026-12-15 | EVT-03; alkem-io/server-go#202 |
 
 ## Appendix
 

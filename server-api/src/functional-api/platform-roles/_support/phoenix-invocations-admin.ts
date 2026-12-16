@@ -323,10 +323,10 @@ const SUPPORT_ORG_PEOPLE = {
     half: 'positive' as const,
     note:
       'PHOENIX DEFECT against product ruling P2 (confirmed 2026-12-14: "everything an organisation admin can do, but ' +
-      'never adding someone directly and never acting on itself"): since server-go#143 Platform Support also promotes ' +
-      'and demotes an associate (A23.assignRoleToUser runs), but is still answered FORBIDDEN for approving / rejecting an ' +
-      'application and taking back an invitation to a registered user (server-go#195), and for removing an associate ' +
-      'through leave (seen 2026-12-15 on develop f853c6f; setRoles to no roles does work for Support).',
+      'never adding someone directly and never acting on itself"): Platform Support is answered FORBIDDEN removing an ' +
+      'associate through leave (seen 2026-12-15 on develop f853c6f and again 2026-12-16 on develop 4298429; setRoles to ' +
+      'no roles does work for Support). The other A23 cells run: promoting and demoting since server-go#143, deciding an ' +
+      'application and taking back an invitation since server-go#248 (which closes server-go#195).',
   },
 };
 const CFA_DEFINES_PLANS = {
@@ -816,7 +816,6 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       };
     },
     verify: async ({ target }) => expect(await rolesIn(target!.id, (target as unknown as { user: string }).user)).toContain(ORG_ENTRY),
-    defects: SUPPORT_ORG_PEOPLE,
   },
   'A23.eventOnApplication#reject': {
     gate: 'respondToRequest',
@@ -831,7 +830,6 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       };
     },
     verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('REJECTED'),
-    defects: SUPPORT_ORG_PEOPLE,
   },
   // Taking back a pending invitation of a user / of an e-mail address is the CANCEL event on the request.
   'A23.deleteInvitation': {
@@ -847,7 +845,6 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       };
     },
     verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
-    defects: SUPPORT_ORG_PEOPLE,
   },
   'A23.deletePlatformInvitation': {
     gate: 'respondToRequest',
@@ -862,7 +859,6 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       };
     },
     verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
-    defects: SUPPORT_ORG_PEOPLE,
   },
   'A23.applications': {
     gate: 'requests',

@@ -9,7 +9,7 @@
  *    (`mintApiKey`, `viewer.apiKeys`, `revokeApiKey`) is reachable with it.
  *  - The scope decides: `read` reads resources, `tools` lists and calls tools.
  *  - The legacy REST routes `/api/private/rest/mcp/api-keys` serve nothing. They answer 501 where 038 FR-016 says
- *    "not found": that part is a skipped UNSIGNED DEVIATION below.
+ *    "not found": that part is skipped below (alkem-io/server-go#305).
  *  - A user holds at most ten usable keys; a withdrawn key no longer counts (038 decisions A6 and C-05).
  *  - The platform admin and a Users Admin read a named user's keys (never the secret — only the mint answer carries
  *    it) and can withdraw one; the audit row says the platform acted. Nobody else reaches another user's keys.
@@ -161,6 +161,7 @@ describe('A leaked API key is contained', () => {
     // UNSIGNED DEVIATION (seen 2026-12-07 on develop 78226a9): 038 FR-016 says the removed routes answer "not found".
     // Phoenix answers 501 "unsupported_endpoint" for every `/api/private/rest/*` path it does not serve, so a caller
     // is told the route is known. No ledger row.
+    // Issue: alkem-io/server-go#305 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
     test.skip.each(['POST', 'GET', 'DELETE'])('US3-AS3 / FR-016: the legacy key route answers "not found" on %s', async method => {
       const key = await mint(`as3nf-${method}`, [ApiKeyScope.Read]);
       for (const res of await legacyRoute(method, key.secret, key.id)) expect(res.status).toBe(404);
