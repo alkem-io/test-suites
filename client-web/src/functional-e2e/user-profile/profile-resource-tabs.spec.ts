@@ -250,7 +250,9 @@ test.describe('Public profile resource tabs — user (client-web#10179)', () => 
 
     // U1 gets a PUBLIC Template Pack: a new account has no room for one until it holds a plan.
     await grantHarnessPlanTo(u1.accountId);
-    packId = await createPack(u1.accountId, PACK, SearchVisibility.Public);
+    // The id is kept before the visibility change, so a failing change still leaves the pack to the tear-down.
+    packId = await createPack(u1.accountId, PACK);
+    must(await updateCatalogue({ id: packId, searchVisibility: SearchVisibility.Public }, TestUser.GLOBAL_ADMIN), `${PACK} PUBLIC`);
 
     // Precondition read-backs: fail fast and clearly.
     expect(await packVisibility(packId), 'U1 pack must be PUBLIC: it defaults to ACCOUNT').toBe('PUBLIC');
