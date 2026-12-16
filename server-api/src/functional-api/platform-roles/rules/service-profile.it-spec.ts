@@ -15,6 +15,7 @@
  *                 value: true})  (new in d455e66)                                 Settings Admin and the admin persona
  *   setPlatformRoles(<user>, ["spaces-reader"])                                → VALIDATION, before and after
  * The server's own notes call the marker write "not built yet: WP-T2.1" (specs/000-domain-model/extensibility.md D1).
+ * Issue: alkem-io/server-go#304 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
  * The thirteen negatives cannot run either: each needs a target whose marker IS set, to show that the refused call
  * left it set — without that control "refused" and "nobody can" are the same answer.
  */
