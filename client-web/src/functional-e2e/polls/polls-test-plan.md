@@ -1,0 +1,47 @@
+# Test plan — Polls: voting and the option lock
+
+> **Status:** Draft — written with the fix for [server-go#290](https://github.com/alkem-io/server-go/issues/290); awaiting QA lead review · **Depth:** light (one rule, one defect, two repos) · **Story:** [server-go#290](https://github.com/alkem-io/server-go/issues/290)
+
+- **Suite:** `client-web/src/functional-e2e/polls/` (acceptance walks, this directory).
+- **Related API coverage:** `server-api/src/functional-api/templates/` votes on template-made polls (`space-templates-poll-form.it-spec.ts`, `poll-form-callout-templates.it-spec.ts`). It checks that a vote is accepted, not what the voter's page does next.
+
+A poll is a post whose options a member votes on: one option (`max: 1`, radios) or several (`max: 0`, checkboxes). **The rule under test:** a person's options are enabled until their vote is saved, disabled from then on (also after a reload) and enabled again after "Remove my vote"; another person's vote changes the results and nothing else.
+
+**The defect (#290):** the answer to `vote` and the live `postChanged` push carried `can.respond: false` for a poll while the page load carried `true`, and the client read `can.respond` as "may vote". So the options locked for good after any vote — a person's own (a second option could not be added, "Remove my vote" left them locked) or anybody else's (a person who had not voted could no longer vote). A reload unlocked them.
+
+## How to run
+
+Needs a running app reachable from `client-web/.env` and the harness personas registered (`space.member` votes in the browser, `space.admin` over the API). The file seeds its own Space and polls.
+
+```bash
+cd client-web
+UI_HEADLESS=true pnpm exec playwright test src/functional-e2e/polls --workers=1
+```
+
+Nightly: the **`Polls`** project of `config/playwright.config.nightly.ts` (`extended` tier, parallel lane).
+
+## Risk
+
+| #   | Risk (in user terms)                                                              | Likelihood | Impact | Level    | Drives           |
+| --- | --------------------------------------------------------------------------------- | ---------- | ------ | -------- | ---------------- |
+| R1  | A member cannot vote for several options on a poll that allows it                 | Medium     | High   | **High** | US1-AS1, US1-AS3 |
+| R2  | A member's options are disabled because somebody else voted                       | Medium     | High   | **High** | US1-AS3          |
+| R3  | After "Remove my vote" the options stay disabled, so the vote cannot be recast    | Medium     | High   | **High** | US1-AS1, US1-AS2 |
+| R4  | A saved vote can be changed without removing it first (options not locked)        | Low        | Medium | Medium   | US1-AS1, US1-AS2 |
+| R5  | The lock is page state only: a reload lets a voter change the vote without removing it | Low   | Medium | Medium   | US1-AS1, US1-AS2 |
+| R6  | Results do not update while the poll is open                                      | Low        | Low    | Low      | US1-AS3          |
+
+## Scenario → test mapping
+
+`us1-vote-lock.spec.ts` — every case reads the vote back as the voter over the API, beside what the page shows.
+
+| Scenario                                                                                                                                                                                                 | Technique                         | Test                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Several answers: options enabled → two options saved as one vote → options disabled, "Remove my vote" offered → still disabled after reload → remove → enabled and cleared → a new vote is saved and locks | State transition (no vote ⇄ voted) | `US1-AS1 Several answers: two options are saved, then the options stay locked until the vote is removed` |
+| One answer: enabled → pick saved → disabled → still disabled after reload → remove → enabled → another pick is saved and locks                                                                           | State transition                  | `US1-AS2 One answer: the pick locks the options, and removing the vote unlocks them`                     |
+| Another person votes while my poll is open: the result bar moves without a reload, my options stay enabled and unselected; I can vote for two options; their next change leaves my vote saved, locked and removable | State transition, two actors | `US1-AS3 Another person's vote moves the results and leaves my options enabled` |
+
+## Not covered here
+
+- Who may vote (member, lead, admin, non-member, anonymous; public and private Space; subspace) and the min/max rules: checked by hand over the API when #290 was investigated (240 combinations, all as designed); not automated — candidates for `server-api`.
+- Polls with hidden results, "add your own option", closing and reopening a poll, and option editing.
