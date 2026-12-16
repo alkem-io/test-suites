@@ -82,7 +82,7 @@ Implemented on 2026-12-10 (server-go `8483734`, client-web `65fec90`). *Automate
 | U7-AS6 eligibility before/after the reset loop (dropped) | There is no stored per-org rule and no reset mutation; `can.apply` is evaluated on each read (`membership_request.sql:143`) | — |
 | ~19 empty server-api organisation it-specs (`organization-associate-join` 6, `organization-settings` 5, `mention-organization` 6, `user-to-organization` 2) | Out of this story's scope; not prerequisites | Own story |
 | Six-language copy of the organisation settings tabs | It changes a shared persona's language; client i18n parity unit test | Manual release-checklist row (proposed) |
-| HOSTED_GAP user cases PT-1…3, PT-12; VC 3.9 delete | Out of scope; both blockers may have cleared (server-go `f0379f3` serves `hosted` — probe P-3 confirms it for organisations; `6d333e2` parks VCs) | Re-probe in a follow-up |
+| User cases PT-1…3, PT-12; VC 3.9 delete | Out of scope of the port. The user cases run since 2026-12-16 (server-go#277 serves `User.hosted`); VC 3.9 is still skipped | Re-probe VC 3.9 in a follow-up |
 | Account-deletion cases that assert SCRUB semantics (`account-deletion/*`, server-api `organization-delete`, `account-deletion-portable`) | H-0 changed only the teardown default; these assert `SCRUB`, which server-go refuses (`SCRUB_NOT_AVAILABLE`) — they need their own story | Own story |
 
 > **Update 2026-12-11** (server-go `ccd5b48`, client-web `d44a8b193`, 2026-12-11): finding 1 below is fixed in the client (client-web#10799). SI-AS8b, U1-AS7, U3-AS2c, U3-AS3 and U3-AS8 (decision) run and pass; U3-AS4 (decision) stays skipped as not stable (one red in three runs that day). The rows above describe the state of 2026-12-10.

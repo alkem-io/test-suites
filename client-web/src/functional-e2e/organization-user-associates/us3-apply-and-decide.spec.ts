@@ -78,9 +78,6 @@ import {
 
 test.describe.configure({ mode: 'serial' });
 
-const REJECT_NOT_STABLE =
-  'NOT STABLE: the Reject action is offered again and the row leaves the table, but in one of three runs on 2026-12-11 the applicant still read APPLIED 20 s after the reject (expected NONE)';
-
 let orgO: TestOrganization; // AS1-AS4, AS6: applications on (the default), two admins beside the creator
 let orgZ: TestOrganization; // AS8: zero admins, one owner (the platform admin)
 let orgQ: TestOrganization; // AS5: applications off
@@ -333,11 +330,9 @@ test.describe('U3-AS4 — the applicant applies, then adminA rejects; reapplying
 
 test.describe('U3-AS4 (decision) — adminA rejects the AS4 applicant', () => {
   test('reject removes the row; the applicant is refused, told, and free to reapply', async ({ browser }) => {
-    // The reject is made from the row, which offers Reject again since 2026-12-11 (client-web#10799; it offered View
-    // only on 2026-12-10). Still skipped: on 2026-12-11 (server-go ccd5b48 / client-web d44a8b193) this case passed in
-    // two runs with every skip lifted and went red in a third, run in file order: the row left the table, but the
-    // applicant's eligibility still read APPLIED 20 s later. Not examined further that day.
-    test.skip(true, REJECT_NOT_STABLE);
+    // The reject is made from the row, which offers Reject again since 2026-12-11 (client-web#10799). The case was
+    // skipped as not stable that day: in one run of three the applicant still read APPLIED 20 s after the reject. It runs
+    // since 2026-12-16: four runs of this file in a row were green on server-go 412258a / client-web 8574e3f5a.
     test.setTimeout(180_000);
     const beforeDecision = await markMailbox();
     await withUi(browser, adminA, async page => {
