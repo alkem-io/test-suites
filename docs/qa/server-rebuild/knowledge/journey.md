@@ -284,7 +284,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | V4 | Ruling P27 is confirmed: the account admin reads the About and the licence of their own archived Space, not its content. The account admin does not restore the Space for now; that stays with the Platform License Manager. Filed. | Product, 2026-12-14; restore answered 2026-12-15 | JRN-34; P27; alkem-io/server-go#173 |
 | Q1 | Only those who can read a Subspace read its updates, also after it is moved. A privacy finding on the new server, reported privately; fix proposed in server-go pull request 233. | Product, 2026-12-15 | JRN-53 |
 | Q11 | The invitation message of a move is refused above 500 characters. Filed, low priority. | Product, 2026-12-15 | JRN-52; alkem-io/server-go#208 |
-| Q12 | Classifications are part of the About, so every reader of the About of a private Space gets them. Filed. | Product, 2026-12-15 | JRN-59; alkem-io/server-go#194 |
+| Q12 | Classifications are part of the About, so every reader of the About of a private Space gets them. Filed; fixed by alkem-io/server-go#248, seen 2026-12-16 on develop 4298429. | Product, 2026-12-15 | JRN-59; alkem-io/server-go#194 |
 | Q23 | A Subspace's URL name is 3 to 28 characters. Filed. | Product, 2026-12-15 | JRN-01; alkem-io/server-go#208 |
 
 ## Appendix

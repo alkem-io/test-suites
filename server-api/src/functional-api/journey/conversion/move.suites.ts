@@ -649,10 +649,10 @@ export const describeMoveRooms = (title: string, shape: Shape) =>
       expect(await roomMessages(world.post!.room)).toEqual(commentsBefore);
     });
 
-    // JRN-53 / 083 FR-004. PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on develop 78226a9): the updates room of a subspace is
-    // readable by any registered user who cannot read the space itself — a former member after the move, and equally
-    // a user who never was a member, before it. The comment rooms refuse both (403 M_FORBIDDEN).
-    test.skip('former member cannot read the updates of the moved space', async () => {
+    // JRN-53 / 083 FR-004. Was a Phoenix defect (seen 2026-12-07 and 2026-12-08 on develop 78226a9: the updates room of a
+    // subspace was readable by any registered user who could not read the space itself). Fixed by server-go#233;
+    // switched on 2026-12-15 on develop 8d96a74.
+    test('former member cannot read the updates of the moved space', async () => {
       await expect(clientFor(world.people.member.actor).messages(world.updatesRoom!)).rejects.toThrow('403');
       await expect(clientFor(world.people.outsider.actor).messages(world.updatesRoom!)).rejects.toThrow('403');
     });
