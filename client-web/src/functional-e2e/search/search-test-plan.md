@@ -180,13 +180,15 @@ Expected: every case passes the shared readiness wait and fails at its own first
 
 | Case | Expected failure on develop | Observed |
 |---|---|---|
-| SF-1 | the first navigation entry is not All | _pending_ |
-| SF-2 | after selecting Users, regions other than `Users results` are still shown (or Users is disabled — the count defect) | _pending_ |
-| SF-3 | All has no `aria-pressed` | _pending_ |
-| SF-4 | no `Load more` button appears | _pending_ |
-| SF-5 | the first pill is not All | _pending_ |
+| SF-1 | the first navigation entry is not All | failed at `categoryNav(dialog).getByRole('button')` `toHaveText([...])`: 5 entries received, no All |
+| SF-2 | after selecting Users, regions other than `Users results` are still shown (or Users is disabled — the count defect) | failed at `shownSections(dialog)` `toHaveCount(1)`: received 3 |
+| SF-3 | All has no `aria-pressed` | failed at `entry(dialog, 'All')` `toHaveAttribute('aria-pressed', 'true')`: element not found |
+| SF-4 | no `Load more` button appears | failed at `loadMore(dialog)` `toBeVisible()`: element not found |
+| SF-5 | the first pill is not All | failed at `pills.first()` `toHaveText(/^All\s*\d+$/)`: received `Spaces0` |
 
-Measured bucket split of the 24 posts (expected all in one server bucket): _pending_.
+Measured bucket split of the 24 posts (expected all in one server bucket): not measured directly. SF-4 reached exactly 16 cards and then `Load more` on both green runs, which only holds when the posts page as one bucket; on the verification seed of the same run the server answered the text posts as `COLLABORATION_TOOLS`.
+
+Run of 2026-12-16 on an isolated local stack: client-web `develop` 5 failed, each at its own assertion after the shared readiness wait; client-web `feat/147-search-category-filters` (420f194db) 5 passed, twice.
 
 ### Not covered end to end
 
