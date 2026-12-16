@@ -73,6 +73,11 @@ const markedEntries = async (dialog: Locator, attribute: 'aria-pressed' | 'aria-
 
 const scrollTop = (dialog: Locator): Promise<number> => resultsPane(dialog).evaluate(pane => pane.scrollTop);
 
+const scrollToTop = (dialog: Locator): Promise<void> =>
+  resultsPane(dialog).evaluate(pane => {
+    pane.scrollTop = 0;
+  });
+
 const scrollToEnd = (dialog: Locator): Promise<void> =>
   resultsPane(dialog).evaluate(pane => {
     pane.scrollTop = pane.scrollHeight;
@@ -118,7 +123,6 @@ const bestEffort = async (what: string, step: () => Promise<unknown>): Promise<v
 
 test.describe('Search category filters', { tag: '@local-stack' }, () => {
   test.beforeAll(async ({ browser }) => {
-    // Seeds 5 users, 6 organisations, a Space and 24 posts, then waits for the index.
     test.setTimeout(300_000);
     word = `jfilt${UniqueIDGenerator.getID()}`;
 
@@ -252,9 +256,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
     }).toPass();
 
     // Mid-scroll: the Posts section's top 200px above the pane's top.
-    await resultsPane(dialog).evaluate(pane => {
-      pane.scrollTop = 0;
-    });
+    await scrollToTop(dialog);
     const paneTop = (await resultsPane(dialog).boundingBox())!.y;
     const postsTop = (await section(dialog, 'Posts').boundingBox())!.y;
     await resultsPane(dialog).evaluate((pane, by) => {
@@ -271,9 +273,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
       expect(await markedEntries(dialog, 'aria-current')).toEqual(['Organisations']);
     }).toPass();
 
-    await resultsPane(dialog).evaluate(pane => {
-      pane.scrollTop = 0;
-    });
+    await scrollToTop(dialog);
     await expect.poll(() => markedEntries(dialog, 'aria-current')).toEqual(['All']);
 
     await entry(dialog, 'Posts').click();
