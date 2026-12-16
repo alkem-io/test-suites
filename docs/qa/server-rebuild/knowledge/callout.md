@@ -2,7 +2,7 @@
 
 _What the platform does today for callouts: creating and framing them, their settings, publishing and closing, contributions, posts and comments, Forms, polls, reactions, the Contributors and Subspaces collections, transfer, deletion and reading: what it does, why, who may, and what is still to answer. The layout is the three-section one of `communications.md`: **1. Rules**, **2. Rights**, **3. Open questions**, with the evidence in an **Appendix**._
 
-_Open questions per owner: Product Lead 0 · Technical Lead 8 · Quality Lead 8 · Security Lead 1 · Architecture Lead 4. By state: 10 open · 11 with a suggested answer · 11 decided. Proof of the 77 rules: 45 proven by a test · 32 untested (Appendix A)._
+_Open questions per owner: Product Lead 1 · Technical Lead 8 · Quality Lead 8 · Security Lead 1 · Architecture Lead 4. By state: 11 open · 11 with a suggested answer · 11 decided. Proof of the 77 rules: 45 proven by a test · 32 untested (Appendix A)._
 
 _Whys of the 77 rules: 76 rest on a source or a product decision · 1 carry a technical draft for the Technical Lead (CAL-03) · 0 have none (—)._
 
@@ -51,7 +51,7 @@ _Whys of the 77 rules: 76 rest on a source or a product decision · 1 carry a te
 
 | ID | Rule | Why: business | Why: product | Why: technical | Decided by |
 |---|---|---|---|---|---|
-| CAL-19 | A draft callout can be read only by the Space's admins, its creator and platform roles with content access. Everyone else loses access until it is published. | Drafts are work in progress for admins (code comment); the client plan words it as "admins/leads" — F3. | — | — | Not decided: exists in the code; Product, 2026-11-20 (was F3): behaviour stays |
+| CAL-19 | A draft callout can be read only by the Space's admins, its creator and platform roles with content access. Everyone else loses access until it is published. On the new server a contribution can be in draft too, and such a draft stays readable to every lead and member **(open: Q-CAL-40)**. | Drafts are work in progress for admins (code comment); the client plan words it as "admins/leads" — F3. | — | — | Not decided: exists in the code; Product, 2026-11-20 (was F3): behaviour stays |
 | CAL-20 | Publishing records who published and when, adds an activity entry and, if the publisher asks for it, notifies members. Contributors and Subspaces callouts never notify. A knowledge-base callout creates neither activity nor notification. **(open: F16)** | Publishing is the moment members are told; collection widgets are passive displays (008 FR-004e, 013 FR-004c); migrated collection callouts were published silently (008 FR-028). | — | — | Spec 008 FR-004e, FR-028; spec 013 FR-004c |
 | CAL-21 | Unpublishing only hides the callout: contributions, comments and reactions stay. Publishing again records the publisher and date anew and can notify again. | Unpublish hides, it does not purge (client plan :582-585). | — | — | Client callouts test plan |
 | CAL-22 | Only Platform Content Full Access and Platform Resource Admin can change who published a callout and when. Every such change is audited. | Platform roles keep a narrow, audited content capability (027 A8, T038). | — | — | Spec 027 A8 |
@@ -237,13 +237,14 @@ _One section per role, so each owner reads only their own part. **To answer** li
 
 ### Product Lead
 
-[Product Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Strategy/Sub-circles/Product/Roles/Product%20Lead.md) · Strategy › Product (Simone); Denise decides on her behalf · 0 to answer, 1 also involved
+[Product Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Strategy/Sub-circles/Product/Roles/Product%20Lead.md) · Strategy › Product (Simone); Denise decides on her behalf · 1 to answer, 1 also involved
 
 **To answer**
 
 | ID | Area | Type | Question | Owner | Proposed answer | State |
 |---|---|---|---|---|---|---|
 | CONST | All | decision | 35 constants are blank in "product must rule?" (Appendix E). Which of them must product rule on? | Product Lead (Technical Lead and Security Lead rule on the engineering and access values) | Product, 2026-11-20: all fifteen Product Lead rows must be ruled on; server defaults and poll limits follow F15 and F13. The Technical and Security Lead rows are theirs to tick. | suggested |
+| Q-CAL-40 | Visibility | decision | May a contribution be in draft at all? The new server gives a contribution the same draft and published states as a callout: it can be created unpublished, and its author can take it back to draft (seen 2026-12-16 on server-go develop `4298429`). The old platform had no draft state for contributions, and the web client offers none. If it may: who reads a draft contribution? Today its author, the Space's admins and platform admins read it, and so do every lead and member of the Space; a non-member does not. If it may not: the server should refuse both calls on a contribution. | Product Lead | Quality Lead, 2026-12-16: a new feature that needs a product ruling; not a defect until ruled. For a draft callout the rule is CAL-19 (admins, creator, platform content roles). | open |
 
 **Also involved**
 
@@ -480,6 +481,7 @@ Read-only extraction against the code, the tests and the specs; nothing below co
 - **OQ3 — Polls have no live case.** Every poll rule is from code only; nothing has exercised voting, option limits or the closed-poll refusal against a server. They are all untested and head the gaps list.
 - **OQ4 — Harness admin credential set.** As in entitlements: which roles the `GLOBAL_ADMIN` persona holds decides whether some green cases prove the gate they appear to prove.
 - **OQ5 — Eight workspace specs cited from `agents-hq@origin/main`.** The local workspace clone is behind; specs 038r, 070, 076, 077, 080, 084a, 084s and 085 were read from the remote. Pull the clone and re-check the citations.
+- **Q-CAL-40 — A contribution can be in draft, and its draft is readable by every lead and member (CAL-19).** New server only: a contribution is a post under a post, so `createPost` without the publish flag leaves it in draft, and `setPostStatus(id, event: "unpublish")` by its author takes a published one back. Seen 2026-12-16 on server-go develop `4298429`, for a text and a whiteboard contribution: read by id and in the callout's list of contributions by the author, the Space admin, a platform admin, a lead and another member; not by a non-member. The activity feed keeps naming it to the same readers. The web client changes the state of callouts only, so no client user reaches this. Filed as alkem-io/server-go#287 and closed the same day by the Quality Lead: a product ruling comes first. Test: `callout/draft-visibility.it-spec.ts` pins the draft callout (CAL-19) and the readers who do read a draft contribution; the two cases for the lead and the other member are skipped until product rules. Ruling asked: may a contribution be in draft, and if so, who reads it?
 
 ### D. Test gaps
 
