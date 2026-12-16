@@ -190,9 +190,13 @@ export default defineConfig(
         // the Space sidebar's per-tab search find this run's names and no other
         // run's. Every case is @local-stack (Elasticsearch, which the test
         // cluster does not run), so the nightly excludes them all until it
-        // does; `test:local-stack` runs them ("Local stack — search").
+        // does; `test:local-stack` runs them ("Local stack — search"). us2:
+        // the overlay's category filters (workspace#147, client-web#10871).
         name: 'Search',
-        testMatch: ['/search/us1-global-and-sidebar-search.spec.ts'],
+        testMatch: [
+          '/search/us1-global-and-sidebar-search.spec.ts',
+          '/search/us2-category-filters.spec.ts',
+        ],
         // One fixture, one index rebuild, then five walks.
         tier: 'extended',
       }),
