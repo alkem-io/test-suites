@@ -153,12 +153,12 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   });
 
   // PRODUCT RULING P13 (confirmed 2026-12-14): polls start open, without votes.
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
+  // FIXED PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the capture copies the poll's status. The source poll was
   // CLOSED; the template's copy reads `content.status: "CLOSED"` (and `settings.status: "closed"`). The rule (TPL-19:
   // the template keeps the definition only; legacy asserted `status = OPEN` on the template's poll): no poll status
   // travels. No row in phoenix specs/000-domain-model/functional-changes.md signs the difference.
-  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
-  test.skip('the template content space holds the poll OPEN, whatever the status of the source poll', async () => {
+  // Filed as alkem-io/server-go#169. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('the template content space holds the poll OPEN, whatever the status of the source poll', async () => {
     const { poll } = await fixturePosts(template.body.id);
 
     expect(sourcePosts[names.poll].content.status).toBe('CLOSED');
@@ -176,12 +176,12 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   });
 
   // PRODUCT RULING P13 (confirmed 2026-12-14): "forms get fresh question ids".
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
+  // FIXED PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a captured Form keeps the ids of the source's questions and
   // options — the template's `responseDefaults.questions[].id` (and `options[].id`) equal the source's, and so do those
   // of a Form made from the template. The rule (TPL-19: "fresh ids for polls and form questions"; legacy asserted that
   // no id of the template Form is an id of the source Form): new ids. Poll options do get new ids. No ledger row.
-  // Issue: alkem-io/server-go#170 (filed 2026-12-14).
-  test.skip('the template Form carries none of the ids of the source Form', async () => {
+  // Filed as alkem-io/server-go#170. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('the template Form carries none of the ids of the source Form', async () => {
     const { form } = await fixturePosts(template.body.id);
 
     expect(formIds(sourcePosts[names.form]).length).toBeGreaterThan(R25_FORM_QUESTIONS.length);
@@ -198,6 +198,7 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open; "keep their open or closed state" was not chosen.
   // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
   // passed): the template's copy of a CLOSED Form is CLOSED — its policy reads `accept_new: false`.
+  // Issue: alkem-io/server-go#294 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
   test.skip('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
     const { closedForm } = await fixturePosts(template.body.id);
 
@@ -323,12 +324,12 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
   });
 
   // PRODUCT RULING P13 (confirmed 2026-12-14) confirms TPL-27: polls and forms start open.
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
+  // FIXED PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll made from a template arrives CLOSED when the poll the
   // template was made from was closed (`content.status: "CLOSED"`), and a vote on it answers VALIDATION. The rule
   // (TPL-27, 080 R25: "polls arrive open with no votes"): OPEN. Same on `applyTemplate(…, 'add')` and on a top-level
   // space made from the template (the copy of the template's poll, see the defect above).
-  // Issue: alkem-io/server-go#169 (filed 2026-12-14).
-  test.skip('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
+  // Filed as alkem-io/server-go#169. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('the poll of the new subspace is OPEN though the source poll was CLOSED, and takes a vote', async () => {
     const { poll } = await fixturePosts(created.id);
 
     expect(poll.content.status).toBe('OPEN');
@@ -339,6 +340,7 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
 
   // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open, also the one that was CLOSED in the source.
   // PHOENIX DEFECT against the ruling: the state travels with the template (see the template case above).
+  // Issue: alkem-io/server-go#294 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
   test.skip('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
     const { closedForm } = await fixturePosts(created.id);
 

@@ -190,12 +190,12 @@ describe('Form lifecycle — SINGLE response mode under concurrency', () => {
     expect(await totalSeenByAdmin(form)).toBe(1);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9), the other side of the same handle collision: two DIFFERENT
+  // FIXED PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9), the other side of the same handle collision: two DIFFERENT
   // members who submit their first response at the same moment do not both succeed — one is refused CONFLICT (20
   // of 20 Forms on the local stack; with three members submitting, 31 of 90 members stored nothing). The limit is
   // per member (CAL-44), so both must be stored.
-  // Issue: alkem-io/server-go#203 (filed 2026-12-15).
-  test.skip('two members who submit at the same moment both store their response', async () => {
+  // Filed as alkem-io/server-go#203. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('two members who submit at the same moment both store their response', async () => {
     const shared = await newForm('single-two-members', { responseMode: SINGLE });
 
     const attempts = await Promise.all(
@@ -847,5 +847,27 @@ describe('Form lifecycle — an account deleted after responding', () => {
     expect(after).toBeDefined();
     expect(after?.createdBy).toBeNull();
     expect(after?.answers).toEqual(before?.answers);
+  });
+});
+
+// alkem-io/server-go#208 in part (server-go#277, release 88): "A form's title and description are stored trimmed, a
+// blank one as none; this is trimming only, no length limit." The length limits of #208 wait for a product decision.
+describe('a Form title and description are stored trimmed (server-go#208 in part)', () => {
+  test('spaces around the title and the description are dropped; the text between is kept', async () => {
+    const form = await createFormCallout(setId(), {
+      displayName: uniqueFormName(`trim-${uniqueId}`),
+      title: '  Sign  up here  ',
+      description: '\n  Tell us who you are  \n',
+    });
+
+    expect(form.title).toBe('Sign  up here');
+    expect(form.description).toBe('Tell us who you are');
+  });
+
+  test('a title and a description of spaces only are stored as none', async () => {
+    const form = await createFormCallout(setId(), { displayName: uniqueFormName(`blank-${uniqueId}`), title: '   ', description: ' \n ' });
+
+    expect(form.title ?? null).toBeNull();
+    expect(form.description ?? null).toBeNull();
   });
 });

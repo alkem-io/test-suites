@@ -290,13 +290,13 @@ describe('Calendar Events - Add to Calendar URLs', () => {
     expect(event?.icsDownloadUrl).toBeDefined();
   });
 
-  // PHOENIX DEFECT: setEvent accepts `location` (stored as profile.location.city, phoenix post_write.go:130) but the
+  // FIXED PHOENIX DEFECT: setEvent accepts `location` (stored as profile.location.city, phoenix post_write.go:130) but the
   // resolver never maps it back: EventContent.location is null and the Google link carries `location=` empty
   // (resolver/posts.go eventContent sets no Location). Sent setEvent(location:"Amsterdam, Netherlands") → read
   // content.location null, google url "...&location=".
   // Seen again 2026-12-08 on develop 78226a9: "expected '' to contain 'Amsterdam'".
-  // Issue: alkem-io/server-go#202 (filed 2026-12-15).
-  test.skip('should contain correct location in Google Calendar URL', async () => {
+  // Filed as alkem-io/server-go#202. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('should contain correct location in Google Calendar URL', async () => {
     const res = await getCalendarEventById(timedEventId);
     const event = res.data?.lookup?.calendarEvent;
 
@@ -389,12 +389,12 @@ describe('Calendar Events - ICS Download', () => {
     expect(ics.body).toContain('DTEND:20260810T100000Z');
   });
 
-  // PHOENIX DEFECT: the ICS file has no LOCATION line (phoenix internal/adapter/http/ics.go calendarFile writes UID,
+  // FIXED PHOENIX DEFECT: the ICS file has no LOCATION line (phoenix internal/adapter/http/ics.go calendarFile writes UID,
   // DTSTAMP, DTSTART, DTEND, SUMMARY, DESCRIPTION only), and the event location is not served back either (see the
   // Google URL case). EVT-21 requires the location.
   // Seen again 2026-12-08 on develop 78226a9: the file has no LOCATION line.
-  // Issue: alkem-io/server-go#202 (filed 2026-12-15).
-  test.skip('should contain location in ICS', async () => {
+  // Filed as alkem-io/server-go#202. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('should contain location in ICS', async () => {
     const ics = await downloadIcsFile(eventId, TestUser.SPACE_ADMIN);
     expect(ics.body).toMatch(/LOCATION:.*Berlin/);
   });

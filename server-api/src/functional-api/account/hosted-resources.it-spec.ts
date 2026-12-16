@@ -235,8 +235,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
   // rest stay skipped and still fail, each on its own assertion.
   describe('the profile view (ACC-08) — User.hosted / Organization.hosted', () => {
     // ACC-08: "hidden ones for the user"; a viewer who can see the account itself gets the full list.
-    // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-    test.skip('the owner of a user account sees their own PUBLIC, ACCOUNT and HIDDEN packs and VCs on their profile', async () => {
+    // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+    test('the owner of a user account sees their own PUBLIC, ACCOUNT and HIDDEN packs and VCs on their profile', async () => {
       const view = await profileView(host.actor);
       expect(view!.packs).toEqual(allPacks());
       expect(view!.agents).toEqual(allAgents());
@@ -255,9 +255,9 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
     });
 
     // ACC-07 + ACC-08: a viewer who gets the account gets the full list on the profile too.
-    // PHOENIX DEFECT (seen 2026-12-10 on Wave 4, 6194fc6, twice): the Users Admin gets one of the three VCs on the profile.
-    // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-    test.skip('a Platform Users Admin gets the full view of a user account on the profile, HIDDEN VC included', async () => {
+    // FIXED PHOENIX DEFECT (seen 2026-12-10 on Wave 4, 6194fc6, twice): the Users Admin gets one of the three VCs on the profile.
+    // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+    test('a Platform Users Admin gets the full view of a user account on the profile, HIDDEN VC included', async () => {
       const viewer = await platformUser('hosted-prof-ua', PlatformRole.USERS_ADMIN);
       const view = await profileView(viewer.actor);
       expect(view!.packs).toEqual(allPacks());
@@ -265,8 +265,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
     });
 
     // ACC-08: "Hubs are always listed." ACC-09: a hub card gives no way into its account.
-    // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-    test.skip('a hosted hub is listed for every signed-in viewer and offers no way into its account', async () => {
+    // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+    test('a hosted hub is listed for every signed-in viewer and offers no way into its account', async () => {
       const name = uid();
       const created = await createInnovationHub(admin.accountId, { displayName: name, subdomain: name }, TestUser.GLOBAL_ADMIN);
       hub = created.data!.createCatalogue.id;
@@ -309,8 +309,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
       });
 
       // ACC-08: "hidden ones for … the organisation's admins and owners".
-      // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-      test.skip('an organization admin gets the full view: the HIDDEN VC and pack are present and render', async () => {
+      // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+      test('an organization admin gets the full view: the HIDDEN VC and pack are present and render', async () => {
         const view = await profileView(org.admin.actor, org.id);
         expect(view!.packs).toEqual(sorted(Object.values(orgPacks)));
         expect(view!.agents).toEqual(sorted(Object.values(orgAgents)));
@@ -326,8 +326,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
       });
 
       // ACC-08: "public items for everyone".
-      // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-      test.skip('an unrelated registered user sees the PUBLIC pack and the HIDDEN hub only; the store-listed ACCOUNT VC stays hidden', async () => {
+      // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+      test('an unrelated registered user sees the PUBLIC pack and the HIDDEN hub only; the store-listed ACCOUNT VC stays hidden', async () => {
         const view = await profileView(stranger.actor, org.id);
         expect(view!.packs).toEqual([orgPacks.PUBLIC]);
         expect(view!.agents).toEqual([]);
@@ -335,8 +335,8 @@ describe('hostedResources — viewer-scoped hosted resources', () => {
       });
 
       // Runs last in this block: it takes the associate out of the organisation.
-      // Issue: alkem-io/server-go#214 (filed 2026-12-15).
-      test.skip('once the associate role is removed, the former associate sees the PUBLIC pack and the hub only', async () => {
+      // Filed as alkem-io/server-go#214. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+      test('once the associate role is removed, the former associate sees the PUBLIC pack and the hub only', async () => {
         // Control: as an associate the viewer still gets the account-level pack.
         expect((await profileView(associate.actor, org.id))!.packs).toContain(orgPacks.ACCOUNT);
 

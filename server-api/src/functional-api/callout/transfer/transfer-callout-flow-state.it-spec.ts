@@ -90,14 +90,14 @@ describe('Transfer callout - destination flow state matching', () => {
       expect(transfer.sourceState).not.toEqual(transfer.destStates[0]);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a callout on the L0 state "Knowledge" was sent with
+    // FIXED PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a callout on the L0 state "Knowledge" was sent with
     // `movePost(id, { parent: <another L0 space with the same four states> })`; the move succeeded and the callout
     // came back on "Home", the destination's first state. The rule (server#6021; legacy
     // callout.transfer.service.ts re-binds the flow state by name against the target, else the default) keeps the
     // matching state. Phoenix takes the first stage whenever the request names none (internal/app/post_write.go
     // postMovePlacement -> postStageChoice(choices, nil)); no FC row signs the difference.
-    // Issue: alkem-io/server-go#238 (filed 2026-12-15; product ruling of 2026-12-15: file).
-    test.skip('callout keeps its matching flow state', () => {
+    // Filed as alkem-io/server-go#238. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+    test('callout keeps its matching flow state', () => {
       expect(transfer.result.error, JSON.stringify(transfer.result.error)).toBeUndefined();
       expect(transfer.inDestination.state).toEqual(transfer.sourceState);
     });
@@ -160,12 +160,12 @@ describe('Transfer callout - destination flow state matching', () => {
       expect(transfer.inSource.found).toBe(false);
     });
 
-    // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a callout on the L1 state "Evaluate" was sent with
+    // FIXED PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a callout on the L1 state "Evaluate" was sent with
     // `movePost(id, { parent: <the L1 subspace of another L0, same five states> })`; the move succeeded and the
     // callout came back on "Explore", the destination's first state. The rule (server#6021, server#4970) keeps the
     // matching state — see the L0 -> L0 case above for the server code; no FC row signs the difference.
-    // Issue: alkem-io/server-go#238 (filed 2026-12-15; product ruling of 2026-12-15: file).
-    test.skip('callout keeps its matching flow state', () => {
+    // Filed as alkem-io/server-go#238. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+    test('callout keeps its matching flow state', () => {
       expect(transfer.result.error, JSON.stringify(transfer.result.error)).toBeUndefined();
       expect(transfer.inDestination.state).toEqual(transfer.sourceState);
     });
