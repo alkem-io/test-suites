@@ -3,6 +3,7 @@ import {
   ApiKeyScope,
   apply,
   assignPlan,
+  deletePost,
   createAgent,
   createInnovationHub,
   createInnovationPack,
@@ -174,6 +175,8 @@ const transferOf = (key: string, make: () => Promise<string>): PhoenixInvocation
 // ---------------------------------------------------------------- A12 / A13: plans
 /** Plans made for a file; what is left of them is deleted after it (`cleanupAdminCreated`). */
 const strayPlans = new Set<string>();
+/** Callouts A9.transferCallout made for one call; deleted after the file wherever the call left them. */
+const strayPosts = new Set<string>();
 const newPlan = async (scope: 'SPACE' | 'ACCOUNT') => {
   const plan = ok(await upsertPlan({ name: uid('prplan'), scope: scope as any, tier: 'qa', sortOrder: 99, enabled: true }, ADMIN), 'plan').upsertPlan;
   strayPlans.add(plan.id);
@@ -254,6 +257,8 @@ export const cleanupAdminCreated = async (): Promise<void> => {
   strayIdentities.clear();
   for (const id of strayPlans) await deletePlan(id, ADMIN);
   strayPlans.clear();
+  for (const id of strayPosts) await deletePost(id, ADMIN);
+  strayPosts.clear();
 };
 
 const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
@@ -648,6 +653,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
     call: async caller => {
       const board = await transferBoard();
       const callout = await newPost(board.from, 'Callout');
+      strayPosts.add(callout);
       return {
         target: { id: callout, actor: ADMIN, from: board.from, to: board.to } as Target,
         result: await movePost(callout, { parent: board.to }, caller),

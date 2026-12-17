@@ -45,7 +45,16 @@ beforeAll(async () => {
 
 // Removed the way the server removes an organisation: parked, data kept (SCRUB is not served yet).
 afterAll(async () => {
-  for (const id of ids()) await parkActor(id, ParkMode.Kept, TestUser.GLOBAL_ADMIN);
+  const failed: string[] = [];
+  for (const id of ids()) {
+    try {
+      const parked = await parkActor(id, ParkMode.Kept, TestUser.GLOBAL_ADMIN);
+      if (parked.error) failed.push(`${id}: ${JSON.stringify(parked.error)}`);
+    } catch (error) {
+      failed.push(`${id}: ${String(error)}`);
+    }
+  }
+  if (failed.length) throw new Error(`clean-up: organisations not parked:\n${failed.join('\n')}`);
 }, 120_000);
 
 /** The whole organisation list, page by page (forward). */
@@ -130,7 +139,8 @@ describe('Pagination - organization', () => {
 
       // Assert
       expect(filtered.error).toBeUndefined();
-      expect(filtered.data?.actors.edges).toHaveLength(first);
+      // A fresh stack may hold fewer organisations than the page asks for: the page is clamped to what exists.
+      expect(filtered.data?.actors.edges).toHaveLength(Math.min(first, (await wholeList()).length));
       expect(filtered.data?.actors.edges.map(e => e.node.id)).toEqual(unfiltered.data?.actors.edges.map(e => e.node.id));
     });
   });

@@ -35,6 +35,8 @@ let template: CapturedTemplate;
 const boardName = `src-board-${uid()}`;
 let sourceBoard: PostRead;
 let sourceColumns: Column[];
+/** The board inside the template's body space: what a space made from the template is copied from. */
+let templateBoard: PostRead;
 
 const columnsOf = (board: PostRead): Column[] => (board.content?.columns ?? []).map((c: Column) => ({ id: c.id, name: c.name }));
 const taskIdsOf = (board: PostRead): string[] => (board.content?.tasks ?? []).map((t: { id: string }) => t.id);
@@ -53,14 +55,20 @@ const addTask = async (board: string, displayName: string, column?: string) => {
   return res.data!.createPost.node.id as string;
 };
 
-/** A copy is a board (TSK-03, TSK-19): kind task_board, response kind task, a new post, the columns in order with new ids. */
-const expectBoardCopy = (copy: PostRead) => {
+/**
+ * A copy is a board (TSK-03, TSK-19): kind task_board, response kind task, a new post, the columns in order with new
+ * ids. `from` is the board the copy was made from (the live source for a capture, the template's own board for a
+ * space or post made from the template); the ids must differ from that board's and from the live source's.
+ */
+const expectBoardCopy = (copy: PostRead, from: PostRead = sourceBoard) => {
   expect(copy.contentKind).toBe(PostKind.TASK_BOARD);
   expect(copy.responseKind).toBe(PostKind.TASK);
-  expect(copy.id).not.toBe(sourceBoard.id);
   const columns = columnsOf(copy);
   expect(columns.map(c => c.name)).toEqual(sourceColumns.map(c => c.name));
-  for (const column of columns) expect(sourceColumns.map(c => c.id)).not.toContain(column.id);
+  for (const origin of new Set([from, sourceBoard])) {
+    expect(copy.id).not.toBe(origin.id);
+    for (const column of columns) expect(columnsOf(origin).map(c => c.id)).not.toContain(column.id);
+  }
 };
 
 beforeAll(async () => {
@@ -89,6 +97,7 @@ beforeAll(async () => {
   sourceBoard = (await postAs(boardId))!;
   sourceColumns = columnsOf(sourceBoard);
   template = await captureTemplate({ scope: space.id, kind: 'SPACE', source: source.id, displayName: `board-tpl-${uid()}` });
+  templateBoard = (await postsByName(template.body.id))[boardName];
 });
 
 describe('Space template with a Tasks board — the source and the template', () => {
@@ -104,7 +113,7 @@ describe('Space template with a Tasks board — the source and the template', ()
   test('the template body holds the board with the columns in order, new ids and no tasks (TPL-18, TPL-19)', async () => {
     const copy = await boardIn(template.body.id);
 
-    expectBoardCopy(copy);
+    expectBoardCopy(copy, sourceBoard);
     expect(taskIdsOf(copy)).toEqual([]);
   });
 });
@@ -120,7 +129,7 @@ describe('Space template with a Tasks board — a new Subspace from the template
   });
 
   test('holds the board: task_board, response kind task, a new post id, the columns in order with new ids', async () => {
-    expectBoardCopy(await boardIn(created));
+    expectBoardCopy(await boardIn(created), templateBoard);
   });
 
   test('the board holds no tasks (TSK-01 + TPL-19: a task is a contribution, a template keeps definitions only)', async () => {
@@ -142,7 +151,7 @@ describe('Space template with a Tasks board — a new top-level Space from the t
 
   test('holds the board: task_board, response kind task, a new post id, the columns in order with new ids, no tasks', async () => {
     expect(((await readSpace(created, ADMIN)).data!.node as any).parent).toBeNull();
-    expectBoardCopy(board);
+    expectBoardCopy(board, templateBoard);
     expect(taskIdsOf(board)).toEqual([]);
   });
 
@@ -159,16 +168,23 @@ describe('Space template with a Tasks board — a new top-level Space from the t
 describe('Space template with a Tasks board — applied to an existing Subspace', () => {
   test("applyTemplate(…, 'add') adds the board with the same shape and no tasks, and keeps what the target held", async () => {
     const target = await newSpace({ parent: space.id });
-    const before = Object.keys(await postsByName(target.id));
-    expect(before).not.toContain(boardName);
+    // A post of the target's own, so "keeps what the target held" checks a known post by its id.
+    const ownName = `target-own-${uid()}`;
+    const own = await createPost({ parent: target.id, displayName: ownName, publish: true } as any, ADMIN);
+    if (own.error) throw new Error(`createPost target post: ${JSON.stringify(own.error)}`);
+    const ownId = own.data!.createPost.node.id as string;
+    const before = await postsByName(target.id);
+    expect(Object.keys(before)).not.toContain(boardName);
+    expect(before[ownName]?.id).toBe(ownId);
 
     const result = await applyTemplate(target.id, template.id, 'add', ADMIN);
 
     expect(result.error, JSON.stringify(result.error)).toBeUndefined();
+    const after = await postsByName(target.id);
     const copy = await boardIn(target.id);
-    expectBoardCopy(copy);
+    expectBoardCopy(copy, templateBoard);
     expect(taskIdsOf(copy)).toEqual([]);
-    expect(Object.keys(await postsByName(target.id))).toEqual(expect.arrayContaining(before));
+    expect(after[ownName]?.id).toBe(ownId);
   });
 });
 
@@ -182,7 +198,7 @@ describe('A Tasks board saved on its own as a POST template (TSK-19, 042 FR-023)
   test('the template body is a board with the columns in order, new ids and no tasks', async () => {
     const body = (await postAs(postTemplate.body.id))!;
 
-    expectBoardCopy(body);
+    expectBoardCopy(body, sourceBoard);
     expect(taskIdsOf(body)).toEqual([]);
   });
 
@@ -195,7 +211,7 @@ describe('A Tasks board saved on its own as a POST template (TSK-19, 042 FR-023)
     );
     expect(res.error, JSON.stringify(res.error)).toBeUndefined();
     const board = (await postAs(res.data!.createPost.node.id))!;
-    expectBoardCopy(board);
+    expectBoardCopy(board, (await postAs(postTemplate.body.id))!);
     expect(taskIdsOf(board)).toEqual([]);
 
     const taskId = await addTask(board.id, `task-on-copy-${uid()}`);
