@@ -215,18 +215,21 @@ export const commentBox = (scope: Page | Locator): Locator =>
 
 /**
  * One comment of the thread, found by its author's name (the comment card's
- * accessible name) and its text. Scoped to `main` so a toast cannot match.
+ * accessible name) and its text. Given a page it is scoped to `main`, so a
+ * toast cannot match; given a locator (a post's dialog), to that.
  */
 export const commentByAuthor = (
-  page: Page,
+  scope: Page | Locator,
   authorName: string,
   text: string
-): Locator =>
-  page
-    .getByRole('main')
+): Locator => {
+  const page = 'goto' in scope ? scope : scope.page();
+  const root = 'goto' in scope ? scope.getByRole('main') : scope;
+  return root
     .getByRole('listitem')
     .filter({ has: page.getByLabel(authorName, { exact: true }) })
     .filter({ hasText: text });
+};
 
 /**
  * Starts waiting for the browser's next Matrix message send (Phoenix comments
