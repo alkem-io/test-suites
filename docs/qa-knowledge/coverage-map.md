@@ -5,6 +5,21 @@ absent. Date each row and name the branch searched. Update in place rather
 than appending duplicate rows for the same area — correct a stale row if
 reality contradicts it.
 
+## Mentions in the Matrix form (workspace#145, test-suites#824)
+
+_Searched 2026-12-17 on `feat/145-unified-mentions` (test-suites `origin/develop` `72a81d48`), against server-go dev stack and client-web `develop` `8bb53e097` (includes client-web#10885). Plan: `client-web/src/functional-e2e/mentions/mentions-test-plan.md`._
+
+| Area | Status | Evidence |
+|---|---|---|
+| A mention picked in a post comment / a group chat is stored in the Matrix form (`body` `@Name`, `matrix.to` pill, `m.mentions`) | Full (live) | `mentions/unified-mentions.spec.ts` M-1, M-2 |
+| An Element-form mention shows as a chip with the actor's current name; a typed `@Name` without `m.mentions` stays text | Full (live) | M-3, M-4 |
+| One mention notification per channel (in-app and email) for a comment; none for a conversation | Full (live), settle on an event | M-5 |
+| Room mentions (`m.mentions.room`) | Uncovered: open product decision (client-web parses it, renders nothing) | plan › Not covered |
+| Edits, replies, duplicate mentions, markup names, rule 6, undeclared anchors | Unit-tested in client-web#10885 only | plan › Not covered |
+| Mentions in a forum discussion | Uncovered: E5-1 is skipped (its "@" list offered nobody); not retried with a full-name prefix search | `forum-discussions/us2-mention-in-comment.spec.ts` E5-1 (skipped) |
+
+**Search again with:** `rg -n "m\.mentions|formatted_body|mentionChip|pickMention" client-web/src server-api/src`.
+
 ## Organisation e2e on server-go — what runs, what is a placeholder (test-suites#799)
 
 _Inventoried 2026-12-10 on `qa/799-org-port` (test-suites `origin/develop` `27f5430`), against server-go `8483734` and client-web `65fec90`. Plan: `client-web/src/functional-e2e/organization-server-go-port/organization-server-go-port-test-plan.md`. The rows in the older organisation sections below (081, 090, 062, 083, …) describe legacy-server runs._
