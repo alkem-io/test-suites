@@ -423,12 +423,99 @@ const wellKnownInvocation: PhoenixInvocation = {
 };
 
 /**
- * A11: of the operational machinery Phoenix serves one command through `ops`: `reindex` (PLATFORM_OPERATIONS_ADMIN). Its
- * positive is `exclusive` in the table (it rebuilds the search index) and does not run here; the control for these
- * refusals was a single probe on 2026-12-08 (develop d455e66): an operations-admin is answered
- * `{ command: "reindex", ok: false }` with an audit entry on a stack without search, every other role FORBIDDEN.
+ * A11: the operational machinery Phoenix serves through `ops(command, args)` — internal/app/ops.go `OpsService.Run`, read
+ * and run 2026-12-16 on develop efbd39c. Every command below checks PLATFORM_OPERATIONS_ADMIN on the platform, and every
+ * refusal is FORBIDDEN at `ops`. `Run` validates the args BEFORE the privilege check, so a refusal sends valid args (an
+ * invalid one would be a VALIDATION, not the gate).
+ *  - `reindex`: rebuilds the search index. Its positive is exclusive. The control for its refusals was a single probe on
+ *    2026-12-08 (develop d455e66): an operations-admin is answered `{ command: "reindex", ok: false }` with an audit
+ *    entry on a stack without search.
+ *  - `refresh-avatars { profileId }` (adminUpdateContributorAvatars): re-imports ONE actor's avatar from the identity
+ *    provider's picture (`profileId` is the actor's id). A user made for the case has no avatar file and no provider
+ *    picture, so it is answered `{ profileId, fileId: null, status: "source_absent" }` and audited: the positive changes
+ *    nothing beyond that user and runs here.
+ *  - `refresh-geo`, no args (adminUpdateGeoLocationData): queues a geocoding fact for every profile location that needs
+ *    one, platform-wide; answered `{ enabled, queued }` (nothing is queued when geocoding is off). Exclusive positive.
+ *  - `prune-notifications`, no args (adminInAppNotificationsPrune): deletes, for every recipient, the in-app
+ *    notifications older than the retention period or beyond the per-recipient cap; answered with the two removal
+ *    counts. Destructive and platform-wide: exclusive positive (see exclusive/destructive-positives.it-spec.ts).
  */
-const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
+const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok output auditEntryId } }';
+type OpsResult = { command: string; ok: boolean; output: Record<string, unknown> | null; auditEntryId: string };
+const opsOf = (call: PhoenixCall): OpsResult => (call.result.data as { ops: OpsResult }).ops;
+
+/** The audit entry `ops` answered with, read back as this run's Platform Audit Reader. */
+const opsAuditEntry = async (auditEntryId: string, initiator: string) => {
+  const reader = { email: inject('platformRoles').emails.PLATFORM_AUDIT_READER! };
+  const read = await readAuditEntries({ initiator, category: 'platform_operations', first: 20 }, reader);
+  if (read.error) throw new Error(`audit read: ${JSON.stringify(read.error)}`);
+  return read.data.auditEntries.edges.map(edge => edge.node as { id: string; action: string; outcome?: string | null; subjectId?: string | null; payload: unknown }).find(entry => entry.id === auditEntryId);
+};
+
+type OpsTarget = { id: string; actor: GraphqlActor; initiator: string };
+const opsInvocation = (command: string, args?: (target: string) => Record<string, unknown>): PhoenixInvocation => ({
+  gate: 'ops',
+  call: async (caller, fresh) => {
+    // refresh-avatars acts on one actor: a user made for the case (a positive gets its own, the refusals share one).
+    const target = args ? (await targetFor(`ops:${command}`, [], fresh)).id : '';
+    const initiator = fresh ? callerId(caller) : '';
+    return {
+      target: { id: target, actor: TestUser.GLOBAL_ADMIN, initiator } as OpsTarget,
+      result: await execute(OPS, { command, args: args?.(target) }, caller),
+    };
+  },
+});
+
+/** A positive: the command answers its own name with ok, and the receipt is an audit entry by the caller. */
+const expectOpsReceipt = async (call: PhoenixCall, command: string) => {
+  const ops = opsOf(call);
+  expect(ops).toMatchObject({ command, ok: true });
+  const recorded = await opsAuditEntry(ops.auditEntryId, (call.target as OpsTarget).initiator);
+  expect(recorded).toMatchObject({ action: command, outcome: 'completed' });
+  return { ops, recorded: recorded! };
+};
+
+const refreshAvatarsInvocation: PhoenixInvocation = {
+  ...opsInvocation('refresh-avatars', profileId => ({ profileId })),
+  verify: async call => {
+    const { ops, recorded } = await expectOpsReceipt(call, 'refresh-avatars');
+    expect(ops.output).toEqual({ profileId: call.target!.id, fileId: null, status: 'source_absent' });
+    expect(recorded.subjectId).toBe(call.target!.id);
+  },
+};
+
+/** refresh-geo's verify is used by the exclusive project only (its positive is exclusive). */
+const refreshGeoInvocation: PhoenixInvocation = {
+  ...opsInvocation('refresh-geo'),
+  verify: async call => {
+    const { ops, recorded } = await expectOpsReceipt(call, 'refresh-geo');
+    const output = ops.output as { enabled: boolean; queued: number };
+    expect(output).toEqual({ enabled: expect.any(Boolean), queued: expect.any(Number) });
+    if (!output.enabled) expect(output.queued).toBe(0);
+    expect(recorded.payload).toEqual(output);
+  },
+};
+
+/**
+ * OPS-23 (admin-operations.md; retention values ruled by Product 2026-11-20): pruning deletes the rows older than the
+ * retention period, then each user's rows beyond the cap, and reports both counts. What the API can observe is the
+ * report: two whole, non-negative counts, recorded in the audit entry of the same transaction. The two deletion halves
+ * are not asserted, for an engineering reason: a row cannot be aged through the API, and the inbox read and the 60 s
+ * server sweep apply the same cap, so a count made for the case would race the sweep.
+ */
+const pruneNotificationsInvocation: PhoenixInvocation = {
+  ...opsInvocation('prune-notifications'),
+  verify: async call => {
+    const { ops, recorded } = await expectOpsReceipt(call, 'prune-notifications');
+    const output = ops.output as Record<string, number>;
+    expect(Object.keys(output).sort()).toEqual(['removedCountExceedingUserLimit', 'removedCountOutsideRetentionPeriod']);
+    for (const count of Object.values(output)) {
+      expect(Number.isInteger(count)).toBe(true);
+      expect(count).toBeGreaterThanOrEqual(0);
+    }
+    expect(recorded.payload).toEqual(output);
+  },
+};
 
 /**
  * A16: reading across spaces, observed as the legacy oracle did — the CONTENT of a private space the caller is no member
@@ -521,6 +608,10 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
     gate: 'ops',
     call: async caller => ({ result: await execute(OPS, { command: 'reindex' }, caller) }),
   },
+  'A11.adminUpdateContributorAvatars': refreshAvatarsInvocation,
+  'A11.adminUpdateGeoLocationData': refreshGeoInvocation,
+  // Refusals only: the positive is exclusive and, there, skipped (see exclusive/destructive-positives.it-spec.ts).
+  'A11.adminInAppNotificationsPrune': pruneNotificationsInvocation,
 
   'A16.createPlatformRolesAccess': {
     gate: 'spacePosts',
@@ -617,15 +708,15 @@ export const PHOENIX_INVOCATIONS: Record<string, PhoenixInvocation> = {
 export const GROUP_GAPS: Record<CapabilityGroupId, string> = {
   A1: 'Assign / revoke run (setPlatformRoles). PHOENIX GAP: grantCredentialToActor / revokeCredentialFromActor — there is no generic credential mutation; the nearest surface, setRoles(<platform id>, <user>, ["support"]), answers VALIDATION "invalid" to every caller, the admin persona included, so there is no gate to test. (setPlatformRole(actor, role, held), new on d455e66, is a second assignment surface with the same gate; the table has no row for it.)',
   A2: "Both user and organisation rows run (setPlatformRoles on the actor's id).",
-  A3: 'PHOENIX GAP, all ten rows: no authorization-policy or licence reset mutation in the schema, and ops(command) serves "reindex", "delete-identity" and "outbox-replay" only (any other command: VALIDATION). Phoenix evaluates live grants; there are no stored policies to reset.',
+  A3: 'PHOENIX GAP, all ten rows: no authorization-policy or licence reset mutation in the schema, and no ops command resets them either (ops serves reindex, delete-identity, refresh-avatars, refresh-geo, repair-file-references, outbox-replay and prune-notifications; any other command: VALIDATION — internal/app/ops.go, 2026-12-16 on develop efbd39c). Phoenix evaluates live grants; there are no stored policies to reset.',
   A4: 'adminUserEmailChange runs (adminChangeEmail). PHOENIX GAP: adminUserEmailChangeDriftResolve — no drift-resolve mutation or ops command.',
   A5: 'All five rows run: deleteUser (parkActor SCRUB), adminUserAccountDelete (parkActor KEPT), adminIdentityDeleteKratosIdentity (ops "delete-identity"), mcpApiKeys (User.apiKeys) and adminRevokeMcpApiKey (revokeApiKey).',
   A6: 'Both rows run (createOrganization, parkActor SCRUB); see ORG_DELETE in phoenix-invocations-admin.ts for the cells that differ.',
   A7: "Pack, hub, createTemplate, createTemplateFromSpace (createTemplate(kind SPACE, source)), updateTemplate, deleteTemplate and updateCallout (a template of kind POST) run on an organisation's library. PHOENIX GAP: createTemplateFromContentSpace — a template has no separate content space, createTemplate(source) is the one capture; updateTemplateFromSpace — updateTemplate takes no source (about, tags, settings, init only).",
   A8: 'All six rows run: deleteCallout / deleteContribution (deletePost), deleteInnovationPack / deleteInnovationHub (deleteCatalogue), deleteSpace (deleteSpace(id), served since develop 3f4861a; every cell deletes or is refused a space made for it) and updateCalloutPublishInfo (setPostPublisher(id, publishedBy, publishedAt) under UPDATE_CALLOUT_PUBLISHER). The last two were PHOENIX GAPs on 2026-12-08 (develop d455e66); written and first run 2026-12-14 on develop 3f4861a, all 28 cells with the verdict of the table.',
-  A9: 'The six space moves (moveSpace), the four transfers (transfer), convertVirtualContributorToUseKnowledgeBase (convertAgentKnowledge) and moveContributionToCallout (movePost to another callout of the same space) run. PHOENIX GAP: transferCallout — movePost to a parent in another space answers UNAVAILABLE to the admin persona too.',
+  A9: 'All thirteen rows run: the six space moves (moveSpace), the four transfers (transfer), convertVirtualContributorToUseKnowledgeBase (convertAgentKnowledge), moveContributionToCallout (movePost to another callout of the same space) and transferCallout (movePost to another space; answered UNAVAILABLE to everyone on 2026-12-08, served since — written and first run 2026-12-16 on develop efbd39c).',
   A10: 'All six rows run: the settings as setAttribute(platform, "core", "platform_settings") and setPlatformWellKnownVirtualContributor. PHOENIX GAP inside the group: the e-mail blacklist and the well-known mapping have no read field (their positives are verified through the audit trail, see the comments above).',
-  A11: 'adminSearchIngestFromScratch runs as ops("reindex") (refusals only here; its positive is exclusive). PHOENIX GAP, the other fourteen rows: ops serves "reindex", "delete-identity" and "outbox-replay" only, and the schema has no mutation for collection clean-up, assistant capabilities, notification prune, avatars, geo data, memo / whiteboard migration, template-file repair, bodies of knowledge or Matrix housekeeping.',
+  A11: 'Four rows run through ops (internal/app/ops.go, read 2026-12-16 on develop efbd39c): adminSearchIngestFromScratch as "reindex", adminUpdateContributorAvatars as "refresh-avatars" (both halves here), adminUpdateGeoLocationData as "refresh-geo" and adminInAppNotificationsPrune as "prune-notifications" (refusals here; their platform-wide positives are exclusive). PHOENIX GAP, the other eleven rows: no ops command and no mutation for collection clean-up, assistant capabilities, memo / whiteboard migration, bodies of knowledge or Matrix housekeeping. adminRepairTemplateFiles stays a gap too: "repair-file-references" is not its replacement — it has no dry run, writes platform-wide over every file-carrying row and reports counts per carrier kind (see templates/template-file-repair/template-file-repair.it-spec.ts).',
   A12: 'Assign and revoke run on an account and on a PUBLIC space (a License Manager is answered NOT_FOUND on a space it cannot read — seen 2026-12-07, not ruled on). PHOENIX GAP: updateBaselineLicensePlanOnAccount — an account has no baseline plan; plan.graphql offers upsertPlan / deletePlan / assignPlan / revokePlan only.',
   A13: 'Create, update and delete of a plan run (upsertPlan / deletePlan). PHOENIX GAP, the three credential-rule rows: no licence-policy mutation; the nearest thing, Plan.autoAssignTo, is one more field of upsertPlan and so already behind the gate the three plan rows test.',
   A14: 'Runs as setSpaceStatus(space, demo): the legacy visibility (active / demo / archived) is the space status.',
