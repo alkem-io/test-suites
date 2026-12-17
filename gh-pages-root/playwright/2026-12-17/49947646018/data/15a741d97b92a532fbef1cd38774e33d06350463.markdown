@@ -1,0 +1,346 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - generic: L
+                            - generic: l0-whole-day-crud-179-0cce2
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 99 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: SA
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=1]: l0-whole-day-crud-179-0cce2
+                      - generic:
+                        - paragraph: A home to go from here to there, together!
+              - generic:
+                - generic:
+                  - generic:
+                    - navigation:
+                      - generic:
+                        - tablist:
+                          - tab [selected]: Home
+                          - tab: Community
+                          - tab: Subspaces
+                          - tab: Knowledge
+                        - generic:
+                          - generic:
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - button:
+                              - img
+                            - link:
+                              - /url: /whole-day-crud-179-0cce2/settings
+                              - img
+                  - generic:
+                    - generic:
+                      - navigation:
+                        - generic:
+                          - generic:
+                            - paragraph: Space Lead
+                            - list:
+                              - listitem:
+                                - link:
+                                  - /url: /user/admin-alkemio
+                                  - generic:
+                                    - generic:
+                                      - generic: AA
+                                    - generic:
+                                      - paragraph: admin alkemio
+                          - button:
+                            - generic: Edit description
+                            - img
+                        - button:
+                          - img
+                          - generic: About this Space
+                        - button:
+                          - img
+                          - text: Add Post
+                        - generic:
+                          - generic:
+                            - img
+                            - searchbox
+                        - generic:
+                          - generic:
+                            - generic:
+                              - heading [level=3]: Events
+                              - img
+                            - button:
+                              - img
+                          - list:
+                            - listitem:
+                              - button: CRUD Shrink 1797472548638Jul 20
+                            - listitem:
+                              - button: CRUD Widen 1797472555484Aug 10
+                            - listitem:
+                              - button: CRUD Create 1797472536748Dec 3
+                          - button: Show calendar
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - generic:
+                                  - paragraph: 🔍 A journey of discovery! Gather insights through research and observation.
+                      - region:
+                        - generic:
+                          - generic:
+                            - generic:
+                              - generic:
+                                - link:
+                                  - /url: "#"
+                                  - generic: Open 👋 Welcome to your space!
+                                - generic:
+                                  - link:
+                                    - /url: /user/admin-alkemio
+                                    - generic:
+                                      - generic: a
+                                  - generic:
+                                    - generic:
+                                      - link:
+                                        - /url: /user/admin-alkemio
+                                        - text: admin alkemio
+                                      - generic: • Today
+                                - generic:
+                                  - button:
+                                    - img
+                              - generic:
+                                - heading [level=3]:
+                                  - link:
+                                    - /url: "#"
+                                    - text: 👋 Welcome to your space!
+                                - generic:
+                                  - generic:
+                                    - generic:
+                                      - generic:
+                                        - paragraph: An empty space for you to configure!.
+                              - generic:
+                                - generic:
+                                  - generic:
+                                    - button:
+                                      - img
+                                      - img
+                                      - generic: 0 Comments
+                                    - generic:
+                                      - generic:
+                                        - button:
+                                          - img
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Events" [ref=e2]:
+    - heading "Events" [level=2] [ref=e6]
+    - generic [ref=e8]:
+      - generic [ref=e11]:
+        - navigation "Navigation bar" [ref=e12]:
+          - button "Previous month" [active] [ref=e13] [cursor=pointer]:
+            - img
+          - button "Next month" [ref=e14] [cursor=pointer]:
+            - img
+        - generic [ref=e15]:
+          - status [ref=e17]: December 2026
+          - grid "December 2026" [ref=e18]:
+            - rowgroup [ref=e19]:
+              - row [ref=e20]:
+                - columnheader [ref=e21]: Su
+                - columnheader [ref=e22]: Mo
+                - columnheader [ref=e23]: Tu
+                - columnheader [ref=e24]: We
+                - columnheader [ref=e25]: Th
+                - columnheader [ref=e26]: Fr
+                - columnheader [ref=e27]: Sa
+            - rowgroup [ref=e28]:
+              - row "Sunday, November 29th, 2026 Monday, November 30th, 2026 Tuesday, December 1st, 2026 Wednesday, December 2nd, 2026 Thursday, December 3rd, 2026 Friday, December 4th, 2026 Saturday, December 5th, 2026" [ref=e29]:
+                - gridcell "Sunday, November 29th, 2026" [ref=e30]:
+                  - button "Sunday, November 29th, 2026" [ref=e31] [cursor=pointer]: "29"
+                - gridcell "Monday, November 30th, 2026" [ref=e32]:
+                  - button "Monday, November 30th, 2026" [ref=e33] [cursor=pointer]: "30"
+                - gridcell "Tuesday, December 1st, 2026" [ref=e34]:
+                  - button "Tuesday, December 1st, 2026" [ref=e35] [cursor=pointer]: "1"
+                - gridcell "Wednesday, December 2nd, 2026" [ref=e36]:
+                  - button "Wednesday, December 2nd, 2026" [ref=e37] [cursor=pointer]: "2"
+                - gridcell "Thursday, December 3rd, 2026" [ref=e38]:
+                  - button "Thursday, December 3rd, 2026" [ref=e39] [cursor=pointer]: "3"
+                - gridcell "Friday, December 4th, 2026" [ref=e40]:
+                  - button "Friday, December 4th, 2026" [ref=e41] [cursor=pointer]: "4"
+                - gridcell "Saturday, December 5th, 2026" [ref=e42]:
+                  - button "Saturday, December 5th, 2026" [ref=e43] [cursor=pointer]: "5"
+              - row "Sunday, December 6th, 2026 Monday, December 7th, 2026 Tuesday, December 8th, 2026 Wednesday, December 9th, 2026 Thursday, December 10th, 2026 Friday, December 11th, 2026 Saturday, December 12th, 2026" [ref=e44]:
+                - gridcell "Sunday, December 6th, 2026" [ref=e45]:
+                  - button "Sunday, December 6th, 2026" [ref=e46] [cursor=pointer]: "6"
+                - gridcell "Monday, December 7th, 2026" [ref=e47]:
+                  - button "Monday, December 7th, 2026" [ref=e48] [cursor=pointer]: "7"
+                - gridcell "Tuesday, December 8th, 2026" [ref=e49]:
+                  - button "Tuesday, December 8th, 2026" [ref=e50] [cursor=pointer]: "8"
+                - gridcell "Wednesday, December 9th, 2026" [ref=e51]:
+                  - button "Wednesday, December 9th, 2026" [ref=e52] [cursor=pointer]: "9"
+                - gridcell "Thursday, December 10th, 2026" [ref=e53]:
+                  - button "Thursday, December 10th, 2026" [ref=e54] [cursor=pointer]: "10"
+                - gridcell "Friday, December 11th, 2026" [ref=e55]:
+                  - button "Friday, December 11th, 2026" [ref=e56] [cursor=pointer]: "11"
+                - gridcell "Saturday, December 12th, 2026" [ref=e57]:
+                  - button "Saturday, December 12th, 2026" [ref=e58] [cursor=pointer]: "12"
+              - row "Sunday, December 13th, 2026 Monday, December 14th, 2026 Tuesday, December 15th, 2026 Wednesday, December 16th, 2026 Thursday, December 17th, 2026 Friday, December 18th, 2026 Saturday, December 19th, 2026" [ref=e59]:
+                - gridcell "Sunday, December 13th, 2026" [ref=e60]:
+                  - button "Sunday, December 13th, 2026" [ref=e61] [cursor=pointer]: "13"
+                - gridcell "Monday, December 14th, 2026" [ref=e62]:
+                  - button "Monday, December 14th, 2026" [ref=e63] [cursor=pointer]: "14"
+                - gridcell "Tuesday, December 15th, 2026" [ref=e64]:
+                  - button "Tuesday, December 15th, 2026" [ref=e65] [cursor=pointer]: "15"
+                - gridcell "Wednesday, December 16th, 2026" [ref=e66]:
+                  - button "Wednesday, December 16th, 2026" [ref=e67] [cursor=pointer]: "16"
+                - gridcell "Thursday, December 17th, 2026" [ref=e68]:
+                  - button "Thursday, December 17th, 2026" [ref=e69] [cursor=pointer]: "17"
+                - gridcell "Friday, December 18th, 2026" [ref=e70]:
+                  - button "Friday, December 18th, 2026" [ref=e71] [cursor=pointer]: "18"
+                - gridcell "Saturday, December 19th, 2026" [ref=e72]:
+                  - button "Saturday, December 19th, 2026" [ref=e73] [cursor=pointer]: "19"
+              - row "Sunday, December 20th, 2026 Monday, December 21st, 2026 Tuesday, December 22nd, 2026 Wednesday, December 23rd, 2026 Thursday, December 24th, 2026 Friday, December 25th, 2026 Saturday, December 26th, 2026" [ref=e74]:
+                - gridcell "Sunday, December 20th, 2026" [ref=e75]:
+                  - button "Sunday, December 20th, 2026" [ref=e76] [cursor=pointer]: "20"
+                - gridcell "Monday, December 21st, 2026" [ref=e77]:
+                  - button "Monday, December 21st, 2026" [ref=e78] [cursor=pointer]: "21"
+                - gridcell "Tuesday, December 22nd, 2026" [ref=e79]:
+                  - button "Tuesday, December 22nd, 2026" [ref=e80] [cursor=pointer]: "22"
+                - gridcell "Wednesday, December 23rd, 2026" [ref=e81]:
+                  - button "Wednesday, December 23rd, 2026" [ref=e82] [cursor=pointer]: "23"
+                - gridcell "Thursday, December 24th, 2026" [ref=e83]:
+                  - button "Thursday, December 24th, 2026" [ref=e84] [cursor=pointer]: "24"
+                - gridcell "Friday, December 25th, 2026" [ref=e85]:
+                  - button "Friday, December 25th, 2026" [ref=e86] [cursor=pointer]: "25"
+                - gridcell "Saturday, December 26th, 2026" [ref=e87]:
+                  - button "Saturday, December 26th, 2026" [ref=e88] [cursor=pointer]: "26"
+              - row "Sunday, December 27th, 2026 Monday, December 28th, 2026 Tuesday, December 29th, 2026 Wednesday, December 30th, 2026 Thursday, December 31st, 2026 Friday, January 1st, 2027 Saturday, January 2nd, 2027" [ref=e89]:
+                - gridcell "Sunday, December 27th, 2026" [ref=e90]:
+                  - button "Sunday, December 27th, 2026" [ref=e91] [cursor=pointer]: "27"
+                - gridcell "Monday, December 28th, 2026" [ref=e92]:
+                  - button "Monday, December 28th, 2026" [ref=e93] [cursor=pointer]: "28"
+                - gridcell "Tuesday, December 29th, 2026" [ref=e94]:
+                  - button "Tuesday, December 29th, 2026" [ref=e95] [cursor=pointer]: "29"
+                - gridcell "Wednesday, December 30th, 2026" [ref=e96]:
+                  - button "Wednesday, December 30th, 2026" [ref=e97] [cursor=pointer]: "30"
+                - gridcell "Thursday, December 31st, 2026" [ref=e98]:
+                  - button "Thursday, December 31st, 2026" [ref=e99] [cursor=pointer]: "31"
+                - gridcell "Friday, January 1st, 2027" [ref=e100]:
+                  - button "Friday, January 1st, 2027" [ref=e101] [cursor=pointer]: "1"
+                - gridcell "Saturday, January 2nd, 2027" [ref=e102]:
+                  - button "Saturday, January 2nd, 2027" [ref=e103] [cursor=pointer]: "2"
+      - generic [ref=e104]:
+        - generic [ref=e105]:
+          - button "Add event" [ref=e106] [cursor=pointer]:
+            - img
+          - button "Export upcoming events to ICS" [ref=e107] [cursor=pointer]:
+            - img
+        - generic [ref=e111]:
+          - button "July 20th, 2027 CRUD Shrink 1797472548638 Whole day • Event Read more →" [ref=e112] [cursor=pointer]:
+            - generic [ref=e113]:
+              - img "July 20th, 2027" [ref=e114]:
+                - generic [ref=e115]: Jul
+                - generic [ref=e116]: "20"
+              - generic [ref=e117]:
+                - heading "CRUD Shrink 1797472548638" [level=3] [ref=e118]
+                - generic [ref=e119]: Whole day • Event
+            - generic [ref=e121]: Read more →
+          - button "August 10th, 2027 – August 13th, 2027 CRUD Widen 1797472555484 Whole day • Event Read more →" [ref=e122] [cursor=pointer]:
+            - generic [ref=e123]:
+              - img "August 10th, 2027 – August 13th, 2027" [ref=e124]:
+                - generic [ref=e125]: Aug
+                - generic [ref=e126]: "10"
+              - generic [ref=e127]:
+                - heading "CRUD Widen 1797472555484" [level=3] [ref=e128]
+                - generic [ref=e129]: Whole day • Event
+            - generic [ref=e131]: Read more →
+          - button "December 3rd, 2027 – December 4th, 2027 CRUD Create 1797472536748 Whole day • Event Read more →" [ref=e132] [cursor=pointer]:
+            - generic [ref=e133]:
+              - img "December 3rd, 2027 – December 4th, 2027" [ref=e134]:
+                - generic [ref=e135]: Dec
+                - generic [ref=e136]: "3"
+              - generic [ref=e137]:
+                - heading "CRUD Create 1797472536748" [level=3] [ref=e138]
+                - generic [ref=e139]: Whole day • Event
+            - generic [ref=e141]: Read more →
+          - button "December 3rd, 2027 – December 5th, 2027 CRUD Roundtrip 1797472542062 Whole day • Event Read more →" [ref=e142] [cursor=pointer]:
+            - generic [ref=e143]:
+              - img "December 3rd, 2027 – December 5th, 2027" [ref=e144]:
+                - generic [ref=e145]: Dec
+                - generic [ref=e146]: "3"
+              - generic [ref=e147]:
+                - heading "CRUD Roundtrip 1797472542062" [level=3] [ref=e148]
+                - generic [ref=e149]: Whole day • Event
+            - generic [ref=e151]: Read more →
+    - button "Cancel" [ref=e152] [cursor=pointer]:
+      - img
+```
