@@ -119,7 +119,7 @@ Built uncommitted on `qa/w2-journey-8` (= #700 rebased on `develop`). New lib fu
 
 ## US2 — category filters (workspace#147, client-web#10871)
 
-> **Status:** Built, not yet run live · **Depth:** standard (read-only surface; the risk is a long section blocking another category, and counts that are not totals) · **Source:** agents-hq `specs/147-search-category-filters/` (spec US1–US3, FR-012, SC-001/002/004; operator decisions D1–D8), issue [client-web#10871](https://github.com/alkem-io/client-web/issues/10871) · **Spec:** `us2-category-filters.spec.ts`
+> **Status:** Built; run live on an isolated local stack on 2026-12-16 and 2026-12-17 (red on client-web `develop`, green twice on the feature branch) · **Depth:** standard (read-only surface; the risk is a long section blocking another category, and counts that are not totals) · **Source:** agents-hq `specs/147-search-category-filters/` (spec US1–US3, FR-012, SC-001/002/004; operator decisions D1–D8), issue [client-web#10871](https://github.com/alkem-io/client-web/issues/10871) · **Spec:** `us2-category-filters.spec.ts`
 
 The overlay's category sidebar becomes filters: an All entry first (the sum of the counts, selected on open), a category shows only its section, the selected filter (`aria-pressed`) and the section in view (`aria-current`, desktop only) are two markers, a section loads automatically up to three more pages and then offers Load more, and Users and Organisations are counted from their own typed totals.
 
@@ -152,7 +152,7 @@ The viewer is the global admin, read-only (the oracle is counts and filtering, n
 - 6 organisations `SF <word> organisation NN` (`createTestOrganization`, as the global admin);
 - one PUBLIC Space (`TestScenarioFactory`) whose names do **not** carry the word, with 24 published posts `SF <word> post NN` in its first tab.
 
-Users and organisations are seeded first, the posts last. Every count oracle counts only what this run seeded with `word`; parked actors of earlier runs keep their data and carry other words. `afterAll` (also after a failed `beforeAll`; each step best effort and logged) removes the Space tree and parks every seeded organisation and user (`parkActor`, KEPT — it also removes the user's sign-in identity and sessions). The page's `SearchOverlay` requests are recorded (`variables.input`) for SF-2.
+Users and organisations are seeded first, the posts last. Every count oracle counts only what this run seeded with `word`; parked actors of earlier runs keep their data and carry other words. `afterAll` (also after a failed `beforeAll`; each step best effort and logged) parks every seeded organisation and user; the Space and its 24 posts stay, because client-web runs leave Space deletion off (`TestScenarioFactory.deleteSpacesOnCleanUp`, see `teardownScenario`), and the run word keeps them out of later runs' counts. Parking is `parkActor` (KEPT — it also removes the user's sign-in identity and sessions). The page's `SearchOverlay` requests are recorded (`variables.input`) for SF-2.
 
 ### Scenario → test mapping
 

@@ -177,7 +177,9 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
   // Runs after a failed beforeAll too; every step is attempted.
   test.afterAll(async () => {
     await bestEffort('close the viewer', async () => viewer?.close());
-    await bestEffort('remove the Space', () => teardownScenario(space));
+    // The Space and its posts stay: client-web runs leave Space deletion off (see teardownScenario). The run word keeps
+    // them out of every later run's counts.
+    await bestEffort('tear the scenario down', () => teardownScenario(space));
     for (const id of [...organisationIds, ...userIds]) {
       await bestEffort(`park ${id}`, async () => must(await parkActor(id, TestUser.GLOBAL_ADMIN), `parkActor(${id})`));
     }
@@ -217,6 +219,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
 
     await entry(dialog, 'Users').click();
     await expect(shownSections(dialog)).toHaveCount(1);
+    // The window opens after the first selection: until then the All view may still load Posts pages of its own.
     const sinceUsers = overlayInputs.length;
     for (let i = 0; i < 3; i++) await entry(dialog, 'Users').click();
     await expect(shownSections(dialog)).toHaveCount(1);
