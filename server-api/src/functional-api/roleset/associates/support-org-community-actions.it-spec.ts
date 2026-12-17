@@ -17,7 +17,7 @@ import { newOrganization, personIn, rolesOn, type Org } from '../_support/organi
 
 const CATEGORY = 'organization_administration';
 
-type Row = { action: string; outcome: string | null; initiator: string | undefined; subject: string | null; payload: any };
+type Row = { action: string; outcome: string | null; initiator: string | undefined; initiatorRole: string | null; subject: string | null; correlationId: string | null; payload: any };
 
 describe('Audit trail of an organisation\'s people', () => {
   let org: Org;
@@ -29,7 +29,7 @@ describe('Audit trail of an organisation\'s people', () => {
     return res.data!.auditEntries.edges
       .map(e => e.node)
       .filter(n => (n.payload as any)?.resource === org.id)
-      .map(n => ({ action: n.action, outcome: n.outcome ?? null, initiator: (n.initiator as any)?.id, subject: (n as any).subjectId ?? null, payload: n.payload }));
+      .map(n => ({ action: n.action, outcome: n.outcome ?? null, initiator: (n.initiator as any)?.id, initiatorRole: n.initiatorRole ?? null, subject: (n as any).subjectId ?? null, correlationId: n.correlationId ?? null, payload: n.payload }));
   };
 
   beforeAll(async () => {
@@ -110,8 +110,9 @@ describe('Audit trail of an organisation\'s people', () => {
     expect((await respondToRequest(sent.request!.id, RequestEvent.ACCEPT, user.actor)).error).toBeUndefined();
 
     const rows = await rowsAbout(user.id);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every(r => r.initiator === support.id)).toBe(true);
     expect(rows.map(r => r.action).sort()).toEqual(['accept_membership_invitation', 'send_membership_invitation']);
+    expect(rows.every(r => r.initiator === support.id)).toBe(true);
+    expect(rows.every(r => r.initiatorRole === 'platform_support')).toBe(true);
+    expect(rows.every(r => r.correlationId === sent.request!.id)).toBe(true);
   });
 });
