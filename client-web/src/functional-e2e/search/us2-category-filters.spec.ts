@@ -89,6 +89,29 @@ const resubmit = async (dialog: Locator): Promise<void> => {
   await searchTerm(dialog, word);
 };
 
+/** Every sidebar entry's count for this run's fixture. */
+const COUNTS: Record<Entry, number> = {
+  All: POSTS + USERS + ORGANISATIONS,
+  Spaces: 0,
+  Posts: POSTS,
+  Responses: 0,
+  Users: USERS,
+  Organisations: ORGANISATIONS,
+};
+
+/**
+ * Searches again until every entry reads its total: contributor indexing may lag the readiness signal. Each case that
+ * counts users or organisations calls it after its own first assertion, so none depends on an earlier case.
+ */
+const settleTotals = async (dialog: Locator): Promise<void> => {
+  await expect(async () => {
+    await resubmit(dialog);
+    await expect(categoryNav(dialog).getByRole('button')).toHaveText(
+      ENTRIES.map(label => new RegExp(`^${label}\\s*${COUNTS[label]}$`))
+    );
+  }).toPass();
+};
+
 /** From /home (unscoped): opens the overlay and searches the run word. */
 const openResults = async (page: Page): Promise<Locator> => {
   await page.goto(`${baseUrl}/home`);
@@ -193,21 +216,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
     );
     await expect.poll(() => markedEntries(dialog, 'aria-pressed')).toEqual(['All']);
 
-    // Contributor indexing may lag the readiness signal: search again until the totals settle.
-    const counts: Record<Entry, number> = {
-      All: POSTS + USERS + ORGANISATIONS,
-      Spaces: 0,
-      Posts: POSTS,
-      Responses: 0,
-      Users: USERS,
-      Organisations: ORGANISATIONS,
-    };
-    await expect(async () => {
-      await resubmit(dialog);
-      await expect(categoryNav(dialog).getByRole('button')).toHaveText(
-        ENTRIES.map(label => new RegExp(`^${label}\\s*${counts[label]}$`))
-      );
-    }).toPass();
+    await settleTotals(dialog);
     await expect(entry(dialog, 'Spaces')).toBeDisabled();
     await expect(entry(dialog, 'Responses')).toBeDisabled();
     await expect(entry(dialog, 'Users')).toBeEnabled();
@@ -218,6 +227,9 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
     const dialog = await openResults(viewer!.page);
 
     await entry(dialog, 'Users').click();
+    await expect(shownSections(dialog)).toHaveCount(1);
+    // The filter is kept across the new search, so Users stays the only section.
+    await settleTotals(dialog);
     await expect(shownSections(dialog)).toHaveCount(1);
     // The window opens after the first selection: until then the All view may still load Posts pages of its own.
     const sinceUsers = overlayInputs.length;
@@ -248,6 +260,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
 
     await expect(entry(dialog, 'All')).toHaveAttribute('aria-pressed', 'true');
     await expect(entry(dialog, 'All')).toHaveAttribute('aria-current', 'true');
+    await settleTotals(dialog);
 
     // Reach the auto-load bound first, so nothing grows without a scroll event during the marker checks.
     await expect(async () => {
@@ -312,6 +325,7 @@ test.describe('Search category filters', { tag: '@local-stack' }, () => {
 
       await expect(pills.first()).toHaveText(/^All\s*\d+$/);
       await expect.poll(() => markedEntries(dialog, 'aria-pressed')).toEqual(['All']);
+      await settleTotals(dialog);
 
       await entry(dialog, 'Organisations').click();
       await expect(shownSections(dialog)).toHaveCount(1);

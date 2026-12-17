@@ -130,7 +130,7 @@ cd client-web && PW_BROWSER=chromium UI_HEADLESS=true PW_WORKERS=1 pnpm exec pla
 ```
 
 - **Needs a search backend** wired to server-go (`ELASTICSEARCH_URL`); `@local-stack`, so the nightly `Search` project lists the file and runs nothing until the test cluster has one.
-- **No ingest.** server-go indexes asynchronously and no lib search read exists for it, so `beforeAll` waits through the UI on signals the develop client shows too (so a red-proof run on develop reaches every case): the Posts entry reads 24 and at least one Users or Organisations card carries the run word, re-submitting the search each attempt. The All count is not part of the wait (develop has no All).
+- **No ingest.** server-go indexes asynchronously and no lib search read exists for it, so `beforeAll` waits through the UI on signals the develop client shows too (so a red-proof run on develop reaches every case): the Posts entry reads 24 and at least one Users or Organisations card carries the run word, re-submitting the search each attempt. The All count is not part of the wait (develop has no All). Contributor indexing can lag that signal, so SF-1, SF-2, SF-3 and SF-5 each search again until every sidebar entry reads its total (`settleTotals`), after their own first assertion: no case depends on an earlier one, and the red-proof failures on develop stay where they were.
 - **Default mode, one worker** (`e2e-conventions.md` §2): the cases share one `beforeAll` fixture per worker; a failed case restarts the worker, which seeds again under a new run word, so every later case still reaches its own assertion.
 
 ### Risk
