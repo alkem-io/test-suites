@@ -1,316 +1,267 @@
- 
-import { PhoenixErrorCode } from '@alkemio/tests-lib';
-import { paginatedOrganization as pageOrganizations } from './pagination.request.params';
-// PHOENIX GAP: Phoenix cannot create (or delete) organizations yet (lib/README.md "Scenario"; no createOrganization
-// in phoenix/internal/adapter/graphql/schema/*.graphql), so the five fixture organizations this file pages over
-// cannot exist and the whole file is skipped with its case titles kept. The organization list itself is served
-// (`actors(filter: { types: ["organization"] })`, readable anonymously — PAG-11) — see `paginatedOrganization`.
-const phoenixGap = async (..._args: any[]): Promise<any> => {
-  throw new Error('PHOENIX GAP: Phoenix cannot create organizations');
-};
-const createOrganization = phoenixGap;
-const deleteOrganization = phoenixGap;
-const getOrganizationData = phoenixGap;
-const paginatedOrganization = phoenixGap;
+import { createOrganization, parkActor, ParkMode, PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { organizationAlone, paginatedOrganization, type PagedOrganization } from './pagination.request.params';
 
-let organizationDataConf: any[] = [];
+/**
+ * Paging the organisation list on Phoenix (pagination.md PAG-01, PAG-02, PAG-04, PAG-05, PAG-08, PAG-09, PAG-11,
+ * PAG-19): the `actors` directory narrowed to organisations, a forward-only Relay connection (`first`/`after`).
+ *
+ * The legacy cases counted the six organisations of a clean database. Phoenix's stack is shared and long-lived, so
+ * the cases run over five run-unique organisations this file creates (`createOrganization`, as the admin persona, in
+ * order, so their place in the creation order is known), and the unfiltered cases compare a page with the start of
+ * the whole list read page by page (PAG-04: creation order; F9: pin the order and the exact set).
+ *
+ * PAG-09 (Product, 2026-11-20) is one search box over several fields: "organisations on display name, name id, contact
+ * email, domain and website". The only text filter the directory takes is `terms`
+ * (internal/adapter/graphql/schema/actors.graphql ActorFilter), so every filter row sends `terms`, and each fixture
+ * field carries its own run-unique marker that no other field holds: a row passes only if that field is searched.
+ */
+const token = `pg${UniqueIDGenerator.getID().replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
+/** The marker of one field of one fixture organisation (index 0..4). */
+const marker = (field: 'ni' | 'web' | 'mail' | 'dom', i: number) => `${token}${field}${i + 1}`;
+/** One text that sits in the handle of the fifth organisation and in the website of the fourth, and nowhere else. */
+const SHARED = `${token}either`;
 
-const legacySetup = async () => {
-  organizationDataConf = [
-    {
-      orgName: 'org1-dn',
-      orgNameId: 'org1-ni',
-      legalEntityName: 'org1-legal',
-      domain: 'org1-domain',
-      website: 'org1-website',
-      contactEmail: 'org1-email@test.io',
-    },
-    {
-      orgName: 'org2-dn',
-      orgNameId: 'org2-ni',
-      legalEntityName: 'org2-legal',
-      domain: 'org2-domain',
-      website: 'org2-website',
-      contactEmail: 'org2-email@test.io',
-    },
-    {
-      orgName: 'org3-dn',
-      orgNameId: 'org3-ni',
-      legalEntityName: 'org3-legal',
-      domain: 'org3-domain',
-      website: 'org3-website',
-      contactEmail: 'org3-email@test.io',
-    },
-    {
-      orgName: 'org4-dn',
-      orgNameId: 'org4-ni',
-      legalEntityName: 'org4-legal',
-      domain: 'org4-domain',
-      website: 'org4-website',
-      contactEmail: 'org4-email@test.io',
-    },
-    {
-      orgName: 'org5-dn',
-      orgNameId: 'org5-ni',
-      legalEntityName: 'org5-legal',
-      domain: 'org5-domain',
-      website: 'org5-website',
-      contactEmail: 'org5-email@test.io',
-    },
-  ];
+let fixture: PagedOrganization[] = [];
+const ids = () => fixture.map(o => o.id);
 
-  for (const config of organizationDataConf) {
-    await createOrganization(
-      config.orgName,
-      config.orgNameId,
-      config.legalEntityName,
-      config.domain,
-      config.website,
-      config.contactEmail
+beforeAll(async () => {
+  fixture = [];
+  for (let i = 0; i < 5; i++) {
+    const created = await createOrganization(
+      {
+        displayName: `Org${i + 1} ${token}`,
+        legalName: `org${i + 1}-legal`,
+        domain: `${marker('dom', i)}.example.org`,
+        website: `https://${i === 3 ? SHARED : marker('web', i)}.example.org`,
+        contactEmail: `${marker('mail', i)}@example.org`,
+        handle: i === 4 ? `${SHARED}-${marker('ni', i)}` : marker('ni', i),
+      },
+      TestUser.GLOBAL_ADMIN
     );
+    if (created.error || !created.data) throw new Error(`set-up: organization ${i + 1}: ${JSON.stringify(created.error)}`);
+    fixture.push({ id: created.data.createOrganization.node.id });
+  }
+}, 300_000);
+
+// Removed the way the server removes an organisation: parked, data kept (SCRUB is not served yet).
+afterAll(async () => {
+  for (const id of ids()) await parkActor(id, ParkMode.Kept, TestUser.GLOBAL_ADMIN);
+}, 120_000);
+
+/** The whole organisation list, page by page (forward). */
+const wholeList = async (): Promise<string[]> => {
+  const all: string[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await paginatedOrganization({ first: 100, after });
+    expect(page.error).toBeUndefined();
+    const connection = page.data!.actors;
+    all.push(...connection.edges.map(e => e.node.id));
+    if (!connection.pageInfo.hasNextPage) return all;
+    after = connection.pageInfo.endCursor ?? undefined;
   }
 };
-const legacyTeardown = async () => {
-  for (const config of organizationDataConf) {
-    await deleteOrganization(config.orgNameId);
-  }
-};
 
-// In order the tests to work, the state of the DB must be clean
-
-// PHOENIX GAP: no organization creation (see the note at the top).
-describe.skip('Pagination - organization', () => {
-  beforeAll(legacySetup);
-  afterAll(legacyTeardown);
-
+describe('Pagination - organization', () => {
+  // PAG-19: an item on a page is the same object as the one read on its own.
   test('query filtered organization and verify data', async () => {
     // Act
-
-    const requestPagination = await paginatedOrganization({
-      first: 2,
-      filter: { nameID: 'eco1host' },
-    });
-    const requestOrganization = await getOrganizationData('eco1host');
+    const requestPagination = await paginatedOrganization({ first: 2, filter: { terms: `org1 ${token}` } });
+    const pageOrganization = requestPagination.data?.actors.edges[0]?.node;
+    const requestOrganization = await organizationAlone(ids()[0]);
 
     // Assert
-    expect(
-      requestPagination?.data?.organizationsPaginated.organization[0]
-    ).toEqual(requestOrganization?.data?.organization);
+    expect(requestPagination.error).toBeUndefined();
+    expect(requestPagination.data?.actors.edges.map(e => e.node.id)).toEqual([ids()[0]]);
+    expect(pageOrganization).toEqual(requestOrganization.data?.node);
   });
 
   describe('Pagination with filter', () => {
-    // Arrange
-
+    // PAG-09: a filter keeps every item containing the typed text in one of its fields, ignoring capitals.
+    // `expected` are fixture indexes, in creation order.
     test.each`
-      first | filter                                          | result1                 | result2                 | organizationsCount
-      ${1}  | ${{ displayName: 'org1' }}                      | ${'org1-email@test.io'} | ${'org1-email@test.io'} | ${1}
-      ${2}  | ${{ contactEmail: 'email@test.io' }}            | ${'org1-email@test.io'} | ${'org2-email@test.io'} | ${2}
-      ${11} | ${{ website: 'org' }}                           | ${'org1-email@test.io'} | ${'org2-email@test.io'} | ${5}
-      ${17} | ${{ nameID: 'org5', website: 'org4-website' }}  | ${'org4-email@test.io'} | ${'org5-email@test.io'} | ${2}
-      ${7}  | ${{ nameID: '', domain: '', contactEmail: '' }} | ${'org1-email@test.io'} | ${'org2-email@test.io'} | ${6}
-      ${2}  | ${{ nameID: '', domain: '', contactEmail: '' }} | ${''}                   | ${'org1-email@test.io'} | ${2}
+      first | field                             | terms                                  | expected
+      ${1}  | ${'display name'}                 | ${() => `ORG1 ${token}`}               | ${[0]}
     `(
-      'Quering: "$first" with filter: "$filter", returns organizations: "$result1","$result2", and organizationsCount: "$organizationsCount" ',
-      async ({ first, filter, result1, result2, organizationsCount }) => {
+      'Quering: "$first" with a text in the $field, returns the fixture organizations $expected',
+      async ({ first, terms, expected }) => {
         // Act
-        const request = await paginatedOrganization({
-          first: first,
-          filter: filter,
-        });
-        const organizationData =
-          request?.data?.organizationsPaginated.organization;
+        const request = await paginatedOrganization({ first, filter: { terms: terms() } });
 
         // Assert
-        expect(organizationData).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              contactEmail: result1,
-            }),
-          ])
-        );
-        expect(organizationData).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              contactEmail: result2,
-            }),
-          ])
-        );
-        expect(organizationData).toHaveLength(organizationsCount);
+        expect(request.error).toBeUndefined();
+        expect(request.data?.actors.edges.map(e => e.node.id)).toEqual((expected as number[]).map(i => ids()[i]));
       }
     );
+
+    // PHOENIX DEFECT (seen 2026-12-16 on develop efbd39c): PAG-09 (Product, 2026-11-20) filters organisations on
+    // display name, name id, contact email, domain and website, but the directory's only text filter, `terms`, matches
+    // the display name alone (queries/actor_directory.sql DirectoryActors: `p.display_name ILIKE '%'||terms||'%'`; the
+    // admin listing, queries/actors.sql, matches display, first and last name). A text found only in the contact email,
+    // the website, the domain or the handle of a fixture organisation is answered an empty page (all four rows, run once
+    // unskipped on 2026-12-16). No ActorFilter key reaches those fields for an organisation. Not filed.
+    test.skip.each`
+      first | field                             | terms                          | expected
+      ${2}  | ${'contact email'}                | ${() => `${token}mail`}        | ${[0, 1]}
+      ${11} | ${'website'}                      | ${() => `${token}web`}         | ${[0, 1, 2, 4]}
+      ${17} | ${'handle of one, website of another'} | ${() => SHARED}           | ${[3, 4]}
+      ${13} | ${'domain'}                       | ${() => marker('dom', 2)}      | ${[2]}
+    `(
+      'Quering: "$first" with a text in the $field, returns the fixture organizations $expected',
+      async ({ first, terms, expected }) => {
+        // Act
+        const request = await paginatedOrganization({ first, filter: { terms: terms() } });
+
+        // Assert
+        expect(request.error).toBeUndefined();
+        expect(request.data?.actors.edges.map(e => e.node.id)).toEqual((expected as number[]).map(i => ids()[i]));
+      }
+    );
+
+    // PAG-09: an empty text keeps everything — the page is the same as the unfiltered one.
+    test.each`
+      first
+      ${7}
+      ${2}
+    `('Quering: "$first" with an empty text returns the unfiltered page', async ({ first }) => {
+      // Act
+      const filtered = await paginatedOrganization({ first, filter: { terms: '' } });
+      const unfiltered = await paginatedOrganization({ first });
+
+      // Assert
+      expect(filtered.error).toBeUndefined();
+      expect(filtered.data?.actors.edges).toHaveLength(first);
+      expect(filtered.data?.actors.edges.map(e => e.node.id)).toEqual(unfiltered.data?.actors.edges.map(e => e.node.id));
+    });
   });
 
   describe('Pagination without filter', () => {
-    // Arrange
+    // PAG-01, PAG-04: a page of the asked size is the start of the whole list, in creation order, and says whether more
+    // items follow. The fixture alone makes the list longer than 2; the longer pages are clamped to what exists.
     test.each`
-      first        | last         | result1                 | result2                 | organizationsCount
-      ${11}        | ${undefined} | ${'org1-email@test.io'} | ${'org2-email@test.io'} | ${6}
-      ${undefined} | ${17}        | ${'org3-email@test.io'} | ${'org4-email@test.io'} | ${6}
-      ${7}         | ${undefined} | ${'org4-email@test.io'} | ${'org5-email@test.io'} | ${6}
-      ${2}         | ${undefined} | ${''}                   | ${'org1-email@test.io'} | ${2}
-    `(
-      'Quering: first: "$first", last: "$last", returns organizations: "$result1","$result2", and organizationsCount: "$organizationsCount" ',
-      async ({ first, last, result1, result2, organizationsCount }) => {
-        // Act
-        const request = await paginatedOrganization({
-          first: first,
-          last: last,
-        });
-        const organizations =
-          request?.data?.organizationsPaginated.organization;
+      first
+      ${11}
+      ${7}
+      ${2}
+    `('Quering: first: "$first" and last: "undefined", returns the first $first organizations', async ({ first }) => {
+      // Act
+      const all = await wholeList();
+      const request = await paginatedOrganization({ first });
+      const page = request.data?.actors;
 
-        // Assert
-        expect(organizations).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              contactEmail: result1,
-            }),
-          ])
-        );
-        expect(organizations).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              contactEmail: result2,
-            }),
-          ])
-        );
-        expect(organizations).toHaveLength(organizationsCount);
-      }
-    );
+      // Assert
+      expect(request.error).toBeUndefined();
+      expect(page?.edges.map(e => e.node.id)).toEqual(all.slice(0, first));
+      expect(page?.pageInfo.hasPreviousPage).toBe(false);
+      expect(page?.pageInfo.hasNextPage).toBe(all.length > first);
+    });
+
+    // PHOENIX GAP: Phoenix's connections page forward only — `actors` declares `first`/`after`, no `last`/`before`
+    // (internal/adapter/graphql/schema/actors.graphql), so "the last N" cannot be asked for: a document with `last` is
+    // refused by GraphQL validation (the PAG-11 case below). Seen 2026-12-16 on develop efbd39c. PAG-06 (legacy defect
+    // F1) is moot.
+    test.skip('Quering: first: "undefined", last: "17", returns organizations: "org3-email@test.io","org4-email@test.io", and organizationsCount: "6" ', () => {});
   });
 
-  // Skip test due to bug: #3571
-  describe.skip('Pagination with cursors', () => {
+  // Legacy: skipped for bug #3571. Phoenix: the marker contract (PAG-05, PAG-08) over the five fixture organisations.
+  describe('Pagination with cursors', () => {
     // Arrange
     let startCursor = '';
     let endCursor = '';
+    const page = async (first: number, after: string) => {
+      const request = await paginatedOrganization({ first, after, filter: { terms: token } });
+      expect(request.error).toBeUndefined();
+      const data = request.data!.actors;
+      return { got: data.edges.map(e => e.node.id), pageInfo: data.pageInfo, edges: data.edges };
+    };
+
     beforeAll(async () => {
-      const request = await paginatedOrganization({
-        first: 2,
-      });
-      const returnedData = request?.data?.organizationsPaginated.pageInfo;
+      const request = await paginatedOrganization({ first: 2, filter: { terms: token } });
+      const returnedData = request.data?.actors.pageInfo;
       startCursor = returnedData?.startCursor ?? '';
       endCursor = returnedData?.endCursor ?? '';
+      expect(request.data?.actors.edges.map(e => e.node.id)).toEqual(ids().slice(0, 2));
     });
 
     test('query organization with parameter: first: "1", after = startCursor ', async () => {
-      // Act
-      const request = await paginatedOrganization({
-        first: 1,
-        after: startCursor,
-      });
-
-      expect(request?.data?.organizationsPaginated.pageInfo).toEqual(
+      const { got, pageInfo, edges } = await page(1, startCursor);
+      expect(got).toEqual([ids()[1]]);
+      expect(pageInfo).toEqual(
         expect.objectContaining({
-          endCursor: request?.data?.organizationsPaginated.pageInfo.endCursor,
           hasNextPage: true,
           hasPreviousPage: true,
-          startCursor:
-            request?.data?.organizationsPaginated.pageInfo.startCursor,
+          startCursor: edges[0].cursor,
+          endCursor: edges[0].cursor,
         })
       );
     });
 
     test('query organization with parameter: first: "2", after = startCursor ', async () => {
-      // Act
-      const request = await paginatedOrganization({
-        first: 2,
-        after: startCursor,
-      });
-      const returnedData = request?.data?.organizationsPaginated;
-
-      // Assert
-      expect(returnedData?.organization).toHaveLength(2);
-      expect(returnedData?.pageInfo).toEqual(
-        expect.objectContaining({
-          hasNextPage: true,
-          hasPreviousPage: true,
-        })
-      );
+      const { got, pageInfo } = await page(2, startCursor);
+      expect(got).toEqual(ids().slice(1, 3));
+      expect(pageInfo).toEqual(expect.objectContaining({ hasNextPage: true, hasPreviousPage: true }));
     });
 
     test('query organization with parameter: first: "1", after = endCursor ', async () => {
-      // Act
-      const request = await paginatedOrganization({
-        first: 1,
-        after: endCursor,
-      });
-      const returnedData = request?.data?.organizationsPaginated;
-
-      // Assert
-      expect(returnedData?.organization).toHaveLength(1);
-      expect(returnedData?.pageInfo).toEqual(
+      const { got, pageInfo, edges } = await page(1, endCursor);
+      expect(got).toEqual([ids()[2]]);
+      expect(pageInfo).toEqual(
         expect.objectContaining({
-          endCursor: returnedData?.pageInfo.endCursor,
           hasNextPage: true,
           hasPreviousPage: true,
-          startCursor: returnedData?.pageInfo.startCursor,
+          startCursor: edges[0].cursor,
+          endCursor: edges[0].cursor,
         })
       );
     });
 
     test('query organization with parameter: first: "2", after = endCursor ', async () => {
-      // Act
-      const request = await paginatedOrganization({
-        first: 2,
-        after: endCursor,
-      });
-      const returnedData = request?.data?.organizationsPaginated;
-
-      // Assert
-      expect(returnedData?.organization).toHaveLength(2);
-      expect(returnedData?.pageInfo).toEqual(
+      const { got, pageInfo, edges } = await page(2, endCursor);
+      expect(got).toEqual(ids().slice(2, 4));
+      expect(pageInfo).toEqual(
         expect.objectContaining({
-          endCursor: returnedData?.pageInfo.endCursor,
           hasNextPage: true,
           hasPreviousPage: true,
-          startCursor: returnedData?.pageInfo.startCursor,
+          startCursor: edges[0].cursor,
+          endCursor: edges[1].cursor,
         })
       );
     });
 
     test('query organization with parameter: first: "4", after = endCursor ', async () => {
-      // Act
-      const request = await paginatedOrganization({
-        first: 4,
-        after: endCursor,
-      });
-      const returnedData = request?.data?.organizationsPaginated;
-
-      // Assert
-      expect(returnedData?.organization).toHaveLength(4);
-      expect(returnedData?.pageInfo).toEqual(
+      // Only three fixture organisations follow the marker: the page is short and says nothing more follows.
+      const { got, pageInfo, edges } = await page(4, endCursor);
+      expect(got).toEqual(ids().slice(2));
+      expect(pageInfo).toEqual(
         expect.objectContaining({
-          endCursor: returnedData?.pageInfo.endCursor,
           hasNextPage: false,
           hasPreviousPage: true,
-          startCursor: returnedData?.pageInfo.startCursor,
+          startCursor: edges[0].cursor,
+          endCursor: edges[edges.length - 1].cursor,
         })
       );
     });
   });
 
   describe('Invalid pagination queries', () => {
-    // Arrange
+    // PAG-02: mixing directions, or a backward marker, is refused before any data is read. Phoenix declares no
+    // `last`/`before`, so every such document fails GraphQL validation: code VALIDATION, generic message (the legacy
+    // message texts are not part of the rule).
     test.each`
-      first        | last         | before                                    | after                                     | error
-      ${1}         | ${1}         | ${undefined}                              | ${undefined}                              | ${'Using both "first" and "last" parameters is discouraged.'}
-      ${1}         | ${undefined} | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'} | ${undefined}                              | ${'Cursor "before" requires having "last" parameter.'}
-      ${1}         | ${1}         | ${undefined}                              | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'} | ${'Using both "first" and "last" parameters is discouraged.'}
-      ${undefined} | ${1}         | ${undefined}                              | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'} | ${'Cursor "after" requires having "first" parameter.'}
+      first        | last         | before                                    | after
+      ${1}         | ${1}         | ${undefined}                              | ${undefined}
+      ${1}         | ${undefined} | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'} | ${undefined}
+      ${1}         | ${1}         | ${undefined}                              | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'}
+      ${undefined} | ${1}         | ${undefined}                              | ${'71010bea-e4bd-464d-ab05-30dc4bb00dcb'}
     `(
-      'Quering: first: "$first", last: "$last", before: "$before", after: "$after" returns error: "$error" ',
-      async ({ first, last, before, after, error }) => {
+      'Quering: first: "$first", last: "$last", before: "$before", after: "$after" returns error: "VALIDATION" ',
+      async ({ first, last, before, after }) => {
         // Act
-        const request = await paginatedOrganization({
-          first: first,
-          last: last,
-          before: before,
-          after: after,
-        });
+        const request = await paginatedOrganization({ first, last, before, after });
 
         // Assert
-        expect(request.error?.errors[0].message).toContain(error);
+        expect(request.data).toBeUndefined();
+        expect(request.error?.errors[0].code).toBe(PhoenixErrorCode.VALIDATION);
       }
     );
   });
@@ -319,11 +270,11 @@ describe.skip('Pagination - organization', () => {
 // PAG-11 (W3): anyone, signed in or not, can page the organisation list — provable without fixture organizations.
 describe('Pagination - organization (Phoenix)', () => {
   test('a visitor pages the organisation list', async () => {
-    const page = await pageOrganizations({ first: 2 }, 'anonymous');
+    const page = await paginatedOrganization({ first: 2 }, 'anonymous');
     expect(page.error).toBeUndefined();
     expect(page.data?.actors.pageInfo).toEqual(expect.objectContaining({ hasPreviousPage: false }));
     // Forward-only, like every Phoenix connection: `last` is refused by validation.
-    const backward = await pageOrganizations({ last: 2 }, 'anonymous');
+    const backward = await paginatedOrganization({ last: 2 }, 'anonymous');
     expect(backward.error?.errors[0].code).toBe(PhoenixErrorCode.VALIDATION);
   });
 });
