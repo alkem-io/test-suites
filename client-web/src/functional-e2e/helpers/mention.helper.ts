@@ -40,11 +40,16 @@ export const pickMention = async (
   await composer.pressSequentially(`@${search}`);
   const option = mentionOption(page, displayName);
   await expect(option, `the "@" list offers ${displayName}`).toBeVisible();
-  await expect(page.getByRole('listbox').getByRole('option'), 'the run-unique search offers one person').toHaveCount(1);
+  await expect(
+    page.getByRole('listbox').getByRole('option'),
+    'the run-unique search offers one person'
+  ).toHaveCount(1);
   await option.click();
   await expect(composer).toHaveValue(`@${displayName} `);
 };
 
 /** The rendered mention chip of `displayName` inside `scope` (a comment, a chat thread). */
-export const mentionChip = (scope: Page | Locator, displayName: string): Locator =>
-  scope.getByRole('link', { name: `@${displayName}`, exact: true });
+export const mentionChip = (
+  scope: Page | Locator,
+  displayName: string
+): Locator => scope.getByRole('link', { name: `@${displayName}`, exact: true });
