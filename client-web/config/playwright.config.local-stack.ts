@@ -73,13 +73,15 @@ export default defineConfig(
         capture: 'off',
       }),
       suite({
-        // Spaces search count (server#3700) and W2 journey 8 (global and
-        // sidebar search): need Elasticsearch, which the shared test cluster
-        // does not run; each file re-ingests it.
+        // Spaces search count (server#3700), W2 journey 8 (global and
+        // sidebar search) and the overlay's category filters (workspace#147):
+        // need Elasticsearch, which the shared test cluster does not run. The
+        // first two re-ingest it; us2 waits for server-go's own indexing.
         name: 'Local stack — search',
         testMatch: [
           '/explore-platform/explore-spaces-search-count.spec.ts',
           '/search/us1-global-and-sidebar-search.spec.ts',
+          '/search/us2-category-filters.spec.ts',
         ],
         tier: 'long',
       }),

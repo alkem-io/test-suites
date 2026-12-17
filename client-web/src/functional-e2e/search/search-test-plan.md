@@ -84,7 +84,7 @@ The run-unique oracle: `word` and `otherWord` come from `UniqueIDGenerator`, so 
 |---|---|---|
 | Tag-chip search, the 10-term request shape, burst debounce, `{{matches}}` literal, `N+` convergence | Planned as TC-04, TC-07…TC-09 in the sidebar-search plan; out of J8's oracle | `sidebar-search-test-plan.md` |
 | A private Space's content hidden from a non-member in search | Covered at API level by the visibility matrices | `search.it-spec.ts` |
-| Users and Organisations categories | Shared personas are not run-unique, so the "found / not found" oracle cannot be built on them without creating users | follow-up (disposable user) |
+| Users and Organisations categories | Shared personas are not run-unique, so the "found / not found" oracle cannot be built on them without creating users | built: SF-1 (`us2-category-filters.spec.ts`, throwaway users and organisations under a run-unique word) — section "US2 — category filters" below |
 | Search on the shared test cluster | No Elasticsearch there | ruling S-1 |
 | Whiteboard text not searchable | Known product defect server#6457 (SV-15) | sidebar-search manual run |
 
@@ -116,3 +116,89 @@ Built uncommitted on `qa/w2-journey-8` (= #700 rebased on `develop`). New lib fu
 | SB-2 | read-back without the tab filter (`searchInFlowStateFilter` dropped) | `postIdsFoundFor` `toEqual([last])`: received `[first, last]` |
 
 **Product observations.** No product defect found. The first red-proof run hit the overlapping-ingest race (server#6382) on the shared backend, which is why the retry exists; a later run hit one transient 502 while the server restarted, which the task wait now retries.
+
+## US2 — category filters (workspace#147, client-web#10871)
+
+> **Status:** Built; run live on an isolated local stack on 2026-12-16 and 2026-12-17 (red on client-web `develop`, green twice on the feature branch) · **Depth:** standard (read-only surface; the risk is a long section blocking another category, and counts that are not totals) · **Source:** agents-hq `specs/147-search-category-filters/` (spec US1–US3, FR-012, SC-001/002/004; operator decisions D1–D8), issue [client-web#10871](https://github.com/alkem-io/client-web/issues/10871) · **Spec:** `us2-category-filters.spec.ts`
+
+The overlay's category sidebar becomes filters: an All entry first (the sum of the counts, selected on open), a category shows only its section, the selected filter (`aria-pressed`) and the section in view (`aria-current`, desktop only) are two markers, a section loads automatically up to three more pages and then offers Load more, and Users and Organisations are counted from their own typed totals.
+
+```bash
+cd client-web && PW_BROWSER=chromium UI_HEADLESS=true PW_WORKERS=1 pnpm exec playwright test \
+  --config=config/playwright.config.local-stack.ts --project='Local stack — search' \
+  src/functional-e2e/search/us2-category-filters.spec.ts
+```
+
+- **Needs a search backend** wired to server-go (`ELASTICSEARCH_URL`); `@local-stack`, so the nightly `Search` project lists the file and runs nothing until the test cluster has one.
+- **No ingest.** server-go indexes asynchronously and no lib search read exists for it, so `beforeAll` waits through the UI on signals the develop client shows too (so a red-proof run on develop reaches every case): the Posts entry reads 24 and at least one Users or Organisations card carries the run word, re-submitting the search each attempt. The All count is not part of the wait (develop has no All). Contributor indexing can lag that signal, so SF-1, SF-2, SF-3 and SF-5 each search again until every sidebar entry reads its total (`settleTotals`), after their own first assertion: no case depends on an earlier one, and the red-proof failures on develop stay where they were.
+- **Default mode, one worker** (`e2e-conventions.md` §2): the cases share one `beforeAll` fixture per worker; a failed case restarts the worker, which seeds again under a new run word, so every later case still reaches its own assertion.
+
+### Risk
+
+| # | Risk (in user terms) | Likelihood | Impact | Level | Drives |
+|---|---|---|---|---|---|
+| R-a | A long section blocks reaching another category: selecting Users keeps loading posts and pushes Users away (#10871) | High (reproduced on develop) | High | **High** | SF-2 |
+| R-b | Users and Organisations show the hits loaded so far, not their totals: Organisations reads 0 and is disabled while it has results | High (reproduced on develop) | Medium | **Medium-High** | SF-1 |
+| R-c | The filter or a marker is wrong: All missing or not first, the selected entry not pressed, the in-view marker stuck or on the wrong entry | Medium | Medium | Medium | SF-1, SF-3, SF-5 |
+| R-d | Automatic loading is unbounded: a long section keeps loading on scroll and never offers Load more | Medium | Medium | Medium | SF-4, SF-3 (the bound as precondition) |
+
+Elevated-risk triggers: [ ] authorization/visibility · [x] cross-repo contract (the client reads server-go's typed contributor totals) · [ ] migration · [ ] breaking contract · [x] infra/config (a search backend the test cluster lacks) · [ ] data-destructive · [x] performance-sensitive (request volume).
+
+### Personas and data
+
+The viewer is the global admin, read-only (the oracle is counts and filtering, not visibility, which `server-api` covers); the overlay is opened from `/home`, unscoped. Per worker, `beforeAll` seeds under the run word `word = jfilt<uid>` (one token):
+
+- 5 throwaway users `<word> User NN` (`registerTestUser`);
+- 6 organisations `SF <word> organisation NN` (`createTestOrganization`, as the global admin);
+- one PUBLIC Space (`TestScenarioFactory`) whose names do **not** carry the word, with 24 published posts `SF <word> post NN` in its first tab.
+
+Users and organisations are seeded first, the posts last. Every count oracle counts only what this run seeded with `word`; parked actors of earlier runs keep their data and carry other words. `afterAll` (also after a failed `beforeAll`; each step best effort and logged) parks every seeded organisation and user; the Space and its 24 posts stay, because client-web runs leave Space deletion off (`TestScenarioFactory.deleteSpacesOnCleanUp`, see `teardownScenario`), and the run word keeps them out of later runs' counts. Parking is `parkActor` (KEPT — it also removes the user's sign-in identity and sessions). The page's `SearchOverlay` requests are recorded (`variables.input`) for SF-2.
+
+### Scenario → test mapping
+
+Techniques: **EP** equivalence partitions (selected / not selected; category with / without results) · **ST** state transition (All → category → All; top → mid → bottom → top) · **UC** use-case walk.
+
+| ID | Scenario (spec) | Technique | Oracle | Automated by |
+|---|---|---|---|---|
+| SF-1 | US1-AS1, SC-002 | EP | The `Result categories` navigation lists All, Spaces, Posts, Responses, Users, Organisations in that order; only All is `aria-pressed`; counts (in their own `toPass`, re-submitting the search) All 35, Spaces 0, Posts 24, Responses 0, Users 5, Organisations 6; Spaces and Responses disabled, Users and Organisations enabled | › SF-1 |
+| SF-2 | US1-AS2..AS4, SC-001 (#10871) | ST, UC | Users selected: only the `Users results` region; three more selections keep it so, and it ends with the 5 user cards; then zero `SearchOverlay` requests with a `COLLABORATION_TOOLS` / `FRAMINGS` cursor since the first selection. All: the Posts, Users and Organisations regions are back. Pane scrolled (`scrollTop > 0`, precondition), Organisations: only that region, `scrollTop` 0 | › SF-2 |
+| SF-3 | US2-AS1..AS3 | ST | At the top All carries `aria-pressed` and `aria-current`. With the auto-load bound reached (Posts 16, Users 5, Organisations 6), the Posts section's top 200px above the pane's: exactly the entry FR-004's rule gives from the regions' bounding boxes carries `aria-current`, All stays the only pressed entry. At the bottom: Organisations (the last, short section). Back at the top: All. Posts selected: Posts carries both | › SF-3 |
+| SF-4 | US3-AS1, US3-AS2 | ST | Posts selected, pane scrolled to its end repeatedly: a `Load more` button appears with exactly 16 cards; click → 20; click → 24 and no button | › SF-4 |
+| SF-5 | US1-AS6 (D8) | EP | Fresh context at 390x844: the first pill is All, the only pressed one; Organisations → only its region, that pill pressed; All → the three regions back, All pressed | › SF-5 |
+
+### Regression guards
+
+- **SF-1:** All missing, not first or not selected; Users / Organisations counted from loaded hits (Organisations 0 and disabled); All not the sum.
+- **SF-2:** the #10871 defect — a hidden long section still loads (its end marker reachable) while another category is selected; a filter that scrolls instead of filtering; a newly selected filter not opened at the top.
+- **SF-3:** the in-view marker driven by the selection, stuck on the first section, or never reaching a last section shorter than the pane; All losing its highlight while scrolling.
+- **SF-4:** automatic loading without a bound, or a bound with no way to continue.
+- **SF-5:** the pills not filtering, or All not first on a small screen.
+
+### Red-proof (filled by the Phase V run against client-web `develop`)
+
+Expected: every case passes the shared readiness wait and fails at its own first feature assertion. A case that fails in `beforeAll` invalidates the red-proof.
+
+| Case | Expected failure on develop | Observed |
+|---|---|---|
+| SF-1 | the first navigation entry is not All | failed at `categoryNav(dialog).getByRole('button')` `toHaveText([...])`: 5 entries received, no All |
+| SF-2 | after selecting Users, regions other than `Users results` are still shown (or Users is disabled — the count defect) | failed at `shownSections(dialog)` `toHaveCount(1)`: received 3 |
+| SF-3 | All has no `aria-pressed` | failed at `entry(dialog, 'All')` `toHaveAttribute('aria-pressed', 'true')`: element not found |
+| SF-4 | no `Load more` button appears | failed at `loadMore(dialog)` `toBeVisible()`: element not found |
+| SF-5 | the first pill is not All | failed at `pills.first()` `toHaveText(/^All\s*\d+$/)`: received `Spaces0` |
+
+Measured bucket split of the 24 posts (expected all in one server bucket): not measured directly. SF-4 reached exactly 16 cards and then `Load more` on both green runs, which only holds when the posts page as one bucket; on the verification seed of the same run the server answered the text posts as `COLLABORATION_TOOLS`.
+
+Run of 2026-12-16 on an isolated local stack: client-web `develop` 5 failed, each at its own assertion after the shared readiness wait; client-web `feat/147-search-category-filters` (420f194db) 5 passed, twice.
+
+### Not covered end to end
+
+| Scenario | Covered by instead |
+|---|---|
+| US1-AS5 (D7): the filter kept across a new search, a scope change and a type filter; All again after close and reopen | client-web T010 `'the selected filter survives a new search, a scope change and a type filter, and is All again after close and reopen'`; US1 verification walk AS5 |
+| US1-AS7: counts of a scoped search (server-go answers no scoped total, R-1) | client-web T002 scoped null totals; US1 verification walk AS7 |
+| US2-AS4 beyond the `aria-pressed` / `aria-current` attributes SF-3 asserts (the font weight: not colour alone) | client-web T010 `font-semibold` assertions; US2 verification walk AS4 |
+| US3-AS3 / SC-003: the auto-load bound in the All view, and no fourth automatic load | client-web T010 / T011; US3 verification walks AS1 and AS3 |
+| US3-AS4: when the bound restarts | client-web T011; US3 verification walk AS4 |
+| US3-AS5: a failed page | client-web T002 `'a failed users page is reported once and not asked again'`, the existing content-bucket failed-page test; US3 verification walk AS5 |
+| The Responses and Spaces type filters (same code path as Posts) | client-web unit tests |
+| Whether a parked actor still matches search | unknown; the cases search a run-unique term, so earlier runs' parked actors cannot count |
