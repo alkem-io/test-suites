@@ -17,6 +17,8 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   addToSpaceByInvitation,
+  listMails,
+  markMailbox,
   matrixClient,
   matrixRoomId,
   matrixUserId,
@@ -67,6 +69,13 @@ const TEXT = {
 /** Phoenix notification kinds are strings (`user.mentioned`). */
 const MENTIONED = /mention/i;
 const MATRIX_HTML = 'org.matrix.custom.html';
+/** The subject of a mention mail reads "<sender> mentioned you in a comment on Alkemio". */
+const MENTION_MAIL = 'mentioned you';
+/**
+ * The name an Element-form message writes into its pill: not A's name. A chip must show the actor's CURRENT name,
+ * resolved from the declared id (contract, "Read by the web client"), so this text must not reach the screen.
+ */
+const STALE_NAME = `Former name ${RUN}`;
 
 let userA: DisposableUser | undefined;
 let userB: DisposableUser | undefined;
@@ -83,6 +92,8 @@ let postTitle = '';
 let commentRoomUuid = '';
 let commentRoom = '';
 let groupRoom = '';
+/** The mail sink's mark, taken after both users were registered and verified. */
+let mailSince = 0;
 
 const pageA = (): Page => personaA!.page;
 const pageB = (): Page => personaB!.page;
@@ -117,14 +128,35 @@ const expectStoredMentionOfB = (event: MatrixEvent, text: string): void => {
   expect(content['m.mentions'], 'm.mentions names exactly B').toEqual({ user_ids: [matrixIdB] });
 };
 
-/** A message in the form Element (or any other Matrix client) sends when its writer picks A from the list. */
+/**
+ * A message in the form Element (or any other Matrix client) sends when its writer picks A from the list. The pill's
+ * text is STALE_NAME, as when A was renamed after the writer's client cached the name.
+ */
 const elementMentionOfA = (text: string): Record<string, unknown> => ({
   msgtype: 'm.text',
-  body: `${userA!.displayName}: ${text}`,
+  body: `${STALE_NAME}: ${text}`,
   format: MATRIX_HTML,
-  formatted_body: `<a href="https://matrix.to/#/${matrixIdA}">${userA!.displayName}</a>: ${text}`,
+  formatted_body: `<a href="https://matrix.to/#/${matrixIdA}">${STALE_NAME}</a>: ${text}`,
   'm.mentions': { user_ids: [matrixIdA] },
 });
+
+/**
+ * What a mail reads, as text. The mention mail is HTML only (its `text` part is empty), so the HTML is read with its
+ * markup, style blocks and entities removed and its white space collapsed.
+ */
+const mailText = (mail: { text: string | null; html: string | null }): string =>
+  mail.text ||
+  (mail.html ?? '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_m, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+
+/** The mention mails `email` has received since the mark. */
+const mentionMailsTo = (email: string) => listMails({ to: email, subject: MENTION_MAIL, since: mailSince });
 
 /** Sends an event as B over Matrix and checks it was accepted. */
 const sendAsB = async (roomId: string, content: Record<string, unknown>): Promise<void> => {
@@ -180,6 +212,7 @@ test.beforeAll(async ({ browser }) => {
   userB = await registerDisposableUser(`mention b ${RUN}`);
   [matrixIdA, matrixIdB] = await Promise.all([matrixUserId(userA.id), matrixUserId(userB.id)]);
   [profilePathA, profilePathB] = (await Promise.all([profileUrlOf(userA), profileUrlOf(userB)])).map(pathOf);
+  mailSince = await markMailbox();
 
   for (const user of [userA, userB])
     await addToSpaceByInvitation(scenario.space.id, { id: user.id, actor: { email: user.email } }, [SpaceRole.MEMBER], TestUser.GLOBAL_ADMIN);
@@ -268,15 +301,16 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     await sendAsB(commentRoom, elementMentionOfA(TEXT.elementComment));
     await sendAsB(groupRoom, elementMentionOfA(TEXT.elementChat));
 
-    // The anchor's own text is the name without "@", so only a chip is a link named "@<A's name>".
+    // The pill's own text is STALE_NAME without "@", so only a chip resolved from A's id is a link named "@<A's name>".
     const page = pageA();
     const comment = commentByAuthor(await openPost(page), userB!.displayName, TEXT.elementComment);
     await expect(comment).toBeVisible();
     const commentChip = mentionChip(comment, userA!.displayName);
     await expect(commentChip).toBeVisible();
     await expect(commentChip).toHaveAttribute('href', new RegExp(`${escapeRegExp(profilePathA)}$`));
-    // The body's "<name>: " fallback is not shown beside the chip: the HTML form is what is rendered.
     await expect(comment).toContainText(`@${userA!.displayName}: ${TEXT.elementComment}`);
+    // Neither the pill's text nor the body's fallback reaches the screen: the chip shows the current name.
+    await expect(comment).not.toContainText(STALE_NAME);
 
     await openGroup(page);
     const message = messageColumn(page, TEXT.elementChat);
@@ -284,6 +318,7 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     const chatChip = mentionChip(message, userA!.displayName);
     await expect(chatChip).toBeVisible();
     await expect(chatChip).toHaveAttribute('href', new RegExp(`${escapeRegExp(profilePathA)}$`));
+    await expect(message).not.toContainText(STALE_NAME);
   });
 
   test('M-4 a typed "@Name" without a declared mention is plain text, in a comment and in a group chat', async () => {
@@ -305,7 +340,7 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     await expect(message.getByRole('link', { name: new RegExp(escapeRegExp(userA!.displayName)) })).toHaveCount(0);
   });
 
-  test('M-5 notifications settle: the comment mention notified B exactly once and the chat mention not at all', async () => {
+  test('M-5 notifications settle: the comment mention notified B exactly once in-app and by email, the chat mention not at all', async () => {
     // The settle signal is an event, not a time: B's Element-form comment (M-3) was sent after A's chat mention
     // (M-2), so once its notification reaches A, every earlier mention has been processed.
     await expect
@@ -321,5 +356,20 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       await mentionNotificationsOfB(uuidOf(groupRoom)),
       'a conversation sends no mention notification'
     ).toHaveLength(0);
+
+    // Email, the other channel a new user has on (US3-AS1: one per enabled channel). Same settle signal: A's mail for
+    // the later Element-form comment mention.
+    await expect
+      .poll(async () => (await mentionMailsTo(userA!.email)).length, {
+        message: 'A is mailed about the Element-form comment mention (the settle signal)',
+        timeout: 30_000,
+      })
+      .toBe(1);
+    const mails = await mentionMailsTo(userB!.email);
+    expect(mails, 'B gets exactly one mention mail: the comment, not the chat').toHaveLength(1);
+    // The mail quotes the stored body (contract, "Server"): "@Name", no draft token or profile address.
+    const text = mailText(mails[0]);
+    expect(text, 'the mail quotes the mention as "@Name"').toContain(`@${userB!.displayName} ${TEXT.comment}`);
+    expect(text, 'no draft mention token in the mail').not.toContain('](');
   });
 });
