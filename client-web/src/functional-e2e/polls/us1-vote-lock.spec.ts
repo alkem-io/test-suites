@@ -8,7 +8,7 @@
 // One Space, a member in the browser (`space.member`) and a second voter over the API (`space.admin`). Every
 // case has a poll of its own, so the cases are independent.
 import { expect } from '@playwright/test';
-import { TestUser, UniqueIDGenerator, vote } from '@alkemio/tests-lib';
+import { deleteSpaceTree, TestUser, UniqueIDGenerator, vote } from '@alkemio/tests-lib';
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
@@ -41,8 +41,13 @@ test.beforeAll(async () => {
   sharedPoll = await seed('Shared poll', 0);
 });
 
-// PHOENIX GAP: spaces cannot be deleted; cleanUpBaseScenario is a no-op (run-unique handles). The polls go with
-// their Space.
+// The polls go with their Space. `cleanUpBaseScenario` deletes nothing in client-web (the lib's `deleteSpacesOnCleanUp`
+// is off here), so the Space is deleted directly.
+test.afterAll(async () => {
+  if (!baseScenario?.space?.id) return;
+  const { failed } = await deleteSpaceTree(baseScenario.space.id, TestUser.GLOBAL_ADMIN);
+  expect(failed, 'the Space of this file is deleted').toEqual([]);
+});
 
 test('US1-AS1 Several answers: two options are saved, then the options stay locked until the vote is removed', async ({
   page,
@@ -112,6 +117,13 @@ test('US1-AS2 One answer: the pick locks the options, and removing the vote unlo
   await poll.option('radio', 'Gamma').click();
   await expect.poll(() => votedOptions(singlePoll, me)).toEqual(['Gamma']);
   await poll.expectOptions('radio', 'disabled', 3);
+
+  // The same removal straight after the vote, on a page that was not reloaded in between (#290, scenario 3).
+  await poll.removeVote();
+  await expect.poll(() => votedOptions(singlePoll, me)).toEqual([]);
+  await expect(poll.removeMyVote).toHaveCount(0);
+  await poll.expectOptions('radio', 'enabled', 3);
+  await expect(poll.option('radio', 'Gamma')).not.toBeChecked();
 });
 
 test("US1-AS3 Another person's vote moves the results and leaves my options enabled", async ({ page }) => {
@@ -121,9 +133,14 @@ test("US1-AS3 Another person's vote moves the results and leaves my options enab
   await poll.expectOptions('checkbox', 'enabled', 3);
   await expect(poll.resultBar('Beta', 100)).toHaveCount(0);
 
-  // The other voter votes while my poll is open: the result arrives without a reload …
-  must(await vote(sharedPoll.id, [sharedPoll.optionIds[1]], TestUser.SPACE_ADMIN), 'the other voter votes');
-  await expect(poll.resultBar('Beta', 100)).toBeVisible({ timeout: 15_000 });
+  // The other voter votes while my poll is open: the result arrives without a reload. The server does not replay a
+  // change made before the page's live subscription is listening, and repeating the same vote changes nothing, so
+  // each attempt removes their vote and casts it again.
+  await expect(async () => {
+    must(await vote(sharedPoll.id, [], TestUser.SPACE_ADMIN), 'the other voter has no vote');
+    must(await vote(sharedPoll.id, [sharedPoll.optionIds[1]], TestUser.SPACE_ADMIN), 'the other voter votes');
+    await expect(poll.resultBar('Beta', 100)).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   // … and it is their vote, not mine: nothing of mine is selected, locked or offered for removal.
   await poll.expectOptions('checkbox', 'enabled', 3);
   await expect(poll.option('checkbox', 'Beta')).not.toBeChecked();
