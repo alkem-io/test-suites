@@ -15,7 +15,7 @@
  *   src/functional-api/callout/reactions
  */
 
-import { createPost, PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { createPost, PhoenixErrorCode, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { must } from '../phoenix-posts.helpers';
 import { captureTemplate } from '../../templates/template-capture.support';
 
@@ -332,11 +332,9 @@ describe('US2 — See who reacted and when', () => {
     await removeReactionFromCallout(publishedCalloutId, TestUser.SPACE_ADMIN);
   });
 
-  // PHOENIX DEFECT (re-checked 2026-12-08 on develop 78226a9: three reactions, the list still comes back empty):
-  // `post.reactions.reactors` is null for every reader (global admin, space admin, member) on the
-  // local stack — sent `post(id){reactions{total reactors{emoji at actor{id}}}}` after a member's 'heart', came back
-  // `{"reactions":{"total":1,"reactors":null}}` — the same missing READ_USERS verdict that nulls ContributorsContent.
-  test.skip('US2-AS1 — 3 reactors: who-reacted list returns name-resolvable users, emoji slugs, updatedDate, most recent first', async () => {
+  // PRODUCT RULING Q43 (2026-12-15): "Leave it" — the new server serves the who-reacted list without a fixed order, so
+  // "most recent first" (old platform) is no longer asserted. The list itself is served since the build of 13 December (Q3).
+  test('US2-AS1 — 3 reactors: who-reacted list returns name-resolvable users, emoji slugs and updatedDate', async () => {
     const res = await getCalloutReactions(
       publishedCalloutId,
       TestUser.GLOBAL_ADMIN
@@ -344,19 +342,21 @@ describe('US2 — See who reacted and when', () => {
     const reactions = res?.data?.lookup?.callout?.reactions ?? [];
     expect(reactions).toHaveLength(3);
 
+    // Each seeded person with the emoji they gave, in any order (Q43): three copies of one reactor, or an emoji on the
+    // wrong person, is not the list.
+    const seeded = await Promise.all(
+      ([[TestUser.SPACE_MEMBER, 'heart'], [TestUser.QA_USER, 'rocket'], [TestUser.SPACE_ADMIN, 'bullseye']] as const).map(
+        async ([who, emoji]) => `${(await TestUserManager.user(who)).id} ${emoji}`
+      )
+    );
+    expect(reactions.map((r: { user?: { id: string }; emoji: string }) => `${r.user?.id} ${r.emoji}`).sort()).toEqual([...seeded].sort());
+
     for (const reaction of reactions) {
       expect(reaction.id).toBeTruthy();
       expect(ALLOWED_EMOJI_SLUGS).toContain(reaction.emoji);
       expect(reaction.updatedDate).toBeTruthy();
       expect(reaction.user).toBeDefined();
       expect(reaction.user?.profile?.displayName).toBeTruthy();
-    }
-
-    // Most-recent-first ordering: each updatedDate must be >= the next
-    for (let i = 0; i < reactions.length - 1; i++) {
-      const current = new Date(reactions[i].updatedDate).getTime();
-      const next = new Date(reactions[i + 1].updatedDate).getTime();
-      expect(current).toBeGreaterThanOrEqual(next);
     }
   });
 

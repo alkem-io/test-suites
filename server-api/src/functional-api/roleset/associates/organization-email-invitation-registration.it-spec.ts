@@ -155,7 +155,7 @@ describe('After the account is deleted', () => {
 });
 
 describe('The organisation is deleted', () => {
-  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9), and the reason this case must stay skipped until it is fixed:
+  // FIXED PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9), and the reason this case must stay skipped until it is fixed:
   // an open e-mail invitation survives the deletion of its organisation. When the address then registers, the event
   // that converts invitations fails on it, is retried for about five minutes (measured twice: once for "registered",
   // once more for "e-mail verified") and is then set aside. That consumer handles one event at a time, so for about
@@ -163,8 +163,8 @@ describe('The organisation is deleted', () => {
   // this case stalls every other registration test. Evidence: audit category `outbox`, action `dead_letter`,
   // capability `invitation_claim`.
   // US4-AS6
-  // Issue: alkem-io/server-go#205 (filed 2026-12-15).
-  test.skip('its open e-mail invitation goes with it: the address registers and finds nothing, and other registrations are not held up', async () => {
+  // Filed as alkem-io/server-go#205. Fixed by alkem-io/server-go#277 (release 88); seen passing 2026-12-16 on develop efbd39c.
+  test('its open e-mail invitation goes with it: the address registers and finds nothing, and other registrations are not held up', async () => {
     const org = await newOrganization();
     const email = newEmail();
     await inviteEmail(org, email);

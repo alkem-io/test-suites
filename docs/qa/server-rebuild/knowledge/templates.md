@@ -229,6 +229,10 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | F6 | Stays as today, harmless by design: the content inside a template has office documents on, and the plan is checked again when the template is used (TPL-15). No wish. | Product, 2026-11-20 | TPL-22 |
 | F9 | Stays as today: the platform library is an admin backstage that only Platform Content Full Access reads; people get its templates through the defaults and packs. No wish. | Product, 2026-11-20 | TPL-33 |
 | P13 | Polls and forms in a template, and in a Space made from it, start open, without votes or answers, and forms get fresh question ids. Not chosen: keep their open or closed state. Today's server copies a form's open or closed state (080 R25); changing that is on the product issues list. | Product, 2026-12-09; confirmed 2026-12-14 | TPL-13, TPL-19, TPL-27; PRODUCT-ISSUES P13 |
+| C11 | Ruling P13 stands on the new server: a poll in a template, and in a Space made from it, starts open. Filed. | Product, 2026-12-14 | TPL-13; P13; alkem-io/server-go#169 |
+| C12 | A closed form staying closed is in scope for the migration as the change request already on the product issues list. No new issue. | Product, 2026-12-14 | TPL-13, TPL-19; PRODUCT-ISSUES P13 |
+| C13 | Ruling P13 stands on the new server: a form copied into a template gets fresh question ids. Filed. | Product, 2026-12-14 | TPL-27; P13; alkem-io/server-go#170 |
+| N2, N3, Q4 | A template takes no answers, no votes and no reactions. Filed; the Technical Lead picks the error a refusal carries. | Product, 2026-12-14 (N2, N3) and 2026-12-15 (Q4) | TPL-13; alkem-io/server-go#175 |
 
 ## Appendix
 

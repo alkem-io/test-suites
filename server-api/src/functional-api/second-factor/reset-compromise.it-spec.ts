@@ -94,6 +94,7 @@ describe('Second factor — reset after a compromise', () => {
   // settings profile method is off (404) so that a session cannot re-point its own recovery address — the way back
   // in after a support reset. deploy/dev/kratos/kratos.yml does not switch `selfservice.methods.profile` off, and no
   // ledger row signs the difference (FC-I2 makes Kratos the authority for the address, not this route).
+  // Knowledge: docs/qa/server-rebuild/knowledge/second-factor.md 2FA-02; question Q40, open with the Security Lead since 2026-12-15.
   test.skip('D47 the settings profile method is refused and the identity’s addresses are unchanged', async () => {
     const member = await throwawayUser('profile');
     const before = await readIdentity(member.identityId);

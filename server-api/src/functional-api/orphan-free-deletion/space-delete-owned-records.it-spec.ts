@@ -92,6 +92,7 @@ describe('Orphan-free deletion - spaces (server#6614)', () => {
   // legacy: the document reads 404 after the delete) and the signed design (S19-DELETE-TOMBSTONE "purge the content";
   // phoenix specs/025-space-deletion FR-006 "delete file rows ... while retaining all blob bytes") remove the file
   // with the space. No FC row keeps a deleted space's files served.
+  // Issue: alkem-io/server-go#239 (filed 2026-12-15; product ruling of 2026-12-15: file).
   test.skip('SD-2 - deleting a space whose bucket holds a document succeeds and removes the document policy and file', async () => {
     const space = await dedicatedSpace();
     const callout = await createCallout(space.id, { displayName: tag('doc-callout') }, ADMIN);

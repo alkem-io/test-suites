@@ -35,6 +35,7 @@ export const PLATFORM_FAMILY: string[] = Object.values(PlatformRole).filter(role
  * value: true})` answers UNAVAILABLE to a Roles Admin, a Settings Admin and the admin persona. The schema has no
  * mutation that creates a service actor. So `setPlatformRoles(<user>, ["spaces-reader"])` is VALIDATION for everybody.
  * (The server's own notes call the marker write "not built yet: WP-T2.1", specs/000-domain-model/extensibility.md D1.)
+ * Issue: alkem-io/server-go#304 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
  */
 export const NO_SERVICE_PROFILE = 'the service-profile marker cannot be written on Phoenix';
 

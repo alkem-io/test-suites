@@ -175,6 +175,7 @@ Nothing to answer: every Product Lead question is decided (see Decided).
 | CONST | Product rules on the new-account licence, the three visibility levels, the visibility defaults at creation and the hosted-resources tiers, ticked "yes" in Appendix E. Error texts, shapes, credentials and the GraphQL surface go to the Technical Lead or the Security Lead. | Product, 2026-11-20 | Appendix E |
 | F4 | Stays as today: a transfer does not check the target account's licence limits. Checking them, as create does, is a wish on the product issues list. | Product, 2026-11-20 | ACC-12; PRODUCT-ISSUES F4 |
 | F6 | Stays as today: the right to read a user's personal data decides who sees the full hosted list (spec 089 KG-3). Limiting it to the user and platform roles is a wish on the product issues list (DPO Lead consulted). | Product, 2026-11-20 | ACC-07, ACC-08; PRODUCT-ISSUES F6 |
+| Q22 | On a profile, the list of what an account hosts is complete for its admins and the Platform Users Admin, and an innovation hub is always listed. Filed. | Product, 2026-12-15 | ACC-07, ACC-08; alkem-io/server-go#214 |
 
 ## Appendix
 

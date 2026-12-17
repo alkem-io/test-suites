@@ -189,17 +189,16 @@ describe('Space classifications — read surface (FR-010d, FR-017, FR-018b)', ()
     expect((await setSpaceAudience(spaceId, Audience.Restricted, TestUser.GLOBAL_ADMIN)).error).toBeUndefined();
   });
 
-  // PHOENIX DEFECT: JRN-59 — every reader of the About gets the entries, visitors included, and a PRIVATE space's
-  // About is readable by everyone (JRN-30). Phoenix withholds `Space.classifications` from non-members of a private
-  // space: as anonymous, `node(id){ ... on Space { classifications {id} } }` answers `classifications: []` while the
-  // admin reads the entry (probe 2026-12-03 on the local stack; seen again 2026-12-08 on develop 78226a9: "returned
-  // to anonymous: expected false to be true"; the field is content-tier in authz read_field).
-  // Issue: alkem-io/server-go#194.
-  test.skip('a hidden entry is returned to anonymous and non-member readers of a PRIVATE space', async () => {
+  // JRN-59 — every reader of the About gets the entries, visitors included, and a PRIVATE space's About is readable
+  // by everyone (JRN-30). Was a Phoenix defect (server-go#194): `Space.classifications` was withheld from non-members
+  // of a private space. Fixed by server-go#248; switched on 2026-12-16 on develop 4298429.
+  test('a hidden entry is returned to anonymous and non-member readers of a PRIVATE space', async () => {
     const entry = await mustCreate('hidden private', ['Alpha']);
+    expect((await updateClassificationEntryDisplay(entry.id, false)).error).toBeUndefined();
     for (const reader of ['anonymous' as const, TestUser.NON_SPACE_MEMBER]) {
       const res = await readSpaceClassifications(spaceId, reader);
-      expect(res.data?.some(e => e.id === entry.id), `returned to ${reader}`).toBe(true);
+      expect(res.error, `read as ${reader}`).toBeUndefined();
+      expect(res.data?.find(e => e.id === entry.id), `returned to ${reader}`).toMatchObject({ display: false });
     }
   });
 

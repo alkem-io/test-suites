@@ -177,7 +177,7 @@ const DELETE_POST = 'mutation($id: UUID!) { deletePost(id: $id) { __typename } }
 
 const adminPost = async (parent: () => string, label: string) => {
   const post = await createPost(
-    { parent: parent(), displayName: `pr-probe ${label} ${Date.now().toString(36)}`, publish: true },
+    { parent: parent(), displayName: `pr-probe ${label} ${probeTag()}`, publish: true },
     TestUser.GLOBAL_ADMIN
   );
   const id = post.data?.createPost.node.id;
