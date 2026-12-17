@@ -5,10 +5,13 @@
  *
  * Phoenix: a capability runs when `_support/phoenix-invocations.ts` has an entry for it — the same call the role
  * files use for its negatives, made here as the role's single-role user and followed by the entry's `verify`. On
- * develop d455e66 that is one capability: A11.adminSearchIngestFromScratch, `ops(command: "reindex")`, which rebuilds
- * the search index through the shared outbox. The other thirteen (authorization and license resets, prune, the
- * content and Matrix migrations) have no Phoenix surface — `GROUP_GAPS.A3` / `GROUP_GAPS.A11` — and stay skipped
- * under their own titles.
+ * develop efbd39c (2026-12-16) that is three capabilities: A11.adminSearchIngestFromScratch, `ops(command: "reindex")`,
+ * which rebuilds the search index through the shared outbox; A11.adminUpdateGeoLocationData,
+ * `ops(command: "refresh-geo")`, which queues geocoding for every profile location that needs it; and
+ * A11.adminInAppNotificationsPrune, `ops(command: "prune-notifications")`, which deletes old and over-cap in-app
+ * notifications of every recipient — what the daily prune job does anyway (OPS-22). The others (authorization and license resets, the
+ * content and Matrix migrations) have no Phoenix surface — `GROUP_GAPS.A3` / `GROUP_GAPS.A11` — and stay skipped under
+ * their own titles.
  *
  * `PLATFORM_ROLES_EXCLUSIVE_SKIP=A11.adminSearchIngestFromScratch,…` leaves named capabilities out, visibly.
  */
@@ -35,6 +38,13 @@ const VERIFY: Record<string, (call: PhoenixCall, role: PlatformRole) => Promise<
   },
 };
 
+/**
+ * Positives that have a Phoenix surface but are not run, with the reason (the case is skipped, title kept). None on
+ * develop efbd39c: prune-notifications runs since 2026-12-17 (rule OPS-23 — its report is asserted, its deletion
+ * halves cannot be made through the API; see pruneNotificationsInvocation).
+ */
+const NOT_RUN: Record<string, string> = {};
+
 const exclusive = CAPABILITIES.filter(c => c.positive.status === 'exclusive');
 const left = new Set(
   (process.env.PLATFORM_ROLES_EXCLUSIVE_SKIP ?? '')
@@ -49,9 +59,9 @@ describe('platform-wide positives', () => {
       const invocation = PHOENIX_INVOCATIONS[capability.id];
 
       for (const role of allowedRoles(capability)) {
-        // PHOENIX GAP (seen 2026-12-08 on develop d455e66): no Phoenix surface for this capability; the reason is
-        // GROUP_GAPS[capability.group] in _support/phoenix-invocations.ts.
-        if (!invocation) {
+        // PHOENIX GAP (seen 2026-12-08 on develop d455e66; re-read 2026-12-16 on develop efbd39c): no Phoenix surface for
+        // this capability, the reason is GROUP_GAPS[capability.group] in _support/phoenix-invocations.ts; or NOT_RUN above.
+        if (!invocation || NOT_RUN[capability.id]) {
           test.skip(`positive: ${role} can`, () => {});
           continue;
         }

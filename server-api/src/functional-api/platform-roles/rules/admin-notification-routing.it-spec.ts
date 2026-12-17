@@ -14,20 +14,21 @@
  * skipped pointers, each naming the case that proves it. Nothing of N1 is left without a case there.
  */
 describe('N1.admin-notification-routing', () => {
-  // Covered: PLATFORM_ADMIN_USER_PROFILE_CREATED › "emailRecipients: resolves the routed roles and no other role holder".
+  // COVERED ELSEWHERE: PLATFORM_ADMIN_USER_PROFILE_CREATED › "emailRecipients: resolves the routed roles and no other role holder".
   test.skip('user profile created → Users Admin only', () => {});
 
-  // Covered: PLATFORM_ADMIN_GLOBAL_ROLE_CHANGED › "emailRecipients: …" (Roles Admin only) and "the acting operator is
-  // left out on every channel, and nobody else is". The Feature-role half is there too, as the case "giving a feature
-  // role notifies nobody; giving a platform role to the same user does" (a PHOENIX DEFECT on 2026-12-08, fixed by
-  // server-go #26; the case runs and passes, re-checked 2026-12-14 on develop 3f4861a).
+  // COVERED ELSEWHERE, not a defect: PLATFORM_ADMIN_GLOBAL_ROLE_CHANGED › "emailRecipients: …" (Roles Admin only) and
+  // "the acting operator is left out on every channel, and nobody else is". The Feature-role half is there too, as the
+  // case "giving a feature role notifies nobody; giving a platform role to the same user does" (it runs and passes;
+  // what failed on 2026-12-08 was fixed by server-go #26).
   test.skip('global role changed → Roles Admin only, minus the operator; a Feature-role grant emits nothing', () => {});
 
-  // Covered: PLATFORM_ADMIN_SPACE_CREATED › "emailRecipients: …" (Support + License Manager), for a PUBLIC space; that
-  // nobody is told about a space that is not PUBLIC is the PHOENIX DEFECT pinned in notifications/space-creation.
+  // COVERED ELSEWHERE, not a defect: PLATFORM_ADMIN_SPACE_CREATED › "emailRecipients: …" (Support + License Manager),
+  // for a PUBLIC space; a space that is not PUBLIC is announced the same way in notifications/platform/space-creation
+  // (that case runs since server-go #43, 2026-12-11).
   test.skip('L0 space created → Support and License Manager only', () => {});
 
-  // Covered: PLATFORM_ADMIN_USER_PROFILE_REMOVED › "emailRecipients: …" (Users Admin only) and "the acting operator is
+  // COVERED ELSEWHERE: PLATFORM_ADMIN_USER_PROFILE_REMOVED › "emailRecipients: …" (Users Admin only) and "the acting operator is
   // left out on every channel, and nobody else is" (a second Users Admin removes the user).
   test.skip('user profile removed → Users Admin only, minus the operator who removed', () => {});
 });
