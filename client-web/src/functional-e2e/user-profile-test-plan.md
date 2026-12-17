@@ -1745,14 +1745,14 @@ Ported from the legacy bodies (`git show d0a79b7:<path>`) and run live on server
 | Case | Automated by | Result |
 |---|---|---|
 | PT-4 | `user-profile/profile-resource-tabs.spec.ts` › PT-4 an organisation that leads and owns a pack and a hub sees three tabs… (visitor; hub aside) | passes live |
-| PT-4h | `user-profile/profile-resource-tabs.spec.ts` › PT-4h a registered visitor is shown the organisation hub under Custom Homepages (split from PT-4) | kept skipped — behaviour difference: `hosted.homepages` is empty for a visitor (needs a ruling) |
+| PT-4h | `user-profile/profile-resource-tabs.spec.ts` › PT-4h a registered visitor is shown the organisation hub under Custom Homepages (split from PT-4) | passes live since 2026-12-16 (server-go#277: a visitor is shown the hub) |
 | PT-4o | `user-profile/profile-resource-tabs.spec.ts` › PT-4o the organisation's own admin sees three tabs… | passes live |
 | PT-5 / PT-5o | `user-profile/profile-resource-tabs.spec.ts` › PT-5 / PT-5o an organisation with nothing sees only All Memberships | passes live |
 | PT-6 / PT-6o | `user-profile/profile-resource-tabs.spec.ts` › PT-6 / PT-6o a member, not a lead, owning a VC lands on All Memberships… | passes live |
 | PT-7 | `user-profile/profile-resource-tabs.spec.ts` › PT-7 an unrelated registered visitor sees only the PUBLIC pack… | passes live |
 | PT-8 | `user-profile/profile-resource-tabs.spec.ts` › PT-8 an associate who holds no Space role sees the PUBLIC and ACCOUNT packs and the ACCOUNT VC card… | passes live |
 | PT-9 | `user-profile/profile-resource-tabs.spec.ts` › PT-9 an organisation admin sees the PUBLIC and ACCOUNT packs and the VC | passes live |
-| PT-9h | `user-profile/profile-resource-tabs.spec.ts` › PT-9h an organisation admin also sees the HIDDEN pack (split from PT-9) | kept skipped — behaviour difference: a HIDDEN pack is never listed (needs a ruling) |
+| PT-9h | `user-profile/profile-resource-tabs.spec.ts` › PT-9h an organisation admin also sees the HIDDEN pack (split from PT-9) | passes live since 2026-12-16 (server-go#277: an admin is shown the HIDDEN pack) |
 | PT-13 | `user-profile/profile-resource-tabs.spec.ts` › PT-13 an organisation whose account owns only an ACCOUNT and a HIDDEN pack shows a visitor no Other Resources tab | passes live |
 | PT-10 | `user-profile/profile-resource-tabs.spec.ts` › PT-10 a guest sees the sign-up notice and no Other Resources… | passes live |
 | PT-11 | `user-profile/profile-resource-tabs.spec.ts` › PT-11 the guest notice goes away once the guest signs in as an associate… | passes live |

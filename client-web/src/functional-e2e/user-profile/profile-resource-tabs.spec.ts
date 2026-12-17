@@ -32,23 +32,29 @@
 //   - `Organization.hosted` is served on the actor face and filtered by the viewer's tier (probe P-3, 2026-12-10): an
 //     anonymous or unrelated registered viewer is shown PUBLIC packs only, an associate or admin of the organisation
 //     the account's packs and agents and homepages.
-// STILL BLOCKED, and out of scope here: the USER cases (PT-1, 1o, 2, 2o, 3) and PT-12, on the HOSTED_GAP below. The
-// blocker may have cleared (server-go `f0379f3` serves `hosted`), so re-probe them in a follow-up.
-//
-//   PHOENIX GAP — `User.hosted` was not served on an actor node when these cases were last walked (2026-12-07,
-//     phoenix 78226a9 + client-web 60a2f211f): the profile page reads its Other Resources through the native
-//     `NativePublicProfileHosted` query, which Phoenix answered UNAVAILABLE for every viewer, so EVERY user profile
-//     showed an "Other Resources" tab reading "This content is not available yet." and listed no resource.
+// The USER cases (PT-1, 1o, 2, 2o, 3) and PT-12 were skipped by that port: `User.hosted` was not served, so every user
+// profile showed an "Other Resources" tab reading "This content is not available yet.". The server serves it since
+// server-go#277 (server-go#214), so they run since 2026-12-16 (server-go 412258a). What changed with the server:
+//   - a top-level Space admits a user only by invitation, and Lead is then set on the member; a subspace takes a direct
+//     grant for a member of its parent (`addToSubspace`);
+//   - a user's pack is created on the user's own account, once that account holds the harness plan.
 
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 import {
+  addToSpaceByInvitation,
+  addToSubspace,
   createAgent,
   createInnovationHub,
   createInnovationPack,
+  deleteCatalogue,
   readAgentCard,
   readCatalogueView,
   readMembers,
+  readRolesOf,
+  registerTestUser,
   SearchVisibility,
+  setRoles,
+  SpaceRole,
   TestUser,
   TestUserManager,
   UniqueIDGenerator,
@@ -60,7 +66,7 @@ import { signIn } from '../account-deletion/account-deletion.helpers';
 import { must } from '../helpers/lib-actor.helper';
 import { seedOrganizationHostedScenario } from '../helpers/organization-seed.helper';
 import { addOrganizationAssociate, createTestOrganization, grantHarnessPlanTo, OrganizationRole } from '../helpers/organization.helper';
-import { SpacePrivacyMode, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
+import { SpacePrivacyMode, TestScenarioFactory, type OrganizationWithSpaceModel } from '../helpers/scenario.helper';
 import { registerWalkUser, tearDownWalk, type WalkUser } from '../organization-user-associates/organization-user-associates.helpers';
 import { readOrganization } from '@alkemio/tests-lib/domain/organizations';
 
@@ -69,16 +75,9 @@ const baseUrl = process.env.ALKEMIO_BASE_URL || 'http://localhost:3400';
 const test = createPersonaTest('non.space@alkem.io');
 const RUN = UniqueIDGenerator.getID();
 
-const HOSTED_GAP =
-  'PHOENIX GAP: User.hosted is not served on an actor node (NativePublicProfileHosted → UNAVAILABLE), so every ' +
-  'user profile shows an "Other Resources" tab reading "This content is not available yet." and lists no resource';
-
-// Behaviour differences found by this port (probe P-3, reproduced 2026-12-10, server-go 8483734). Each case that asserts the
-// legacy behaviour is kept, unweakened, in its own skipped sibling; they need a product ruling, not a test change.
-const HUB_HIDDEN_FROM_VISITOR =
-  'PHOENIX BEHAVIOUR (server-go 8483734, probe P-3): Organization.hosted.homepages is empty for an anonymous or unrelated registered viewer, so a visitor sees no Custom Homepages although the organisation owns a hub; legacy showed every hub to any registered visitor (needs a product ruling)';
-const HIDDEN_PACK_NEVER_LISTED =
-  'PHOENIX BEHAVIOUR (server-go 8483734, probe P-3): Organization.hosted.packs never lists a HIDDEN pack, not even to an organisation admin or the platform admin; legacy showed it to the admin (needs a product ruling)';
+// The port of 2026-12-10 found two differences from the old platform (probe P-3, server-go 8483734): a visitor was shown
+// no Custom Homepages, and nobody was shown a HIDDEN pack. Both are gone since server-go#277 (server-go#214, "list every
+// hosted item a profile viewer may see"): PT-4h and PT-9h run since 2026-12-16 (server-go 412258a).
 
 // ---------------------------------------------------------------------------
 // Copy (bundle `crd-profilePages`, en)
@@ -88,10 +87,11 @@ const TAB = {
   org: { leading: 'Lead Spaces', memberOf: 'All Memberships', other: 'Other Resources' },
   oldName: 'Resources Hosted',
 } as const;
+const EMPTY_USER_MEMBERSHIP = 'No memberships yet.';
 const EMPTY_ORG_MEMBERSHIP = 'Not a member of any Space or Subspace yet.';
 
 // Other Resources reads the viewer-scoped `hosted` field: PUBLIC packs and VCs and every hub are visible to any registered
-// visitor (PT-4, PT-6); the owner twins (PT-4o, PT-6o) stay as the full-view regression guard. Packs and VCs default
+// visitor (PT-1, PT-4, PT-6); the owner twins (PT-1o, PT-4o, PT-6o) stay as the full-view regression guard. Packs and VCs default
 // to ACCOUNT, so each is arranged PUBLIC.
 
 // ---------------------------------------------------------------------------
@@ -168,6 +168,37 @@ const agentVisibility = async (id: string): Promise<{ searchVisibility?: string;
   return { searchVisibility: node?.searchVisibility, listed: node?.listed };
 };
 
+/** A throwaway user with what its public profile needs: the handle of `/user/<handle>` and its own account. */
+type ProfileUser = WalkUser & { handle: string; accountId: string };
+
+const seedProfileUser = async (label: string): Promise<ProfileUser> => {
+  const account = await registerTestUser({
+    prefix: label.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    name: { first: label, last: RUN },
+  });
+  if (!account.handle) throw new Error(`user ${account.email} has no handle`);
+  return {
+    id: account.id,
+    email: account.email,
+    displayName: `${label} ${RUN}`,
+    actor: { session: account.session },
+    handle: account.handle,
+    accountId: account.accountId,
+  };
+};
+
+/** Removes the packs first (an account that owns one cannot be parked), then the users. Everything is attempted. */
+const tearDownProfileUsers = async (packs: Array<string | undefined>, users: Array<ProfileUser | undefined>): Promise<void> => {
+  const failures: string[] = [];
+  for (const id of packs) {
+    if (!id) continue;
+    const res = await deleteCatalogue(id, TestUser.GLOBAL_ADMIN);
+    if (res.error) failures.push(`pack ${id}: ${JSON.stringify(res.error.errors)}`);
+  }
+  await tearDownWalk({ users }).catch((error: Error) => failures.push(error.message));
+  if (failures.length > 0) throw new Error(`fixtures could not be removed:\n  ${failures.join('\n  ')}`);
+};
+
 /** The roles an organization holds on a Space, read as the platform admin. */
 const orgRolesOn = async (spaceId: string, organizationId: string): Promise<string[]> =>
   must(await readMembers(spaceId, TestUser.GLOBAL_ADMIN, { actorType: 'organization' }), `members of ${spaceId}`).members.edges.find(
@@ -183,18 +214,142 @@ const expectVisitorHasNoRoleOn = async (spaceId: string): Promise<void> => {
 };
 
 // ===========================================================================
-// Block U — user profile (blocked: HOSTED_GAP, out of scope of test-suites#799)
+// Block U — user profile
 // ===========================================================================
 test.describe('Public profile resource tabs — user (client-web#10179)', () => {
-  for (const title of [
-    'PT-1 — a user who leads and owns a pack sees Leading, Member Of, Other Resources; lands on Leading',
-    'PT-1o — the same user on their OWN profile sees Leading, Member Of, Other Resources; lands on Leading',
-    'PT-2 — a user who leads nothing and owns nothing sees only Member Of, selected and empty',
-    'PT-2o — the same bare user on their OWN profile sees only Member Of: Other Resources stays hidden although this viewer could see it',
-    'PT-3 — a user who leads only a subspace sees Leading and Member Of; the L1 under Leading, the L0 under Member Of',
-  ]) {
-    test.skip(`${title} (${HOSTED_GAP})`, () => {});
-  }
+  let scenarioA: OrganizationWithSpaceModel | undefined; // an L0 with one L1, hosted by the platform admin
+  let u1: ProfileUser | undefined; // leads the L0, owns a PUBLIC Template Pack
+  let u2: ProfileUser | undefined; // member of the L0, leads the L1, owns nothing
+  let u3: ProfileUser | undefined; // bare
+  let packId: string | undefined;
+
+  const PACK = `PT pack ${RUN}`;
+
+  test.beforeAll(async () => {
+    test.setTimeout(300_000);
+    await TestUserManager.ensure();
+
+    scenarioA = await TestScenarioFactory.createBaseScenario({
+      name: `pt-user-${RUN}`,
+      space: { ...spaceInput, subspace: { settings: spaceInput.settings } },
+    });
+    if (!scenarioA.scenarioSetupSucceeded) throw new Error('scenario A set up failed');
+    const l0 = scenarioA.space.id;
+    const l1 = scenarioA.subspace.id;
+
+    u1 = await seedProfileUser('PT Lead');
+    u2 = await seedProfileUser('PT Sublead');
+    u3 = await seedProfileUser('PT Bare');
+
+    // U1 leads the L0: a top-level Space admits a user only by invitation, and Lead is then set on the member.
+    await addToSpaceByInvitation(l0, u1, [SpaceRole.MEMBER], TestUser.GLOBAL_ADMIN);
+    must(await setRoles(l0, u1.id, [SpaceRole.MEMBER, SpaceRole.LEAD], TestUser.GLOBAL_ADMIN), 'U1 lead of the L0');
+    // U2 is a plain member of the L0 and leads the L1.
+    await addToSpaceByInvitation(l0, u2, [SpaceRole.MEMBER], TestUser.GLOBAL_ADMIN);
+    await addToSubspace(l1, u2.id, [SpaceRole.MEMBER, SpaceRole.LEAD], TestUser.GLOBAL_ADMIN);
+
+    // U1 gets a PUBLIC Template Pack: a new account has no room for one until it holds a plan.
+    await grantHarnessPlanTo(u1.accountId);
+    // The id is kept before the visibility change, so a failing change still leaves the pack to the tear-down.
+    packId = await createPack(u1.accountId, PACK);
+    must(await updateCatalogue({ id: packId, searchVisibility: SearchVisibility.Public }, TestUser.GLOBAL_ADMIN), `${PACK} PUBLIC`);
+
+    // Precondition read-backs: fail fast and clearly.
+    expect(await packVisibility(packId), 'U1 pack must be PUBLIC: it defaults to ACCOUNT').toBe('PUBLIC');
+    expect(await readRolesOf(l0, u1.id, TestUser.GLOBAL_ADMIN), 'U1 must lead the L0').toContain(SpaceRole.LEAD);
+    const u2OnL0 = await readRolesOf(l0, u2.id, TestUser.GLOBAL_ADMIN);
+    expect(u2OnL0, 'U2 must be a member of the L0').toContain(SpaceRole.MEMBER);
+    expect(u2OnL0, 'U2 must NOT lead the L0').not.toContain(SpaceRole.LEAD);
+    expect(await readRolesOf(l1, u2.id, TestUser.GLOBAL_ADMIN), 'U2 must lead the L1').toContain(SpaceRole.LEAD);
+    for (const space of [l0, l1]) {
+      expect(await readRolesOf(space, u3.id, TestUser.GLOBAL_ADMIN), 'U3 must hold no role on the scenario Spaces').toEqual([]);
+    }
+    await expectVisitorHasNoRoleOn(l0);
+  });
+
+  test.afterAll(async () => {
+    test.setTimeout(180_000);
+    // The scenario Space stays (run-unique names).
+    await tearDownProfileUsers([packId], [u1, u2, u3]);
+  });
+
+  /** S1 on U1's profile, for any viewer who can see Other Resources. */
+  const walkLeadWithPack = async (page: Page): Promise<void> => {
+    const user = u1!;
+    const l0Name = scenarioA!.space.about.profile.displayName;
+    const labels = [TAB.user.leading, TAB.user.memberOf, TAB.user.other];
+
+    await openProfile(page, `/user/${user.handle}`, user.displayName);
+
+    // Order + presence + absence (incl. the old "Resources Hosted") in one oracle.
+    await expect(tabs(page)).toHaveText(labels);
+    await expect(tab(page, TAB.oldName)).toHaveCount(0);
+    await expectSelected(page, labels, TAB.user.leading);
+    await expect(text(page, l0Name)).toBeVisible();
+
+    // Member Of is present although empty: a Space the user leads is listed only under Leading.
+    await tab(page, TAB.user.memberOf).click();
+    await expect(tab(page, TAB.user.memberOf)).toHaveAttribute('aria-selected', 'true');
+    await expect(text(page, EMPTY_USER_MEMBERSHIP)).toBeVisible();
+
+    await tab(page, TAB.user.other).click();
+    await expect(tab(page, TAB.user.other)).toHaveAttribute('aria-selected', 'true');
+    await expect(h3(page, 'Template Packs')).toBeVisible();
+    await expect(h4(page, PACK)).toBeVisible();
+    // Regression guard (R5): the pack is listed under its own heading, never as a Space.
+    await expect(h3(page, 'Spaces')).toHaveCount(0);
+  };
+
+  test('PT-1 — a user who leads and owns a pack sees Leading, Member Of, Other Resources; lands on Leading', async ({ page }) => {
+    await walkLeadWithPack(page);
+  });
+
+  test('PT-1o — the same user on their OWN profile sees Leading, Member Of, Other Resources; lands on Leading', async ({
+    browser,
+  }) => {
+    await asViewer(browser, u1!.email, walkLeadWithPack);
+  });
+
+  /** S2 on U3's profile: Leading and Other Resources are hidden, not shown empty. */
+  const walkBare = async (page: Page): Promise<void> => {
+    await openProfile(page, `/user/${u3!.handle}`, u3!.displayName);
+    // The tablist rendering with exactly one tab is the positive control.
+    await expect(tabs(page)).toHaveText([TAB.user.memberOf]);
+    await expect(tab(page, TAB.user.memberOf)).toHaveAttribute('aria-selected', 'true');
+    await expect(text(page, EMPTY_USER_MEMBERSHIP)).toBeVisible();
+  };
+
+  // PT-1 is the positive twin for this same viewer.
+  test('PT-2 — a user who leads nothing and owns nothing sees only Member Of, selected and empty', async ({ page }) => {
+    await walkBare(page);
+  });
+
+  // AC5 for the owner's full view: PT-1o is the positive twin (the owner of a pack sees Other Resources).
+  test('PT-2o — the same bare user on their OWN profile sees only Member Of: Other Resources stays hidden although this viewer could see it', async ({
+    browser,
+  }) => {
+    await asViewer(browser, u3!.email, walkBare);
+  });
+
+  test('PT-3 — a user who leads only a subspace sees Leading and Member Of; the L1 under Leading, the L0 under Member Of', async ({
+    page,
+  }) => {
+    const user = u2!;
+    const l0Name = scenarioA!.space.about.profile.displayName;
+    const l1Name = scenarioA!.subspace.about.profile.displayName;
+    const labels = [TAB.user.leading, TAB.user.memberOf];
+
+    await openProfile(page, `/user/${user.handle}`, user.displayName);
+
+    await expect(tabs(page)).toHaveText(labels);
+    await expectSelected(page, labels, TAB.user.leading);
+    await expect(text(page, l1Name)).toBeVisible();
+
+    await tab(page, TAB.user.memberOf).click();
+    await expect(tab(page, TAB.user.memberOf)).toHaveAttribute('aria-selected', 'true');
+    await expect(text(page, l0Name)).toBeVisible();
+    await expect(text(page, EMPTY_USER_MEMBERSHIP)).toHaveCount(0);
+  });
 });
 
 // ===========================================================================
@@ -312,7 +467,6 @@ test.describe('Public profile resource tabs — organisation (client-web#10179)'
   });
 
   test('PT-4h — a registered visitor is shown the organisation hub under Custom Homepages', async ({ page }) => {
-    test.skip(true, HUB_HIDDEN_FROM_VISITOR);
     await openProfile(page, `/organization/${scenarioB!.organization.nameId}`, scenarioB!.organization.profile.displayName);
     await tab(page, TAB.org.other).click();
     await expect(h3(page, 'Custom Homepages')).toBeVisible();
@@ -401,12 +555,15 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
   let adminE: WalkUser | undefined; // associate + admin of org E
   let orgF: { id: string; nameID: string; displayName: string } | undefined; // bare
   let orgG: { id: string; nameID: string; displayName: string } | undefined; // ACCOUNT + HIDDEN pack only
+  let u4: ProfileUser | undefined; // owns an ACCOUNT pack on their own account, holds no Space role
+  let packAccount4Id: string | undefined;
   const ids: { packs: string[]; vc?: string } = { packs: [] };
 
   const PACK_PUBLIC = `PT pack public ${RUN}`;
   const PACK_ACCOUNT = `PT pack account ${RUN}`;
   const PACK_HIDDEN = `PT pack hidden ${RUN}`;
   const VC_ACCOUNT = `PT VC account ${RUN}`;
+  const PACK_ACCOUNT_4 = `PT pack account4 ${RUN}`;
   const PACK_ACCOUNT_G = `PT pack accountG ${RUN}`;
   const PACK_HIDDEN_G = `PT pack hiddenG ${RUN}`;
 
@@ -470,6 +627,11 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
     adminE = await registerWalkUser('PT Admin E');
     await addOrganizationAssociate(orgE.id, adminE, [OrganizationRole.ADMIN]);
 
+    // U4: a user whose only resource is a pack left at the ACCOUNT default.
+    u4 = await seedProfileUser('PT Owner4');
+    await grantHarnessPlanTo(u4.accountId);
+    packAccount4Id = await createPack(u4.accountId, PACK_ACCOUNT_4);
+
     // Org F: bare.
     const f = await createTestOrganization({ displayName: `PT bare org F ${RUN}` });
     orgF = { id: f.id, nameID: f.nameID, displayName: f.displayName };
@@ -495,6 +657,7 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
       searchVisibility: 'ACCOUNT',
       listed: true,
     });
+    expect(await packVisibility(packAccount4Id), 'U4 pack must default to ACCOUNT').toBe('ACCOUNT');
     expect(await packVisibility(packAccountGId), 'org G pack must default to ACCOUNT').toBe('ACCOUNT');
     expect(await packVisibility(packHiddenGId)).toBe('HIDDEN');
     expect(
@@ -509,6 +672,7 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
     // Org E hosts a Space and stays (run-unique names); F, G and the two users go. G still owns two packs, which block
     // parking: they are removed first.
     await tearDownWalk({ organizations: [orgF], users: [associateE, adminE] });
+    await tearDownProfileUsers([packAccount4Id], [u4]);
   });
 
   /** Opens org E's profile on its Other Resources tab. */
@@ -611,15 +775,29 @@ test.describe('Public profile resource tabs — visibility tiers', () => {
   });
 
   test('PT-9h — an organisation admin also sees the HIDDEN pack', async ({ browser }) => {
-    test.skip(true, HIDDEN_PACK_NEVER_LISTED);
     await asViewer(browser, adminE!.email, async page => {
       await openOrgEOtherResources(page);
       await expect(h4(page, PACK_HIDDEN)).toBeVisible();
     });
   });
 
-  // PT-12 is a user-profile case: it stays blocked with the user cases above (HOSTED_GAP).
-  test.skip(`PT-12 — a user whose only resource is an ACCOUNT pack shows a visitor Member Of only; the owner still sees Other Resources (${HOSTED_GAP})`, () => {});
+  test('PT-12 — a user whose only resource is an ACCOUNT pack shows a visitor Member Of only; the owner still sees Other Resources', async ({
+    page,
+    browser,
+  }) => {
+    const user = u4!;
+    // Positive twin: the owner's full view lists the pack.
+    await asViewer(browser, user.email, async ownerPage => {
+      await openProfile(ownerPage, `/user/${user.handle}`, user.displayName);
+      await expect(tabs(ownerPage)).toHaveText([TAB.user.memberOf, TAB.user.other]);
+      await tab(ownerPage, TAB.user.other).click();
+      await expect(h4(ownerPage, PACK_ACCOUNT_4)).toBeVisible();
+    });
+
+    await openProfile(page, `/user/${user.handle}`, user.displayName);
+    await expect(tabs(page)).toHaveText([TAB.user.memberOf]);
+    await expect(tab(page, TAB.user.other)).toHaveCount(0);
+  });
 
   test('PT-13 — an organisation whose account owns only an ACCOUNT and a HIDDEN pack shows a visitor no Other Resources tab', async ({
     page,
