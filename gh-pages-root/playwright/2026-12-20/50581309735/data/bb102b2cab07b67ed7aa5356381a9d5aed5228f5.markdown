@@ -1,0 +1,95 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - link "Home" [ref=e12] [cursor=pointer]:
+          - /url: /home
+          - img "Alkemio" [ref=e14]
+        - navigation "Menu" [ref=e19]:
+          - button "Search" [ref=e20] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e21] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e22] [cursor=pointer]:
+            - img
+            - generic [ref=e24]: 1 unread notifications
+          - button "Platform navigation" [ref=e25] [cursor=pointer]:
+            - img
+          - button "PS" [ref=e27] [cursor=pointer]:
+            - generic [ref=e30]: PS
+    - main [ref=e31]:
+      - generic [ref=e32]:
+        - generic [ref=e36]:
+          - heading "Administration" [level=1] [ref=e37]
+          - tablist [ref=e38]:
+            - tab "Logo" [selected] [ref=e39] [cursor=pointer]:
+              - img [ref=e40]
+              - generic [ref=e43]: Logo
+        - generic [ref=e47]:
+          - generic [ref=e48]:
+            - heading "Top bar logo" [level=2] [ref=e49]
+            - paragraph [ref=e50]: Choose the logo everyone sees in the top bar, including visitors who are not signed in. Others see the change the next time they load the platform.
+          - radiogroup "Top bar logo" [ref=e51]:
+            - generic [ref=e52]:
+              - radio "Standard" [checked] [ref=e53] [cursor=pointer]:
+                - img [ref=e54]
+              - generic [ref=e56] [cursor=pointer]:
+                - img [ref=e58]
+                - generic [ref=e63]: Standard
+            - generic [ref=e64]:
+              - radio "Lunar New Year" [ref=e65] [cursor=pointer]
+              - generic [ref=e67] [cursor=pointer]: Lunar New Year
+            - generic [ref=e68]:
+              - radio "Valentine" [ref=e69] [cursor=pointer]
+              - generic [ref=e71] [cursor=pointer]: Valentine
+            - generic [ref=e72]:
+              - radio "Easter" [ref=e73] [cursor=pointer]
+              - generic [ref=e75] [cursor=pointer]: Easter
+            - generic [ref=e76]:
+              - radio "King's Day" [ref=e77] [cursor=pointer]
+              - generic [ref=e79] [cursor=pointer]: King's Day
+            - generic [ref=e80]:
+              - radio "Pride" [ref=e81] [cursor=pointer]
+              - generic [ref=e83] [cursor=pointer]: Pride
+            - generic [ref=e84]:
+              - radio "Halloween" [ref=e85] [cursor=pointer]
+              - generic [ref=e87] [cursor=pointer]: Halloween
+            - generic [ref=e88]:
+              - radio "Sinterklaas" [ref=e89] [cursor=pointer]
+              - generic [ref=e91] [cursor=pointer]: Sinterklaas
+            - generic [ref=e92]:
+              - radio "Christmas" [ref=e93] [cursor=pointer]
+              - generic [ref=e95] [cursor=pointer]: Christmas
+          - generic [ref=e96]:
+            - button "Save" [disabled]
+    - contentinfo [ref=e97]:
+      - generic [ref=e98]:
+        - generic [ref=e99]:
+          - img "Alkemio" [ref=e101]
+          - generic [ref=e107]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e108]:
+          - link "Terms" [ref=e109] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e110] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e111] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e112] [cursor=pointer]
+          - link "About" [ref=e113] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e114] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e115] [cursor=pointer]
+        - button "English" [ref=e117] [cursor=pointer]:
+          - img [ref=e118]
+          - generic [ref=e121]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e122]:
+    - img [ref=e123]
+```
