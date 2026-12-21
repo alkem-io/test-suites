@@ -41,6 +41,7 @@ import {
   readPost,
   readRequests,
   readSpacePlacement,
+  RequestState,
   resolveUrl,
   setSpaceAudience,
   TestUser,
@@ -134,8 +135,12 @@ export const rolesOn = async (space: string): Promise<Map<string, string[]>> => 
 
 export type RequestRow = { id: string; direction: string; state: string; actor: string | undefined; roles: string[]; message: string | null };
 
-export const requestsOn = async (space: string): Promise<RequestRow[]> => {
-  const res = await readRequests({ resource: space }, ADMIN);
+/**
+ * The requests of a space. Without `state` this is the default list, which leaves out cancelled and archived requests
+ * (server-go#204); a closed request is read by naming its state.
+ */
+export const requestsOn = async (space: string, state?: RequestState): Promise<RequestRow[]> => {
+  const res = await readRequests({ resource: space, state }, ADMIN);
   if (res.error) throw new Error(`requests of ${space}: ${JSON.stringify(res.error)}`);
   return res.data!.requests.edges.map(e => ({
     id: e.node.id,
@@ -145,6 +150,12 @@ export const requestsOn = async (space: string): Promise<RequestRow[]> => {
     roles: e.node.roles ?? [],
     message: e.node.message ?? null,
   }));
+};
+
+/** A cancelled invitation: gone from the default list of the space, and still on record as CANCELLED. */
+export const expectInvitationCancelled = async (space: string, invitation: string): Promise<void> => {
+  expect((await requestsOn(space)).map(r => r.id)).not.toContain(invitation);
+  expect((await requestsOn(space, RequestState.Cancelled)).find(r => r.id === invitation)?.state).toBe('CANCELLED');
 };
 
 export const urlState = async (url: string): Promise<{ state: string; node: string | undefined }> => {

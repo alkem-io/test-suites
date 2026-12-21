@@ -38,6 +38,7 @@ import {
   move,
   newSpace,
   placementOf,
+  expectInvitationCancelled,
   requestsOn,
   rolesOn,
   roomMessages,
@@ -279,8 +280,7 @@ export const describeMoveRequests = (title: string, shape: Shape) =>
 
     // JRN-45: "… and drops their pending invitations and applications."
     test('pending invitation is invalidated after cross-L0 move', async () => {
-      const after = await requestsOn(world.moved.id);
-      expect(after.find(r => r.id === world.invitationId)?.state).toBe('CANCELLED');
+      await expectInvitationCancelled(world.moved.id, world.invitationId!);
     });
 
     test('pending application is invalidated after cross-L0 move', async () => {

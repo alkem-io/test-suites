@@ -81,15 +81,22 @@ export type RequestRow = {
   wouldJoin: { displayName: string; url: string }[] | null;
 };
 
-const REQUESTS = `query RoleSetRequests($id: UUID!) {
-  requests(resource: $id, first: 100) {
+const REQUESTS = `query RoleSetRequests($id: UUID!, $state: RequestState) {
+  requests(resource: $id, state: $state, first: 100) {
     edges { node { id state roles email message language actor { id } createdBy { id } availableEvents wouldJoin { displayName url } } }
   }
 }`;
 
-/** The membership requests of a resource as `reader` is given them; an error is returned, not thrown. */
-export const requestsAs = async (resource: string, reader: GraphqlActor): Promise<{ rows: RequestRow[]; error?: unknown }> => {
-  const res = await execute<any, any>(REQUESTS as any, { id: resource }, reader);
+/**
+ * The membership requests of a resource as `reader` is given them; an error is returned, not thrown. Without `state`
+ * this is the default list, which leaves out cancelled and archived requests (server-go#204); naming a state reads those.
+ */
+export const requestsAs = async (
+  resource: string,
+  reader: GraphqlActor,
+  state?: 'ARCHIVED' | 'CANCELLED',
+): Promise<{ rows: RequestRow[]; error?: unknown }> => {
+  const res = await execute<any, any>(REQUESTS as any, { id: resource, state }, reader);
   return { rows: (res.data?.requests.edges ?? []).map((e: any) => e.node), error: res.error };
 };
 

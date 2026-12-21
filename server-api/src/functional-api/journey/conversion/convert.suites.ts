@@ -38,6 +38,7 @@ import {
   newSpace,
   placementOf,
   platformId,
+  expectInvitationCancelled,
   requestsOn,
   rolesOn,
   roomMessages,
@@ -58,17 +59,30 @@ const SIDEBAR = ['about', 'intent'];
 
 /**
  * Gives the moving space phases that differ from a new space's, so a reset to defaults would show: the second phase
- * is renamed and made the current one, and the sidebar is replaced. On Phoenix a subspace has one sidebar, kept as
- * the space setting `subspace_sidebar`; `upsertStage(…, settings: { sidebar })` writes it.
+ * is renamed and made the current one, and the sidebar is replaced. On Phoenix every phase of a subspace keeps its own
+ * sidebar list and the subspace shows the first phase's (server-go#167): `Space.settings.subspace_sidebar` is read from
+ * it. So the list is written on the first phase; the second phase keeps the list it had.
  */
+/**
+ * The settings a promoted space is expected to serve: its own, without `subspace_sidebar`. That key is the sidebar a
+ * subspace shows, read from its first phase; a top-level space is no subspace and serves none. The list itself stays
+ * on the phase, which the flow-state cases check.
+ */
+const asTopLevel = (settings: Placement['settings']) => {
+  const { subspace_sidebar: _sidebar, ...rest } = (settings ?? {}) as Record<string, unknown>;
+  return rest;
+};
+
 const customisePhases = async (space: string, sidebar: string[] = SIDEBAR) => {
   const stages = (await placementOf(space))!.stages!;
   const res = await upsertStage(
     space,
-    { id: stages[1].id, name: `Custom ${stages[1].name}`, description: 'A phase the admin wrote', settings: { sidebar } },
+    { id: stages[1].id, name: `Custom ${stages[1].name}`, description: 'A phase the admin wrote' },
     ADMIN,
   );
   if (res.error) throw new Error(`upsertStage: ${JSON.stringify(res.error)}`);
+  const first = await upsertStage(space, { id: stages[0].id, name: stages[0].name, settings: { sidebar } }, ADMIN);
+  if (first.error) throw new Error(`upsertStage (first phase): ${JSON.stringify(first.error)}`);
   const current = await setCurrentStage(space, stages[1].id, ADMIN);
   if (current.error) throw new Error(`setCurrentStage: ${JSON.stringify(current.error)}`);
   return stages[1].id;
@@ -160,7 +174,7 @@ export const describePromotion = (title: string) =>
       test('visibility, about and settings are preserved', () => {
         expect(after.audience).toBe(before.audience);
         expect(after.about).toEqual(before.about);
-        expect(after.settings).toEqual(before.settings);
+        expect(after.settings).toEqual(asTopLevel(before.settings));
         expect(after.status).toBe(before.status);
       });
 
@@ -346,9 +360,13 @@ export const describePromotionFlowStates = (title: string) =>
       expect(after.stages![0].id).not.toBe(chosenStage);
     });
 
+    // The list lives on the first phase. The subspace showed it as `subspace_sidebar`; the top-level space it became
+    // serves no subspace sidebar, and the phase still holds the list.
     test('a populated sidebar is carried over exactly, in order', () => {
       expect(before.settings?.subspace_sidebar).toEqual(SIDEBAR);
-      expect(after.settings?.subspace_sidebar).toEqual(SIDEBAR);
+      expect(before.stages![0].settings?.sidebar).toEqual(SIDEBAR);
+      expect(after.stages![0].settings?.sidebar).toEqual(SIDEBAR);
+      expect(after.settings).not.toHaveProperty('subspace_sidebar');
     });
 
     test('an explicitly empty sidebar stays empty — no default widget is re-populated', async () => {
@@ -358,9 +376,8 @@ export const describePromotionFlowStates = (title: string) =>
       expect(emptyBefore.settings?.subspace_sidebar).toEqual([]);
       expect((await move(w)).error).toBeUndefined();
       const emptyAfter = (await placementOf(w.moved.id))!;
-      expect(emptyAfter.settings?.subspace_sidebar).toEqual([]);
-      // The edited phase got no widgets back, and no other phase changed.
-      expect(emptyAfter.stages![1].settings?.sidebar).toBeUndefined();
+      // The emptied first phase got no widgets back, and no other phase changed.
+      expect(emptyAfter.stages![0].settings?.sidebar).toEqual([]);
       expect(emptyAfter.stages).toEqual(emptyBefore.stages);
     });
 
@@ -399,12 +416,12 @@ export const describePromotionRequests = (title: string) =>
     });
 
     test('settings are preserved after conversion', () => {
-      expect(after.settings).toEqual(before.settings);
+      expect(after.settings).toEqual(asTopLevel(before.settings));
     });
 
     // JRN-37 (server #5069, #6035).
     test('pending invitation is no longer available after conversion', async () => {
-      expect((await requestsOn(world.moved.id)).find(r => r.id === world.invitationId)?.state).toBe('CANCELLED');
+      await expectInvitationCancelled(world.moved.id, world.invitationId!);
     });
 
     test('pending application is no longer available after conversion', async () => {
@@ -616,7 +633,7 @@ export const describeSubSubspaceUp = (title: string) =>
     describe('pending invitations and applications after promotion', () => {
       // JRN-40: "pending invitations and applications are dropped".
       test('pending invitation is no longer available on the community roleSet', async () => {
-        expect((await requestsOn(world.moved.id)).find(r => r.id === world.invitationId)?.state).toBe('CANCELLED');
+        await expectInvitationCancelled(world.moved.id, world.invitationId!);
       });
 
       test('pending application is no longer available on the community roleSet', async () => {
@@ -671,9 +688,8 @@ export const describeDemotionComparison = (title: string) =>
       });
 
       test('same-L0: pending invitations and applications are dropped', async () => {
-        const requests = await requestsOn(world.moved.id);
-        expect(requests.find(r => r.id === world.invitationId)?.state).toBe('CANCELLED');
-        expect(requests.find(r => r.id === world.applicationId)?.state).toBe('REJECTED');
+        await expectInvitationCancelled(world.moved.id, world.invitationId!);
+        expect((await requestsOn(world.moved.id)).find(r => r.id === world.applicationId)?.state).toBe('REJECTED');
       });
 
       test('same-L0: about, visibility and settings are kept', () => {

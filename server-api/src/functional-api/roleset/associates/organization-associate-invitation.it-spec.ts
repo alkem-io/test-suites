@@ -19,6 +19,7 @@ import {
   readPendingMemberships,
   readRequests,
   RequestEvent,
+  RequestState,
   respondToRequest,
   setRoles,
   TestUser,
@@ -39,8 +40,9 @@ const newOrganization = async () => {
 const rolesOf = async (org: string, user: string) =>
   [...((await readMembers(org, ADMIN)).data!.members.edges.find(e => e.node.actor.id === user)?.node.roles ?? [])].sort();
 
-const requestsOf = async (org: string) =>
-  (await readRequests({ resource: org }, ADMIN)).data!.requests.edges.map(e => ({
+/** Without `state`: the default list, which leaves out cancelled and archived requests (server-go#204). */
+const requestsOf = async (org: string, state?: RequestState) =>
+  (await readRequests({ resource: org, state }, ADMIN)).data!.requests.edges.map(e => ({
     id: e.node.id,
     state: e.node.state as string,
     actor: e.node.actor?.id,
@@ -162,7 +164,8 @@ describe('Organization associate invitations', () => {
       const sent = await inviteOne(org, { actors: [invitee.id] }, orgAdmin.actor);
       expect((await respondToRequest(sent.request!.id, RequestEvent.CANCEL, orgAdmin.actor)).error).toBeUndefined();
 
-      expect((await requestsOf(org)).find(r => r.id === sent.request!.id)?.state).toBe('CANCELLED');
+      expect((await requestsOf(org)).map(r => r.id)).not.toContain(sent.request!.id);
+      expect((await requestsOf(org, RequestState.Cancelled)).find(r => r.id === sent.request!.id)?.state).toBe('CANCELLED');
       expect((await respondToRequest(sent.request!.id, RequestEvent.ACCEPT, invitee.actor)).error).toBeDefined();
       expect(await rolesOf(org, invitee.id)).toEqual([]);
     });

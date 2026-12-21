@@ -34,6 +34,7 @@ import {
   readTemplates,
   registerTestUser,
   RequestEvent,
+  RequestState,
   resendInvitation,
   respondToRequest,
   revokeApiKey,
@@ -310,8 +311,14 @@ type OrgPeople = { org: string };
 const peopleOrg = (key: string, fresh: boolean) => targetFor<OrgPeople>(`people:${key}`, fresh, async () => ({ org: (await newOrganization()).id }));
 const rolesIn = async (org: string, subject: string) =>
   ok(await readMembers(org, ADMIN), 'organization members').members.edges.find(e => e.node.actor.id === subject)?.node.roles ?? [];
-const requestState = async (org: string, id: string) =>
-  ok(await readRequests({ resource: org }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** Without `state`: the default list, which leaves out cancelled and archived requests (server-go#204). */
+const requestState = async (org: string, id: string, state?: RequestState) =>
+  ok(await readRequests({ resource: org, state }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** A taken-back invitation: gone from the default list, and on record as CANCELLED. */
+const expectCancelled = async (org: string, id: string) => {
+  expect(await requestState(org, id)).toBeUndefined();
+  expect(await requestState(org, id, RequestState.Cancelled)).toBe('CANCELLED');
+};
 const pendingInvitation = async (org: string, input: { actors?: string[]; emails?: string[] }) => {
   const sent = ok(await invite(org, input, ADMIN), 'organization invitation').invite[0] as any;
   if (!sent?.request?.id) throw new Error(`set-up: invitation not sent: ${JSON.stringify(sent)}`);
@@ -879,7 +886,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.deletePlatformInvitation': {
     gate: 'respondToRequest',
@@ -893,7 +900,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.applications': {
     gate: 'requests',
