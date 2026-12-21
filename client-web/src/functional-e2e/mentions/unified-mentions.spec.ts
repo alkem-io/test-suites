@@ -16,12 +16,15 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   addToSpaceByInvitation,
+  deleteSpaceTree,
   listMails,
   markMailbox,
   matrixClient,
   matrixRoomId,
   matrixUserId,
   readPost,
+  readSpace,
+  uuidOf,
   SpaceRole,
   TestUser,
   type GraphqlActor,
@@ -68,6 +71,7 @@ const TEXT = {
   elementChat: `element chat from B ${RUN}`,
   plainComment: `typed comment from B ${RUN}`,
   plainChat: `typed chat from B ${RUN}`,
+  sentinel: `sentinel comment from B ${RUN}`,
 };
 /** Phoenix notification kinds are strings (`user.mentioned`). */
 const MENTIONED = /mention/i;
@@ -188,11 +192,11 @@ const mailText = (mail: { text: string | null; html: string | null }): string =>
 const mentionMailsTo = (email: string) =>
   listMails({ to: email, subject: MENTION_MAIL, since: mailSince });
 
-/** Sends an event as B over Matrix and checks it was accepted. */
+/** Sends an event as B over Matrix, checks it was accepted and returns its event id. */
 const sendAsB = async (
   roomId: string,
   content: Record<string, unknown>
-): Promise<void> => {
+): Promise<string> => {
   const sent = await matrixClient(actorB).sendEvent(
     roomId,
     'm.room.message',
@@ -201,6 +205,7 @@ const sendAsB = async (
   expect(sent.status, `send to ${roomId}: ${JSON.stringify(sent.body)}`).toBe(
     200
   );
+  return sent.body.event_id;
 };
 
 /**
@@ -284,6 +289,17 @@ test.beforeAll(async ({ browser }) => {
   });
 });
 
+/** Deletes the scenario's Space tree and fails the clean-up if any of it stays or the Space can still be read. */
+const deleteOwnSpace = async (): Promise<void> => {
+  const id = scenario?.space?.id;
+  if (!id) return;
+  const { failed } = await deleteSpaceTree(id, TestUser.GLOBAL_ADMIN);
+  if (failed.length > 0)
+    throw new Error(`spaces stayed: ${JSON.stringify(failed)}`);
+  const read = await readSpace(id, TestUser.GLOBAL_ADMIN);
+  if (read.data?.node) throw new Error(`Space ${id} can still be read`);
+};
+
 test.afterAll(async () => {
   await runCleanup([
     ['close A', () => personaA?.close() ?? Promise.resolve()],
@@ -303,10 +319,9 @@ test.afterAll(async () => {
           ? matrixClient({ email: userB!.email }).leave(groupRoom)
           : Promise.resolve(),
     ],
-    [
-      'delete the Space',
-      () => TestScenarioFactory.cleanUpBaseScenario(scenario),
-    ],
+    // The legacy factory's cleanUpBaseScenario deletes nothing in client-web (deleteSpacesOnCleanUp is off there),
+    // so this file deletes its own Space tree, as the platform admin, and checks it is gone.
+    ['delete the Space', () => deleteOwnSpace()],
     ['delete A', () => deleteDisposableUser(userA)],
     ['delete B', () => deleteDisposableUser(userB)],
   ]);
@@ -450,31 +465,40 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
   });
 
   test('M-5 notifications settle: the comment mention notified B exactly once in-app and by email, the chat mention not at all', async () => {
-    // The settle signal is an event, not a time: B's Element-form comment (M-3) was sent after A's chat mention
-    // (M-2), so once its notification reaches A, every earlier mention has been processed.
+    // The settle signal is an event, not a time: one more Element-form comment mention of A, sent after every event
+    // M-1..M-4 sent. Once ITS notification and mail reach A, every earlier event has been processed, so the totals
+    // below see a wrong notification from any of them (M-2's and M-3's chats, M-4's typed "@A").
     // It is also US3-AS2: a mention declared by another Matrix client notifies like one made in the web client.
     // RESIDUAL: server-go delivers outbox rows at least once and unordered across rows
     // (docs/events-notifications-search.md, "Delivery guarantees"), so a RETRIED earlier row could still land after
     // the signal. Its consumers hold one message at a time (MaxAckPending = 1), so in a run without retries the
     // signal is exact. No product constant bounds a retry (the backoff runs to 10 minutes).
+    const sentinel = uuidOf(
+      await sendAsB(commentRoom, elementMentionOfA(TEXT.sentinel))
+    );
+    const isSentinel = (notification: { payload?: unknown }): boolean =>
+      JSON.stringify(notification.payload ?? {}).includes(sentinel);
     await expect
       .poll(
-        async () =>
-          (await mentionNotificationsOf(userA!)).filter(aboutCommentRoom)
-            .length,
+        async () => (await mentionNotificationsOf(userA!)).some(isSentinel),
         {
           message:
-            'A is notified of the Element-form comment mention (the settle signal)',
+            "A is notified of the sentinel's mention (the settle signal)",
           timeout: 30_000,
         }
       )
-      .toBe(1);
-    // Totals, not per-room counts: A's other mentions (M-3's chat, M-4's typed "@A") must raise nothing, and B's only
-    // notification is M-1's comment, so M-2's chat mention raised none.
+      .toBe(true);
+    // Totals, not per-room counts. A: M-3's comment and the sentinel, both in the post's comment room; M-3's chat and
+    // M-4's typed "@A" raised nothing. B: only M-1's comment, so M-2's chat mention raised none.
+    const notifiedA = await mentionNotificationsOf(userA!);
     expect(
-      await mentionNotificationsOf(userA!),
-      'A: one mention notification in all'
-    ).toHaveLength(1);
+      notifiedA,
+      "A: two mention notifications in all (M-3's comment and the sentinel)"
+    ).toHaveLength(2);
+    expect(
+      notifiedA.every(aboutCommentRoom),
+      "A's notifications are both for the post's comment"
+    ).toBe(true);
     const notified = await mentionNotificationsOf(userB!);
     expect(
       notified,
@@ -485,15 +509,32 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       "B's notification is for the post's comment"
     ).toBe(true);
 
-    // Email, the other channel a new user has on (US3-AS1: one per enabled channel). Same settle signal: A's mail for
-    // the later Element-form comment mention.
+    // Email, the other channel a new user has on (US3-AS1: one per enabled channel). Same settle signal: A's mail
+    // for the sentinel.
     await expect
-      .poll(async () => (await mentionMailsTo(userA!.email)).length, {
-        message:
-          'A is mailed about the Element-form comment mention (the settle signal)',
+      .poll(
+        async () =>
+          (await mentionMailsTo(userA!.email)).some(mail =>
+            mailText(mail).includes(TEXT.sentinel)
+          ),
+        {
+          message:
+            "A is mailed about the sentinel's mention (the settle signal)",
+          timeout: 30_000,
+        }
+      )
+      .toBe(true);
+    expect(
+      await mentionMailsTo(userA!.email),
+      "A: two mention mails in all (M-3's comment and the sentinel)"
+    ).toHaveLength(2);
+    // B's mail is waited for on its own: delivery is unordered, so it may land after A's.
+    await expect
+      .poll(async () => (await mentionMailsTo(userB!.email)).length, {
+        message: "B is mailed about M-1's comment mention",
         timeout: 30_000,
       })
-      .toBe(1);
+      .toBeGreaterThan(0);
     const mails = await mentionMailsTo(userB!.email);
     expect(
       mails,

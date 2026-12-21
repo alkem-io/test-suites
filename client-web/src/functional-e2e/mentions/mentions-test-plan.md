@@ -20,7 +20,9 @@ pnpm run test:local-stack --project="Local stack — mentions"
 `@local-stack`: comments and chat go browser → Matrix, which the shared test cluster cannot serve. The file is one
 serial walk; it seeds a public Space with a post (`createBaseScenario`, `addPostCallout`), two disposable users A
 and B who join it by invitation, and a group conversation of A and B (`createRoom`), and deletes all of it in
-`afterAll`.
+`afterAll`. The Space is deleted by the file itself (`deleteSpaceTree` as the platform admin, then a read that must
+find nothing), because the legacy `TestScenarioFactory.cleanUpBaseScenario` deletes nothing in client-web. server-go
+tombstones a deleted Space: it can no longer be read, and its rows move under the tombstones root.
 
 ## Scenario → test mapping
 
@@ -33,12 +35,13 @@ another Matrix client) · **NC** negative with a positive control.
 | M-2 | A picks B in the group chat and sends | UC | The M-1 stored-event checks on the group room; B sees the chip | T007 |
 | M-3 | B sends an Element-form mention of A to the post and to the group; the pill's text is a stale name, not A's | EP | A sees a link named exactly `@<A's current name>` to A's profile in each, and the stale name is nowhere on screen (US4-AS1: the chip shows the actor's current name, resolved from the declared id, not the pill's text) | T008 |
 | M-4 | B sends `@<A> <text>` with no `m.mentions` and no HTML form | NC | Positive control: the whole text is shown. No `@<A>` chip and no link naming A | T009 |
-| M-5 | Notifications settle, per channel (US3-AS1: one per enabled channel; US3-AS2: a mention declared by another Matrix client notifies like one from the web client) | NC | In-app: A's mention notification for M-3's comment arrives (the settle signal, and US3-AS2: it was sent after M-2's chat mention); then each user's TOTAL mention notifications are exactly one, from any room: A's for M-3's comment (M-3's chat and M-4's typed `@A` raised none), B's for M-1's comment (M-2's chat raised none: a conversation sends none). Email: A's mention mail for M-3's comment arrives (same signal); then B has exactly one mention mail, quoting the stored body as `@<B> <text>` with no `](` (contract, "Server") | T006, T007 |
+| M-5 | Notifications settle, per channel (US3-AS1: one per enabled channel; US3-AS2: a mention declared by another Matrix client notifies like one from the web client) | NC | B sends one more Element-form comment mention of A, after every event of M-1..M-4: the sentinel. In-app: A's notification for the sentinel arrives, found by its message id (the settle signal, and US3-AS2); then each user's TOTAL mention notifications, from any room: A has exactly two, both for the post's comment (M-3's comment and the sentinel; M-3's chat and M-4's typed `@A` raised none), B has exactly one, for M-1's comment (M-2's chat raised none: a conversation sends none). Email: A's mail for the sentinel arrives (same signal), and A has exactly two mention mails; B's mail is polled for on its own (delivery is unordered), then B has exactly one, quoting the stored body as `@<B> <text>` with no `](` (contract, "Server") | T006, T007 |
 
 ## Settle and its residual risk
 
-M-5's negatives close on an event, not a timer: the mention A gets for M-3's comment was sent after every earlier
-mention. server-go delivers outbox rows at least once and unordered across rows (server-go
+M-5's negatives close on an event, not a timer: the sentinel, a comment mention of A that B sends at the start of
+M-5, after every event M-1..M-4 sent. Its notification is found by its message id and its mail by its text, so
+neither can be confused with an earlier one. server-go delivers outbox rows at least once and unordered across rows (server-go
 `docs/events-notifications-search.md`, "Delivery guarantees"), so a retried earlier row could land after the signal.
 Each consumer holds one message at a time (`MaxAckPending = 1`), so a run without retries is exact. No product
 constant bounds a retry (the backoff runs to 10 minutes), so no honest window exists. Rejected: a fixed sleep (no
@@ -52,6 +55,10 @@ Two sabotage runs, each seen red at the intended line and then removed:
   M-1 red at `body reads "@Name" and the text`.
 - **Read path** — A's browser stripped `format`/`formatted_body` from every event it read: M-3 red at the chip
   (the comment itself was found, so the red is the missing chip, not a missing message).
+
+A third, for the settle signal (2026-12-21, local server-go dev stack; client image built from the base clone at client-web `develop` @ `7d8bd8a00`):
+- **A late extra notification** — M-4 also sent a declared comment mention of A, before the sentinel: M-5 red at
+  `A: two mention notifications in all` (received 3).
 
 Not run: the suite against a client-web build without #10885. The stack's client is built from the base clone, and
 the write-path sabotage sends exactly the form the old client sent.
