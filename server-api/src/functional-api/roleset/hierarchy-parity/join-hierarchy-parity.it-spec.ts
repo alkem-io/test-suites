@@ -31,6 +31,7 @@
  */
 import { PhoenixErrorCode, type GraphqlActor } from '@alkemio/tests-lib';
 import { joinRoleSet } from '@functional-api/roleset/roles-request.params';
+import { getRoleSetMembersList } from '@functional-api/roleset/roleset.request.params';
 import {
   ALL_PUBLIC_COMBO,
   assignMemberRoleOrFail,
@@ -81,17 +82,29 @@ const buildOpenJoinScenario = async (
   return TestScenarioFactory.createBaseScenario(scenarioConfig);
 };
 
+/** Is the joiner a member — read as the platform admin; a failed read fails the test instead of reading as "no". */
+const joinerIsMember = async (roleSetId: string): Promise<boolean> => {
+  const res = await getRoleSetMembersList(roleSetId);
+  expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+  return res.data!.lookup.roleSet.memberUsers.some(u => u.id === joinerId());
+};
+
 const expectMemberships = async (
   scenario: OrganizationWithSpaceModel,
   expected: { subsub: boolean; sub: boolean; root: boolean }
 ): Promise<void> => {
   expect({
-    subsub: await isMemberOf(scenario.subsubspace.community.roleSetId),
-    sub: await isMemberOf(scenario.subspace.community.roleSetId),
-    root: await isMemberOf(scenario.space.community.roleSetId),
+    subsub: await joinerIsMember(scenario.subsubspace.community.roleSetId),
+    sub: await joinerIsMember(scenario.subspace.community.roleSetId),
+    root: await joinerIsMember(scenario.space.community.roleSetId),
   }).toEqual(expected);
 };
 
+const PUBLIC_ANCESTORS_PRIVATE_TARGET: PrivacyCombo = {
+  spacePrivacy: SpacePrivacyMode.Public,
+  subspacePrivacy: SpacePrivacyMode.Public,
+  subsubspacePrivacy: SpacePrivacyMode.Private,
+};
 const NOTHING = { subsub: false, sub: false, root: false };
 const EVERYTHING = { subsub: true, sub: true, root: true };
 
@@ -148,16 +161,18 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015, nar
    */
   describe('open membership on the ancestors (server-go#333)', () => {
     test.each([
-      { root: true, sub: true, setting: true, grants: true, refusal: undefined },
-      { root: false, sub: true, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION },
-      { root: true, sub: false, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION },
-      { root: true, sub: true, setting: false, grants: false, refusal: undefined },
+      { root: true, sub: true, setting: true, grants: true, refusal: undefined, combo: ALL_PUBLIC_COMBO },
+      // The target's own privacy plays no part: a private SubSub under open public ancestors is joined the same way.
+      { root: true, sub: true, setting: true, grants: true, refusal: undefined, combo: PUBLIC_ANCESTORS_PRIVATE_TARGET },
+      { root: false, sub: true, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION, combo: ALL_PUBLIC_COMBO },
+      { root: true, sub: false, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION, combo: ALL_PUBLIC_COMBO },
+      { root: true, sub: true, setting: false, grants: false, refusal: undefined, combo: ALL_PUBLIC_COMBO },
     ])(
-      'Root open=$root, Sub open=$sub, setting=$setting -> grants the whole ancestry: $grants',
-      async ({ root, sub, setting, grants, refusal }) => {
+      'Root open=$root, Sub open=$sub, setting=$setting, SubSub $combo.subsubspacePrivacy -> grants the whole ancestry: $grants',
+      async ({ root, sub, setting, grants, refusal, combo }) => {
         const scenario = await buildOpenJoinScenario(
           'join-hierarchy-parity-open-ancestors',
-          ALL_PUBLIC_COMBO,
+          combo,
           setting,
           { root, sub }
         );

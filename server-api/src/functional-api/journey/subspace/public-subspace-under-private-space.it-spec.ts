@@ -91,14 +91,16 @@ describe('A public subspace under a private space', () => {
       const link = async (url: string) => {
         const res = await resolveUrl(url, actor());
         expect(res.error, JSON.stringify(res.error)).toBeUndefined();
-        const { state, node, closestReadable, remainder } = res.data!.resolve;
-        return { state, node: node?.id ?? null, closestReadable, remainder };
+        return res.data!.resolve;
       };
 
+      // Every field of the answer, not a selection: none of them may carry the subspace.
       const real = await link(subspaceUrl);
-      expect(real).toEqual({ state: 'NOT_FOUND', node: null, closestReadable: null, remainder: [] });
+      expect(real).toMatchObject({ state: 'NOT_FOUND', node: null, closestReadable: null, remainder: [], ancestors: [] });
+      expect(JSON.stringify(real)).not.toContain(subspace.id);
+      expect(JSON.stringify(real)).not.toContain(subspace.handle);
       expect(await link(subspaceUrl.replace(subspace.handle, `${subspace.handle}x`))).toEqual(real);
-      expect(await link(`/${privateSpace.handle}`)).toMatchObject({ state: 'FORBIDDEN', node: privateSpace.id });
+      expect(await link(`/${privateSpace.handle}`)).toMatchObject({ state: 'FORBIDDEN', node: { id: privateSpace.id } });
     });
   });
 });
