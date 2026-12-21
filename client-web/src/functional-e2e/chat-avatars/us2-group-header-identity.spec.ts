@@ -5,6 +5,7 @@ import {
   avatarComposite,
   composer,
   conversationRow,
+  conversationRows,
   createConversation,
   ensureConversationList,
   openChatPanel,
@@ -195,7 +196,12 @@ test.describe('US2 — group thread header identity', { tag: ['@chat-avatars'] }
     await viewer.page.screenshot({ path: testInfo.outputPath('us2-as4-header.png') });
 
     await ensureConversationList(viewer.page);
-    const row = conversationRow(viewer.page, names);
+    // An unnamed group of more than two others is listed as "<one member> and
+    // N others" (client-web roomNameGenerator), so the row shows one of the
+    // five names, not all of them.
+    const row = conversationRows(viewer.page).filter({
+      hasText: new RegExp(`(${names.join('|')}) and 4 others`),
+    });
     await expect(row).toHaveCount(1, { timeout: 20000 });
     const listComposite = await settledAvatarComposite(row);
     await viewer.page.screenshot({ path: testInfo.outputPath('us2-as4-list-row.png') });
