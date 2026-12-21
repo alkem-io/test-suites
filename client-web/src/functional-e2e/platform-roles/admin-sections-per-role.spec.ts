@@ -23,6 +23,7 @@ const SECTIONS = {
   'authorization-policies': ['Authorisation Policies', '/admin/authorization-policies'],
   transfer: ['Conversions & Transfers', '/admin/transfer'],
   licensing: ['Licensing', '/admin/licensing'],
+  logo: ['Logo', '/admin/logo'],
 } as const;
 type SectionId = keyof typeof SECTIONS;
 const ALL_SECTIONS = Object.keys(SECTIONS) as SectionId[];
@@ -41,12 +42,15 @@ const SEES: Partial<Record<PlatformRoleName, readonly SectionId[]>> = {
   PLATFORM_USERS_ADMIN: ['users', 'authorization'],
   PLATFORM_SUPPORT: ['organizations', 'innovation-packs', 'innovation-hubs'],
   PLATFORM_LICENSE_MANAGER: ['licensing'],
+  // The top-bar logo is the one platform setting with an Administration
+  // section (client-web#10923, release 89).
+  PLATFORM_SETTINGS_ADMIN: ['logo'],
   PLATFORM_AUDIT_READER: ['authorization'],
   // Slice B (server T074 / client T013): the authorization-policies inspector's
   // two queries moved from the retired PLATFORM_ADMIN onto Operations Admin —
   // the diagnostic twin of the authorization reset it owns.
   PLATFORM_OPERATIONS_ADMIN: ['authorization-policies'],
-  // Settings Admin, Spaces Reader and the four Feature roles have no
+  // Spaces Reader and the four Feature roles have no
   // Administration UI at all: everything they own is API-only today.
 };
 

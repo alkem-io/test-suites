@@ -160,7 +160,10 @@ export default defineConfig({
       //      organizations, heavy server-side work that pushed a role-file
       //      positive past the ~5 s request cutoff when run beside it.
       // Deliberately NOT part of `nightly`: they need a server running 027.
-      // `platform-roles-exclusive` (platform-wide positives) is on demand only.
+      // `platform-roles-exclusive` (platform-wide positives) is on demand only:
+      // defined only when PLATFORM_ROLES_EXCLUSIVE is set, which only
+      // `test:platform-roles:exclusive` does, so a bare `vitest run` never
+      // strips every Roles Admin on whatever stack is configured.
       {
         extends: true as const,
         test: {
@@ -192,20 +195,24 @@ export default defineConfig({
           sequence: { groupOrder: 2 },
         },
       },
-      {
-        extends: true as const,
-        test: {
-          name: 'platform-roles-exclusive',
-          include: [
-            'src/functional-api/platform-roles/exclusive/**/*.it-spec.ts',
-          ],
-          globalSetup: [
-            './src/functional-api/platform-roles/_support/global-setup.ts',
-          ],
-          fileParallelism: false,
-          sequence: { groupOrder: 3 },
-        },
-      },
+      ...(process.env.PLATFORM_ROLES_EXCLUSIVE
+        ? [
+            {
+              extends: true as const,
+              test: {
+                name: 'platform-roles-exclusive',
+                include: [
+                  'src/functional-api/platform-roles/exclusive/**/*.it-spec.ts',
+                ],
+                globalSetup: [
+                  './src/functional-api/platform-roles/_support/global-setup.ts',
+                ],
+                fileParallelism: false,
+                sequence: { groupOrder: 3 },
+              },
+            },
+          ]
+        : []),
       // Second factor (Kratos MFA). On demand, never `nightly`: it needs a
       // stack booted with the feature's Kratos values, loopback Redis/Postgres
       // and the Kratos admin port. Files run one at a time because the rule

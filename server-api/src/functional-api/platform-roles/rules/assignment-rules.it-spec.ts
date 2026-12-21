@@ -15,7 +15,8 @@
  * privilege. Every role lands on a throwaway user or organisation; no shared persona is given or loses a role.
  *
  * Not on Phoenix, kept as skipped cases with the rule as their body:
- *  - a refused assignment leaves no audit record (PHOENIX GAP, five cases);
+ *  - a refusal for want of the privilege is not recorded (product decision OD-1); a refusal by an assignment rule is
+ *    recorded (server-go#210), but R2's waits on the holder-kind ruling below;
  *  - the service-profile marker cannot be written (PHOENIX DEFECT, see NO_SERVICE_PROFILE in rules.support.ts);
  *  - an organisation is accepted as the holder of a Platform role (signed change FC-ANY-ACTOR-ANY-CREDENTIAL, which
  *    contradicts 027 FR-002 — needs a ruling; what 027 protects, that nobody in the organisation gains anything, is
@@ -77,10 +78,8 @@ describe('R1.assigner-capability', () => {
     expect(await rolesOf(target.actor)).toEqual([SUPPORT]);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop d455e66): a refused assignment is not recorded. After the refusal above
-  // `auditEntries(subject: <target>)` holds the committed changes only (action set_platform_roles, outcome
-  // committed); there is no rejected outcome in the trail and no ledger row saying refusals are left out.
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
+  // Not recorded by decision: a caller without the privilege to make the change writes no audit row, so no signed-in
+  // account can write audit rows by calling setPlatformRole (spec OD-1, a product decision; server-go#210).
   test.skip('negative: the refusal is recorded against the target', async () => {
     const target = await subject('r1-recorded');
     await expectRefusalRecorded(target.id, () => setPlatformRoles(target.id, [SUPPORT], usersAdmin.actor));
@@ -127,8 +126,8 @@ describe('R2.holder-kind', () => {
     }
   });
 
-  // Same ruling as above, and PHOENIX GAP: a refused assignment is not recorded (see R1).
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
+  // Waits on the holder-kind ruling above: an organisation is accepted as a Platform-role holder today, so there is
+  // no refusal to record. Once that rule refuses, the refusal is recorded by server-go#210's change.
   test.skip('negative: rejection audit record for the organization', async () => {
     await expectRefusalRecorded(org.id, () => setPlatformRoles(org.id, [SUPPORT], rolesAdmin.actor));
   });
@@ -163,9 +162,8 @@ describe('R3.spaces-reader-service-account', () => {
     expect(await rolesOf(human.actor)).toEqual([SUPPORT]);
   });
 
-  // PHOENIX GAP: a refused assignment is not recorded (see R1).
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('negative: the refusal is recorded against the target', async () => {
+  // FR-018a: a refusal by an assignment rule is recorded against its subject (server-go#210).
+  test('negative: the refusal is recorded against the target', async () => {
     const human = await subject('r3-recorded');
     await expectRefusalRecorded(human.id, () => setPlatformRoles(human.id, [SPACES_READER], rolesAdmin.actor));
   });
@@ -228,16 +226,14 @@ describe('R4.audit-reader-exclusion', () => {
     await direction2(SPACES_READER);
   });
 
-  // PHOENIX GAP: a refused assignment is not recorded (see R1).
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('negative: direction 1 — the refusal is recorded against the holder', async () => {
+  // FR-018a: a refusal by an assignment rule is recorded against its subject (server-go#210).
+  test('negative: direction 1 — the refusal is recorded against the holder', async () => {
     const supportHolder = await holder('r4-recorded-1', SUPPORT);
     await expectRefusalRecorded(supportHolder.id, () => setOneRole(supportHolder.id, AUDIT_READER, true, rolesAdmin.actor));
   });
 
-  // PHOENIX GAP: a refused assignment is not recorded (see R1).
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('negative: direction 2 — the refusal is recorded against the Audit Reader', async () => {
+  // FR-018a: a refusal by an assignment rule is recorded against its subject (server-go#210).
+  test('negative: direction 2 — the refusal is recorded against the Audit Reader', async () => {
     await expectRefusalRecorded(reader.id, () => setOneRole(reader.id, SUPPORT, true, rolesAdmin.actor));
   });
 });
@@ -311,9 +307,8 @@ describe('R6.self-assignment', () => {
     }
   });
 
-  // PHOENIX GAP: a refused assignment is not recorded (see R1).
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('negative: a self-grant refusal is recorded against the acting admin itself', async () => {
+  // FR-018a: a refusal by an assignment rule is recorded against its subject (server-go#210).
+  test('negative: a self-grant refusal is recorded against the acting admin itself', async () => {
     await expectRefusalRecorded(adminOne.id, () => setOneRole(adminOne.id, SUPPORT, true, adminOne.actor));
   });
 });

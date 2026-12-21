@@ -5,6 +5,7 @@ import {
   readRequests,
   readSpace,
   RequestDirection,
+  RequestState,
   RequestEvent,
   respondToRequest,
   setSpaceAudience,
@@ -532,9 +533,13 @@ export const adminApplicationNotification = async (
  * the server holds it (read by the platform admin), lower-cased to the legacy
  * names (`new`, `approved`, `rejected`, `archived`). The scenario's own
  * accepted invitations are outbound requests and are not counted.
+ *
+ * Without `state` this is the default list, which since server-go#204 (v1.5.0)
+ * leaves out the closed requests (archived, cancelled); name the state to read
+ * those.
  */
-export const applicationStates = async (spaceId: string): Promise<string[]> =>
-  must(await readRequests({ resource: spaceId }, TestUser.GLOBAL_ADMIN), `requests(${spaceId})`)
+export const applicationStates = async (spaceId: string, state?: RequestState): Promise<string[]> =>
+  must(await readRequests({ resource: spaceId, state }, TestUser.GLOBAL_ADMIN), `requests(${spaceId})`)
     .requests.edges.map(e => e.node)
     .filter(r => r.direction === RequestDirection.Inbound)
     .map(r => (r.state ?? '').toLowerCase());

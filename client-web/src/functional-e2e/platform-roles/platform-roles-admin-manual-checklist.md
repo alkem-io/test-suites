@@ -79,7 +79,7 @@ For every row: log in → open `/admin`. Two separate checks:
 | A5 | Platform Support | Organisations, Innovation packs, Innovation hubs | **Spaces**, Users, Authorization, Transfer | ☑ *(open question on Spaces below)* |
 | A6 | Platform License Manager | Licensing | Spaces, Users, Authorization, Transfer | ☑ *(Spaces / Organisations / Users seen are the three lists INSIDE Licensing, as designed)* |
 | A7 | Platform Audit Reader | Authorization *(read-only — Part B)* | everything else | ☑ *(open question on the missing audit view below)* |
-| A8 | Platform Settings Admin | **nothing** — `/admin` → "Access Restricted" | all ten | ☑ |
+| A8 | Platform Settings Admin | Logo *(since client-web#10923, release 89)* | the other ten | ☐ 👤 · 🤖UI (`admin-sections-per-role.spec.ts`) |
 | A9 | Platform Operations Admin | **nothing** — `/admin` → "Access Restricted" | all ten | ☑ |
 | A10 | Platform Spaces Reader | nothing | all ten | ☑ |
 | A11 | each of the 4 Feature roles | nothing | all ten | ☑ |
@@ -87,7 +87,7 @@ For every row: log in → open `/admin`. Two separate checks:
 | A13 | `admin@alkem.io` (legacy Global Admin, Slice A) | all ten, incl. **Authorization policies** | — | ☑ |
 
 **Questions to answer while here** *(all four are product questions — none can be closed by a tester)*
-- [ ] A8/A9: Settings Admin and Operations Admin have **no admin UI at all** — every action they own is API-only today. Is that intended for release? (Spec user stories read as if an operator does these in the product.)
+- [ ] A8/A9: Settings Admin has only the Logo section (since client-web#10923) and Operations Admin only the policy inspector — every other action they own is API-only today. Is that intended for release? (Spec user stories read as if an operator does these in the product.)
 - [x] ☑ Slice B (server T074 / client T013): "Authorization policies" is Platform Operations Admin's section — `admin-sections-per-role.spec.ts` asserts it.
 - [ ] A5: Platform Support sees **no Spaces tab**, by design — its space rights exist only where a space enables the support flag, and the platform-wide list (private spaces included) belongs to Spaces Reader / Content Full Access; the server grants Support a list read on Organisations, Innovation packs and Innovation hubs only. But the role then has **no way to find the spaces that opted in to support** — it needs the URL from the customer. Should there be a list filtered to support-enabled spaces? Needs a server query first; none returns that set for this role today. (Raised in the manual pass, 2026-09-21.)
 - [ ] A7: Platform Audit Reader has **no audit screen**. Its only UI is the read-only Authorization tab (holder lists). The platform audit trail is reachable only through the MCP tool `analyze_audit_log`, and the two email-change audit queries have a dialog ("Email change history") that lives on the **Users** list — a section this role does not have, while Users Admin is offered the button and refused by the server (E17). Is an audit reader without an audit view acceptable for release? At minimum the history dialog is offered to the wrong role. (Raised in the manual pass, 2026-09-21.)

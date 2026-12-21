@@ -43,12 +43,13 @@ beforeAll(async () => {
   }
 }, 300_000);
 
-// Removed the way the server removes an organisation: parked, data kept (SCRUB is not served yet).
+// Removed the way the server removes an organisation: deleted for good. Since server-go#166 (v1.5.0) an organisation
+// has no data-kept removal.
 afterAll(async () => {
   const failed: string[] = [];
   for (const id of ids()) {
     try {
-      const parked = await parkActor(id, ParkMode.Kept, TestUser.GLOBAL_ADMIN);
+      const parked = await parkActor(id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN);
       if (parked.error) failed.push(`${id}: ${JSON.stringify(parked.error)}`);
     } catch (error) {
       failed.push(`${id}: ${String(error)}`);

@@ -39,11 +39,8 @@ const holdersOf = async (reader: GraphqlActor): Promise<string[]> => {
 };
 const setHeld = (actor: string, held: boolean, by: GraphqlActor) => execute<unknown, { actor: string; role: string; held: boolean }>(SET_ONE, { actor, role: ROLE, held }, by);
 
-// NOT RUN (2026-12-08, develop d455e66): the set-up takes Roles Admin from the admin persona and from every other
-// holder, on a stack two other agents were running the platform-roles suite on. Written against the Phoenix API and
-// type-checked, never executed — the VALIDATION code is read from the server source, not observed. To run it: a
-// stack of your own, remove `.skip`, `pnpm test:platform-roles:exclusive`.
-describe.skip('R5.last-roles-admin', () => {
+// Run it on a stack of your own: `pnpm test:platform-roles:exclusive`.
+describe('R5.last-roles-admin', () => {
   let platformId: string;
   let last: { id: string; actor: GraphqlActor };
   /** The admin persona's own id is found as "a holder that is not `last`"; it is restored first, by `last`. */
@@ -92,10 +89,8 @@ describe.skip('R5.last-roles-admin', () => {
     expect((await platformAccessOf(last.actor)).roles).toEqual([ROLE]);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop d455e66 for every other refused role change, see AR2 in
-  // ../audit-records.it-spec.ts): a refused role change leaves no audit record. FR-018a asks for one.
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('negative: the refusal is recorded against the last holder', async () => {
+  // FR-018a: the step-down refused by the minimum is recorded against the holder (server-go#210).
+  test('negative: the refusal is recorded against the last holder', async () => {
     const before = await auditTrail({ subject: last.id, category: ROLE_ASSIGNMENT });
     await execute<unknown, { resource: string; role: string }>(STEP_DOWN, { resource: platformId, role: ROLE }, last.actor);
     const after = await auditTrail({ subject: last.id, category: ROLE_ASSIGNMENT });
