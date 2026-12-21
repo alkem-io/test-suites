@@ -14,7 +14,7 @@ _Searched 2026-12-17 on `feat/145-unified-mentions` (test-suites `origin/develop
 | A mention picked in a post comment / a group chat is stored in the Matrix form (`body` `@Name`, `matrix.to` pill, `m.mentions`) | Full (live) | `mentions/unified-mentions.spec.ts` M-1, M-2 |
 | An Element-form mention shows as a chip with the actor's current name; a typed `@Name` without `m.mentions` stays text | Full (live) | M-3, M-4 |
 | One mention notification per channel (in-app and email) for a comment; none for a conversation | Full (live), settle on an event | M-5 |
-| Room mentions (`m.mentions.room`) | Uncovered: open product decision (client-web parses it, renders nothing) | plan › Not covered |
+| Room mentions (`m.mentions.room`) | Uncovered: client-web defect alkem-io/client-web#10931 (parsed, never rendered); case written once fixed | plan › Not covered |
 | Edits, replies, duplicate mentions, markup names, rule 6, undeclared anchors | Unit-tested in client-web#10885 only | plan › Not covered |
 | Mentions in a forum discussion | Uncovered: E5-1 is skipped (its "@" list offered nobody); not retried with a full-name prefix search | `forum-discussions/us2-mention-in-comment.spec.ts` E5-1 (skipped) |
 
