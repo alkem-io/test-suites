@@ -13,7 +13,7 @@ import {
   UniqueIDGenerator,
   type Mail,
 } from '@alkemio/tests-lib';
-import { createOrganizationOrFail, parkActor } from '@alkemio/tests-lib/domain/organizations';
+import { createOrganizationOrFail, parkActor, ParkMode } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
 import { readNotificationPrefs } from '../helpers/notification-settings.helper';
 import { OrganizationRole } from '../helpers/organization.helper';
@@ -228,7 +228,7 @@ export const deleteMessageOrganisation = async (
   org: MessageOrganisation | undefined
 ): Promise<void> => {
   if (!org) return;
-  must(await parkActor(org.id, TestUser.GLOBAL_ADMIN), `parkActor(${org.nameId})`);
+  must(await parkActor(org.id, TestUser.GLOBAL_ADMIN, ParkMode.SCRUB), `parkActor(${org.nameId})`);
 };
 
 /** The notifications service's subject for a message to an organisation. */
