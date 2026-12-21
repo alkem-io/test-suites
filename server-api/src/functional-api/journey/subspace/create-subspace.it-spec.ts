@@ -85,12 +85,8 @@ describe('Create subspace', () => {
 
   describe('DDT invalid NameID', () => {
     //Arrange;
-    // PHOENIX DEFECT: JRN-01 (3 to 28 characters) — a 2-character handle is accepted: createSpace(parent, handle "dd")
-    // answered the space with `handle: "dd"` (local stack, 2026-12-03; seen again 2026-12-08 on develop 78226a9). Phoenix's only check is the DB grammar
-    // `length(handle) BETWEEN 1 AND 64 AND handle ~ '^[a-z0-9](-?[a-z0-9])*$'` (migrations/0001_initial.up.sql:861),
-    // and no signed FC row changes the limit.
-    // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-    test.skip('should reject invalid nameId value: "\'d\'"', async () => {
+    // JRN-01 (3 to 28 characters). Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+    test('should reject invalid nameId value: "\'d\'"', async () => {
       const response = await createSubspace(subspaceName + 'd', 'dd', baseScenario.space.id);
       expect(response.error?.errors[0].code).toEqual(PhoenixErrorCode.VALIDATION);
     });
