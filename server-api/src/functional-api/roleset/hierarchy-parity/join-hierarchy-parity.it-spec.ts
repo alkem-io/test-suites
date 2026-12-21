@@ -5,11 +5,23 @@
  * FR-022..FR-029 / SC-015). Exercises the same public/private ancestry matrix
  * as the application suite across a Root -> Sub -> SubSub hierarchy, but the
  * SubSub uses the `OPEN` membership policy: a non-member directly JOINS the
- * SubSub (no application, no approval step) and — only when the whole ancestor
- * chain (Root + Sub) is public AND the `allowSubspaceAdminsToInviteMembers`
- * setting is enabled — is granted membership of SubSub *and* every ancestor,
- * in one action (FR-023). The join is both the entry point and the grant
- * point, so the combined-flow authorisation is evaluated once, at join time.
+ * SubSub (no application, no approval step).
+ *
+ * RULE SINCE server-go v1.5.0 (server-go#333; awaiting product sign-off, see
+ * below): the join grants the SubSub and every missing ancestor in one action
+ * only when the joiner may join each of those ancestors on their own — each is
+ * public, has `allowSubspaceAdminsToInviteMembers` on, AND has open membership
+ * itself. An ancestor that takes applications or invitations refuses the whole
+ * join with VALIDATION ("joining requires membership on the parent", server-go
+ * docs/actors-and-membership.md) and nothing is granted. The join is both the
+ * entry point and the grant point, so this is evaluated once, at join time.
+ *
+ * This narrows feature 017 US4 AS-2/3 (FR-023, SC-015), where a public chain
+ * with the setting on was enough and the ancestors' own membership policy was
+ * not looked at: a stranger could become a member of spaces that take
+ * applications by joining something beneath them. The lead reviewed the change
+ * on 2026-12-21 and judged the new rule the secure one; product has not yet
+ * signed off on dropping the one-click join of 017.
  *
  * The ancestor gate is actor-relative (ADR 0001 §7-8): ancestors the joiner
  * already belongs to are skipped rather than gated, so the requirement is that
@@ -17,7 +29,7 @@
  * stranger that is the whole chain; for a partial member it is only the missing
  * part — see the reachability cells at the bottom of this file.
  */
-import type { GraphqlActor } from '@alkemio/tests-lib';
+import { PhoenixErrorCode, type GraphqlActor } from '@alkemio/tests-lib';
 import { joinRoleSet } from '@functional-api/roleset/roles-request.params';
 import {
   ALL_PUBLIC_COMBO,
@@ -45,37 +57,54 @@ beforeEach(async () => {
 const isMemberOf = (roleSetId: string): Promise<boolean> =>
   isUserMemberOfRoleSet(roleSetId, joinerId());
 
+/**
+ * Which ancestors have open membership themselves. Not given: each keeps its default — a top-level space takes
+ * applications, a subspace is open. Given: set explicitly, open or applications.
+ */
+type OpenAncestors = { root?: boolean; sub?: boolean };
+const policyFor = (open: boolean) => (open ? CommunityMembershipPolicy.Open : CommunityMembershipPolicy.Applications);
+
 const buildOpenJoinScenario = async (
   name: string,
   combo: PrivacyCombo,
-  settingEnabled: boolean
+  settingEnabled: boolean,
+  openAncestors: OpenAncestors = {}
 ): Promise<OrganizationWithSpaceModel> => {
   const scenarioConfig = buildHierarchyScenarioConfig(name, combo, {
     subsubspaceMembershipPolicy: CommunityMembershipPolicy.Open,
     settingEnabled,
   });
+  const root = scenarioConfig.space!;
+  const sub = root.subspace!;
+  if (openAncestors.root !== undefined) root.settings!.membership!.policy = policyFor(openAncestors.root);
+  if (openAncestors.sub !== undefined) sub.settings!.membership!.policy = policyFor(openAncestors.sub);
   return TestScenarioFactory.createBaseScenario(scenarioConfig);
 };
 
-describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', () => {
+const expectMemberships = async (
+  scenario: OrganizationWithSpaceModel,
+  expected: { subsub: boolean; sub: boolean; root: boolean }
+): Promise<void> => {
+  expect({
+    subsub: await isMemberOf(scenario.subsubspace.community.roleSetId),
+    sub: await isMemberOf(scenario.subspace.community.roleSetId),
+    root: await isMemberOf(scenario.space.community.roleSetId),
+  }).toEqual(expected);
+};
+
+const NOTHING = { subsub: false, sub: false, root: false };
+const EVERYTHING = { subsub: true, sub: true, root: true };
+
+describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015, narrowed by server-go#333)', () => {
   describe.each(PRIVACY_COMBOS)(
     'privacy combo: $spacePrivacy/$subspacePrivacy/$subsubspacePrivacy (setting enabled)',
     combo => {
-      const expectFullAncestry = expectCombinedAncestryGrant(combo, true);
+      // Public chain + setting on: 017 granted the whole ancestry here; since v1.5.0 the ancestors' own
+      // membership policy decides, and here the top-level space takes applications (its default).
+      const publicChain = expectCombinedAncestryGrant(combo, true);
 
-      // PENDING A RULING (seen 2026-12-21 on develop 3a64083, server-go v1.5.0): since server-go#333 a direct join
-      // grants the ancestors only when the joiner holds JOIN on every one of them, that is when each ancestor has open
-      // membership too; otherwise it grants nothing and answers VALIDATION "joining requires membership on the parent"
-      // (server-go docs/actors-and-membership.md). Here only the sub-subspace is open, so the two "grants" combinations
-      // are refused. US4 AS-2/3 (SC-015) says a public chain with the setting on grants the whole ancestry in one
-      // action. Skipped until product rules which of the two holds; no issue is filed yet. The "does not grant"
-      // combinations still run.
-      const run = expectFullAncestry ? test.skip : test;
-
-      run(
-        `${
-          expectFullAncestry ? 'grants' : 'does not grant'
-        } full ancestry on direct join — ${comboLabel(combo)}`,
+      test(
+        `does not grant on direct join, ancestors not open — ${comboLabel(combo)}`,
         async () => {
           const scenario = await buildOpenJoinScenario(
             'join-hierarchy-parity',
@@ -88,43 +117,21 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
               scenario.subsubspace.community.roleSetId,
               JOINER
             );
+            const error = joinResult?.error?.errors?.[0];
 
-            if (expectFullAncestry) {
-              // US4 AS-2/3: whole chain public + setting enabled -> the direct
-              // join succeeds and grants SubSub + every ancestor in one action,
-              // with no approval step.
-              expect(joinResult?.error).toBeUndefined();
-              expect(joinResult?.data?.joinSpace?.node?.id).toBeTruthy();
-
-              expect(
-                await isMemberOf(scenario.subsubspace.community.roleSetId)
-              ).toBe(true);
-              expect(
-                await isMemberOf(scenario.subspace.community.roleSetId)
-              ).toBe(true);
-              expect(await isMemberOf(scenario.space.community.roleSetId)).toBe(
-                true
-              );
+            if (publicChain) {
+              // The joiner sees the SubSub and may not join its ancestors: refused by name, not hidden.
+              expect(error?.code, JSON.stringify(joinResult?.error)).toBe(PhoenixErrorCode.VALIDATION);
             } else {
               // US4 AS-4: a private ancestor the joiner would be granted into ->
-              // the combined direct-join entry point is not offered; the
-              // non-parent-member's join attempt is rejected and grants nothing.
+              // the SubSub is not reachable for a non-parent-member at all.
               expect(
-                isJoinCombinedFlowRejection(joinResult?.error?.errors?.[0]),
+                isJoinCombinedFlowRejection(error),
                 'the join is rejected by the combined flow'
               ).toBe(true);
-              expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
-
-              expect(
-                await isMemberOf(scenario.subsubspace.community.roleSetId)
-              ).toBe(false);
-              expect(
-                await isMemberOf(scenario.subspace.community.roleSetId)
-              ).toBe(false);
-              expect(await isMemberOf(scenario.space.community.roleSetId)).toBe(
-                false
-              );
             }
+            expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
+            await expectMemberships(scenario, NOTHING);
           } finally {
             await cleanupScenarioSafely(scenario);
           }
@@ -133,6 +140,52 @@ describe('Join hierarchy parity — direct-join combined flow (US4 / SC-015)', (
       );
     }
   );
+
+  /**
+   * Decision table of the v1.5.0 rule on a fully public chain, joiner a member
+   * of nothing: open membership on Root x on Sub x the setting. Only "all three"
+   * grants. The first row is the positive control of every refusal in this file.
+   */
+  describe('open membership on the ancestors (server-go#333)', () => {
+    test.each([
+      { root: true, sub: true, setting: true, grants: true, refusal: undefined },
+      { root: false, sub: true, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION },
+      { root: true, sub: false, setting: true, grants: false, refusal: PhoenixErrorCode.VALIDATION },
+      { root: true, sub: true, setting: false, grants: false, refusal: undefined },
+    ])(
+      'Root open=$root, Sub open=$sub, setting=$setting -> grants the whole ancestry: $grants',
+      async ({ root, sub, setting, grants, refusal }) => {
+        const scenario = await buildOpenJoinScenario(
+          'join-hierarchy-parity-open-ancestors',
+          ALL_PUBLIC_COMBO,
+          setting,
+          { root, sub }
+        );
+
+        try {
+          const joinResult = await joinRoleSet(
+            scenario.subsubspace.community.roleSetId,
+            JOINER
+          );
+          const error = joinResult?.error?.errors?.[0];
+
+          if (grants) {
+            expect(joinResult?.error, JSON.stringify(joinResult?.error)).toBeUndefined();
+            expect(joinResult?.data?.joinSpace?.node?.id).toBeTruthy();
+            await expectMemberships(scenario, EVERYTHING);
+            return;
+          }
+          if (refusal) expect(error?.code, JSON.stringify(joinResult?.error)).toBe(refusal);
+          else expect(isJoinCombinedFlowRejection(error), 'the join is rejected by the combined flow').toBe(true);
+          expect(joinResult?.data?.joinSpace?.node?.id).toBeFalsy();
+          await expectMemberships(scenario, NOTHING);
+        } finally {
+          await cleanupScenarioSafely(scenario);
+        }
+      },
+      HIERARCHY_TEST_TIMEOUT_MS
+    );
+  });
 
   describe('setting-disabled guard (SC-012)', () => {
     test(
