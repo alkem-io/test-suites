@@ -3,6 +3,7 @@ import {
   ApiKeyScope,
   apply,
   assignPlan,
+  deletePost,
   createAgent,
   createInnovationHub,
   createInnovationPack,
@@ -59,9 +60,10 @@ import type { PhoenixCall, PhoenixInvocation } from './phoenix-invocations';
 
 /**
  * The administrative capabilities Phoenix serves since develop 78226a9 (organisations, packs, hubs, templates, moves,
- * transfers, plans, e-mail change, removing users, API keys, organisation community) and d455e66 (identity-only delete,
+ * transfers, plans, e-mail change, removing users, API keys, organisation community), d455e66 (identity-only delete,
  * a user's keys read by a users-admin, capture of a space into a pack, callout templates, a contribution moved between
- * callouts, a virtual contributor's knowledge conversion), re-expressed against Phoenix.
+ * callouts, a virtual contributor's knowledge conversion) and efbd39c (a callout moved to another space), re-expressed
+ * against Phoenix.
  *
  * Same contract as `phoenix-invocations.ts`: `call` is ONE request as the role user; everything before it is set-up as
  * the admin persona; `verify` reads the effect back as the admin persona. A negative shares one target per capability
@@ -173,6 +175,8 @@ const transferOf = (key: string, make: () => Promise<string>): PhoenixInvocation
 // ---------------------------------------------------------------- A12 / A13: plans
 /** Plans made for a file; what is left of them is deleted after it (`cleanupAdminCreated`). */
 const strayPlans = new Set<string>();
+/** Callouts A9.transferCallout made for one call; deleted after the file wherever the call left them. */
+const strayPosts = new Set<string>();
 const newPlan = async (scope: 'SPACE' | 'ACCOUNT') => {
   const plan = ok(await upsertPlan({ name: uid('prplan'), scope: scope as any, tier: 'qa', sortOrder: 99, enabled: true }, ADMIN), 'plan').upsertPlan;
   strayPlans.add(plan.id);
@@ -253,6 +257,8 @@ export const cleanupAdminCreated = async (): Promise<void> => {
   strayIdentities.clear();
   for (const id of strayPlans) await deletePlan(id, ADMIN);
   strayPlans.clear();
+  for (const id of strayPosts) await deletePost(id, ADMIN);
+  strayPosts.clear();
 };
 
 const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
@@ -286,6 +292,17 @@ const moveBoard = () =>
   });
 const AGENT_KNOWLEDGE = 'query($id: UUID!) { node(id: $id) { ... on Agent { id knowledgeKind } } }';
 const SPACE_POST_IDS = 'query($space: UUID!) { spacePosts(space: $space, first: 100) { edges { node { id } } } }';
+
+// ---------------------------------------------------------------- A9: a callout moved to another space
+/**
+ * The legacy `transferCallout(calloutID, targetCalloutsSetID)` is `movePost(id, { parent: <the other space> })`
+ * (callout/transfer/transfer.support.ts). It was answered UNAVAILABLE to everyone on 2026-12-08 (develop d455e66);
+ * served since, seen 2026-12-16 on develop efbd39c. Two PUBLIC spaces of the admin persona, shared by the cells of a
+ * file (a Resource Admin does not see inside a private one); every call moves a callout made for it.
+ */
+const transferBoard = () => targetFor('a9-transfer-board', false, async () => ({ from: await planSpace(), to: await planSpace() }));
+const postsIn = async (space: string): Promise<string[]> =>
+  ok(await execute<any, any>(SPACE_POST_IDS as any, { space }, ADMIN), 'space posts').spacePosts.edges.map((e: any) => e.node.id);
 
 // ---------------------------------------------------------------- A23: an organisation's people
 const ORG_ENTRY = 'associate';
@@ -629,6 +646,24 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
     verify: async ({ target }) => {
       const read = ok(await execute<any, any>(POST_PARENT as any, { id: target!.id }, ADMIN), 'moved post');
       expect(read.post.parentPost.id).toBe((target as unknown as { to: string }).to);
+    },
+  },
+  'A9.transferCallout': {
+    gate: 'movePost',
+    call: async caller => {
+      const board = await transferBoard();
+      const callout = await newPost(board.from, 'Callout');
+      strayPosts.add(callout);
+      return {
+        target: { id: callout, actor: ADMIN, from: board.from, to: board.to } as Target,
+        result: await movePost(callout, { parent: board.to }, caller),
+      };
+    },
+    // 027 A9: the callout is listed in the target space and gone from the source.
+    verify: async ({ target }) => {
+      const { from, to } = target as unknown as { from: string; to: string };
+      expect(await postsIn(to)).toContain(target!.id);
+      expect(await postsIn(from)).not.toContain(target!.id);
     },
   },
   'A9.transferInnovationPackToAccount': transferOf('pack', async () =>
