@@ -139,14 +139,14 @@ _Y = may · N = refused · – = does not apply. Conditions are footnotes under 
 |---|---|---|---|---|
 | W13 | Start a chat | Y⁹ | – | N |
 | W14 | Read and send in a chat | N | Y | N |
-| W15 | Rename a group, add or remove a member, leave | N | Y¹⁰ | N |
+| W15 | Rename a group, add or remove a member, leave **(open: Q-COM-56)** | N | Y¹⁰ | N |
 | W16 | Delete a chat outright | N | N | N |
 | W17a | Message a user by chat | Y⁹ | – | N |
 | W17b | Contact a user by email | Y¹¹ | – | N |
 | W17c | Contact an organisation | Y | – | N |
 | W17d | Contact a community's leads | Y | – | N |
 
-No platform role adds a right here: a platform admin who is not a member of a chat cannot read it, Platform Content Full Access included. ⁹ Only if the recipient allows messages (on by default, COM-52); see F7. ¹⁰ Temporary: there are no group admins yet (COM-55). ¹¹ Only if the recipient allows contact by email (off by default, COM-64).
+No platform role adds a right here: a platform admin who is not a member of a chat cannot read it, Platform Content Full Access included. ⁹ Only if the recipient allows messages (on by default, COM-52); see F7. ¹⁰ Temporary: written when there were no group admins (COM-55). The new server has them and refuses a plain member; who may do this is open (Q-COM-56). Leaving is not in question. ¹¹ Only if the recipient allows contact by email (off by default, COM-64).
 
 ### Behind the scenes
 
