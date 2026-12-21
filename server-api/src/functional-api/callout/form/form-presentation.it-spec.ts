@@ -103,13 +103,8 @@ afterAll(async () => {
 });
 
 describe('Form presentation — title and description on create', () => {
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
-  // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
-  // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
-  // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
-  // as '   '; a 513-char title / 2049-char description is accepted (no error).
-  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-  test.skip('both are stored trimmed and returned by lookup.callout', async () => {
+  // Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+  test('both are stored trimmed and returned by lookup.callout', async () => {
     const form = await newForm('trimmed', {
       title: '  Event sign-up  ',
       description: '\n Tell us how you will join. \t',
@@ -130,13 +125,8 @@ describe('Form presentation — title and description on create', () => {
     expect(read.description).toBeNull();
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
-  // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
-  // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
-  // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
-  // as '   '; a 513-char title / 2049-char description is accepted (no error).
-  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-  test.skip('whitespace-only values are stored as null', async () => {
+  // Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+  test('whitespace-only values are stored as null', async () => {
     const form = await newForm('blank', { title: '   ', description: ' \n ' });
 
     const read = await readForm(form);
@@ -155,13 +145,8 @@ describe('Form presentation — title and description on create', () => {
     expect(read.description).toBe(description);
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
-  // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
-  // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
-  // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
-  // as '   '; a 513-char title / 2049-char description is accepted (no error).
-  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-  test.skip.each([
+  // Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+  test.each([
     { field: 'title', input: { title: 't'.repeat(513) } },
     { field: 'description', input: { description: 'd'.repeat(2049) } },
   ])('an over-length $field is rejected', async ({ input }) => {
@@ -199,13 +184,8 @@ describe('Form presentation — editing title and description', () => {
     );
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
-  // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
-  // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
-  // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
-  // as '   '; a 513-char title / 2049-char description is accepted (no error).
-  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-  test.skip('a new value is set (trimmed) and the other field is unchanged', async () => {
+  // Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+  test('a new value is set (trimmed) and the other field is unchanged', async () => {
     const result = await updateCalloutForm(form.formId, {
       title: '  Second title ',
     });
@@ -222,8 +202,8 @@ describe('Form presentation — editing title and description', () => {
 
     expect(result.error).toBeUndefined();
     expect(result.data?.updateCalloutForm.description).toBeNull();
-    // The title is untouched (the 'Second title' step above is skipped as a PHOENIX GAP).
-    expect(result.data?.updateCalloutForm.title).toBe('First title');
+    // The title is untouched: it keeps the value the step above set.
+    expect(result.data?.updateCalloutForm.title).toBe('Second title');
   });
 
   test('an explicit null clears the title', async () => {
@@ -233,13 +213,8 @@ describe('Form presentation — editing title and description', () => {
     expect(result.data?.updateCalloutForm.title).toBeNull();
   });
 
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, body re-run and still red): Form title/description are stored verbatim — the post_kind 'form_response_defaults' JSON schema
-  // (phoenix migrations/0001_initial.up.sql:6100) declares title/description as plain strings with no maxLength,
-  // and normalizeFormQuestions (internal/kind/form_submission.go) trims only prompts/explanations. Evidence:
-  // created with title '  Event sign-up  ' → responseDefaults.title '  Event sign-up  '; title ' '.repeat(3) stored
-  // as '   '; a 513-char title / 2049-char description is accepted (no error).
-  // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-  test.skip('an over-length value on update is rejected and nothing changes', async () => {
+  // Was skipped for alkem-io/server-go#208; fixed in server-go v1.5.0 (Release 89).
+  test('an over-length value on update is rejected and nothing changes', async () => {
     const set = await updateCalloutForm(form.formId, { title: 'Kept title' });
     expect(set.error).toBeUndefined();
 
