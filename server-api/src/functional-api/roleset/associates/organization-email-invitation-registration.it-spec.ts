@@ -58,7 +58,10 @@ describe('An invited address registers', () => {
     expect(converted.createdBy?.id).toBe(org.admin.id);
     expect(converted.id).not.toBe(emailInvitation);
     // The closed e-mail invitation leaves the default list (server-go#204) and stays on record as ARCHIVED.
-    expect((await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.email === email)).toEqual([]);
+    const listed = await requestsAs(org.id, org.admin.actor);
+    expect(listed.error, JSON.stringify(listed.error)).toBeUndefined();
+    expect(listed.rows.map(r => r.id)).toContain(converted.id);
+    expect(listed.rows.filter(r => r.email === email)).toEqual([]);
     const archived = (await requestsAs(org.id, org.admin.actor, 'ARCHIVED')).rows.filter(r => r.email === email);
     expect(archived.map(r => ({ id: r.id, state: r.state }))).toEqual([{ id: emailInvitation, state: 'ARCHIVED' }]);
     // Registering did not make the user an associate.

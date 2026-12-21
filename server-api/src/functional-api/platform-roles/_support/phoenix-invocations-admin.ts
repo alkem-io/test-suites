@@ -361,19 +361,14 @@ const CFA_DEFINES_PLANS = {
       'succeed). Defining plans belongs to Platform Settings Admin only (027 A13). Issue: server-go#209.',
   },
 };
+// Platform Support deletes and the Platform Users Admin is refused since server-go#166 was fixed (v1.5.0, develop 3a64083).
 const ORG_DELETE = {
-  PLATFORM_SUPPORT: {
-    half: 'positive' as const,
-    note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "its admin, its owner and Platform Support"): ' +
-      'Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
-  },
-  // Content Full Access: ruling P1 did not choose it, so it has no defect cell — Phoenix refuses it, as ruled.
-  PLATFORM_USERS_ADMIN: {
+  PLATFORM_CONTENT_FULL_ACCESS: {
     half: 'negative' as const,
     note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14; the Users Admin is not named): Platform Users ' +
-      'Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
+      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "Not chosen: also Content Full Access"), PENDING ' +
+      'A RULING: Platform Content Full Access deletes an organisation (parkActor SCRUB succeeds; seen 2026-12-21 on ' +
+      'develop 3a64083, server-go v1.5.0). The fix of server-go#166 grants it on purpose (migration 0025). No issue filed yet.',
   },
 };
 const CFA_READS_ORG_REQUESTS = {
