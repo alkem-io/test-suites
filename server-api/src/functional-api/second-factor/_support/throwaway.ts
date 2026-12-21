@@ -10,7 +10,7 @@ import {
   type GraphqlActor,
   type Session,
 } from '@alkemio/tests-lib';
-import { createOrganization, parkActor } from '@alkemio/tests-lib/domain/organizations';
+import { createOrganization, parkActor, ParkMode } from '@alkemio/tests-lib/domain/organizations';
 import { setOrganizationRule } from './graphql';
 
 /**
@@ -125,7 +125,8 @@ export const withThrowawayOrganization = async <T>(
   } finally {
     // The rule goes off with the organisation; switching it off first leaves no covered member if the removal fails.
     await setOrganizationRule(organization.id, false, people.admin.actor).catch(() => undefined);
-    removed = await parkActor(organization.id, TestUser.GLOBAL_ADMIN);
+    // An organisation has no data-kept removal any more: it is deleted for good (server-go#166, v1.5.0).
+    removed = await parkActor(organization.id, TestUser.GLOBAL_ADMIN, ParkMode.SCRUB);
   }
   // Reported only when `fn` passed: a throw from `finally` would hide its error.
   if (removed.error) {

@@ -34,6 +34,7 @@ import {
   readTemplates,
   registerTestUser,
   RequestEvent,
+  RequestState,
   resendInvitation,
   respondToRequest,
   revokeApiKey,
@@ -310,8 +311,14 @@ type OrgPeople = { org: string };
 const peopleOrg = (key: string, fresh: boolean) => targetFor<OrgPeople>(`people:${key}`, fresh, async () => ({ org: (await newOrganization()).id }));
 const rolesIn = async (org: string, subject: string) =>
   ok(await readMembers(org, ADMIN), 'organization members').members.edges.find(e => e.node.actor.id === subject)?.node.roles ?? [];
-const requestState = async (org: string, id: string) =>
-  ok(await readRequests({ resource: org }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** Without `state`: the default list, which leaves out cancelled and archived requests (server-go#204). */
+const requestState = async (org: string, id: string, state?: RequestState) =>
+  ok(await readRequests({ resource: org, state }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** A taken-back invitation: gone from the default list, and on record as CANCELLED. */
+const expectCancelled = async (org: string, id: string) => {
+  expect(await requestState(org, id)).toBeUndefined();
+  expect(await requestState(org, id, RequestState.Cancelled)).toBe('CANCELLED');
+};
 const pendingInvitation = async (org: string, input: { actors?: string[]; emails?: string[] }) => {
   const sent = ok(await invite(org, input, ADMIN), 'organization invitation').invite[0] as any;
   if (!sent?.request?.id) throw new Error(`set-up: invitation not sent: ${JSON.stringify(sent)}`);
@@ -354,19 +361,14 @@ const CFA_DEFINES_PLANS = {
       'succeed). Defining plans belongs to Platform Settings Admin only (027 A13). Issue: server-go#209.',
   },
 };
+// Platform Support deletes and the Platform Users Admin is refused since server-go#166 was fixed (v1.5.0, develop 3a64083).
 const ORG_DELETE = {
-  PLATFORM_SUPPORT: {
-    half: 'positive' as const,
-    note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "its admin, its owner and Platform Support"): ' +
-      'Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
-  },
-  // Content Full Access: ruling P1 did not choose it, so it has no defect cell — Phoenix refuses it, as ruled.
-  PLATFORM_USERS_ADMIN: {
+  PLATFORM_CONTENT_FULL_ACCESS: {
     half: 'negative' as const,
     note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14; the Users Admin is not named): Platform Users ' +
-      'Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
+      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "Not chosen: also Content Full Access"), PENDING ' +
+      'A RULING: Platform Content Full Access deletes an organisation (parkActor SCRUB succeeds; seen 2026-12-21 on ' +
+      'develop 3a64083, server-go v1.5.0). The fix of server-go#166 grants it on purpose (migration 0025). No issue filed yet.',
   },
 };
 const CFA_READS_ORG_REQUESTS = {
@@ -879,7 +881,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.deletePlatformInvitation': {
     gate: 'respondToRequest',
@@ -893,7 +895,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.applications': {
     gate: 'requests',

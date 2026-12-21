@@ -328,7 +328,8 @@ describe('Subspace sidebar - deleting a phase', () => {
     expect(after.states).toHaveLength(before.states.length - 1);
     expect(after.states[0].id).toEqual(second.id);
     expect(await subspaceSidebar(subspaceId)).toEqual(la);
-    expect(sidebarsById(after.states)).toEqual(sidebarsById(before.states.slice(1)));
+    // Each phase keeps its own list (server-go#167): the new first phase now holds the handed-over one, the rest are untouched.
+    expect(sidebarsById(after.states)).toEqual({ ...sidebarsById(before.states.slice(1)), [second.id]: la });
   });
 
   test('deleting a phase that is not first changes no other list on an L1 flow', async () => {

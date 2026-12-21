@@ -57,8 +57,13 @@ describe('An invited address registers', () => {
     expect(converted).toMatchObject({ state: 'INVITED', roles: ['associate'], message: 'Join us', language: 'nl' });
     expect(converted.createdBy?.id).toBe(org.admin.id);
     expect(converted.id).not.toBe(emailInvitation);
-    const byAddress = (await requestsAs(org.id, org.admin.actor)).rows.filter(r => r.email === email);
-    expect(byAddress.map(r => r.state)).toEqual(['ARCHIVED']);
+    // The closed e-mail invitation leaves the default list (server-go#204) and stays on record as ARCHIVED.
+    const listed = await requestsAs(org.id, org.admin.actor);
+    expect(listed.error, JSON.stringify(listed.error)).toBeUndefined();
+    expect(listed.rows.map(r => r.id)).toContain(converted.id);
+    expect(listed.rows.filter(r => r.email === email)).toEqual([]);
+    const archived = (await requestsAs(org.id, org.admin.actor, 'ARCHIVED')).rows.filter(r => r.email === email);
+    expect(archived.map(r => ({ id: r.id, state: r.state }))).toEqual([{ id: emailInvitation, state: 'ARCHIVED' }]);
     // Registering did not make the user an associate.
     expect(await rolesOn(org.id, user.id, org.admin.actor)).toEqual([]);
     expect((await pendingOf({ session: user.session })).invitations.map(i => i.id)).toEqual([converted.id]);

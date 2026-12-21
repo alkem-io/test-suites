@@ -135,11 +135,8 @@ describe('Deleting an organisation (CM-36)', () => {
     // CM-36 / W16 footnote 4: "Platform Support, through a privilege of its own" (spec 027 A6, FR-007(e): delete is
     // Support's).
     // PRODUCT RULING P1 (confirmed 2026-12-14): Platform Support may.
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): Platform Support is
-    // refused (FORBIDDEN); the Platform Users Admin deletes instead (next case). FC-I3 says "platform admin" without
-    // naming the role.
-    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
-    test.skip('Platform Support deletes an organisation', async () => {
+    // Refused until server-go#166 was fixed (v1.5.0, develop 3a64083, migration 0025).
+    test('Platform Support deletes an organisation', async () => {
       const org = await newOrganization();
       const support = await platformUser('orgdel-support', PlatformRole.SUPPORT);
 
@@ -151,11 +148,9 @@ describe('Deleting an organisation (CM-36)', () => {
 
     // W16: Platform Users Admin — N.
     // PRODUCT RULING P1 (confirmed 2026-12-14): the ruling names the admin, the owner and Platform Support only.
-    // PHOENIX DEFECT against the ruling (seen 2026-12-07 and 2026-12-08 on develop 78226a9): a Platform Users Admin
-    // deletes an organisation it has no part in (`parkActor(org, SCRUB)` answers the organisation, and it reads null
-    // afterwards). Spec 027 gives user deletion to the Users Admin (A5) and organisation deletion to Support (A6).
-    // Issue: alkem-io/server-go#166 (filed 2026-12-14).
-    test.skip('a Platform Users Admin is refused', async () => {
+    // Spec 027 gives user deletion to the Users Admin (A5) and organisation deletion to Support (A6). The Users Admin
+    // deleted organisations until server-go#166 was fixed (v1.5.0, develop 3a64083, migration 0025).
+    test('a Platform Users Admin is refused', async () => {
       const { org, owner } = await organizationWithOwner();
       const usersAdmin = await platformUser('orgdel-ua', PlatformRole.USERS_ADMIN);
 
@@ -167,7 +162,11 @@ describe('Deleting an organisation (CM-36)', () => {
 
     // PRODUCT RULING P1 (confirmed 2026-12-14): "Not chosen: also Content Full Access" — it "lets a content role
     // delete whole organisations". This replaces W16 footnote 4 (Content Full Access through the owner path).
-    test('Platform Content Full Access is refused', async () => {
+    // PHOENIX DEFECT against the ruling, PENDING A RULING (seen 2026-12-21 on develop 3a64083, server-go v1.5.0): the
+    // fix of server-go#166 gives Content Full Access the deletion on purpose (migration 0025: "its admins and owners
+    // and Content Full Access (DELETE)"). `parkActor(org, SCRUB)` answers the organisation and it reads null
+    // afterwards. Skipped until product confirms P1 or accepts the server's rule; no issue is filed yet.
+    test.skip('Platform Content Full Access is refused', async () => {
       const { org, owner } = await organizationWithOwner();
       const contentFullAccess = await platformUser('orgdel-cfa', PlatformRole.CONTENT_FULL_ACCESS);
 
