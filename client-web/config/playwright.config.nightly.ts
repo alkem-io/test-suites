@@ -235,6 +235,14 @@ export default defineConfig(
         ],
       }),
       suite({
+        // alkem-io/server-go#290: a cast vote locks a poll's options until it is removed; another person's vote
+        // only moves the results. The file seeds its own Space and one poll per case.
+        name: 'Polls',
+        lane: 'parallel',
+        testMatch: ['/polls/us1-vote-lock.spec.ts'],
+        tier: 'extended',
+      }),
+      suite({
         name: 'Callouts',
         lane: 'parallel',
         testMatch: [

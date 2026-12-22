@@ -239,10 +239,10 @@ describe('spaces', () => {
     expect(l0.stages.length).toBeGreaterThan(0);
   });
 
-  it('a taken handle is a CONFLICT', async () => {
+  it('a taken handle is HANDLE_TAKEN (server-go#371)', async () => {
     const admin = await TestUserManager.user(TestUser.GLOBAL_ADMIN);
     const res = await createSpace({ account: admin.accountId, handle: l0.handle, displayName: 'dup' }, TestUser.GLOBAL_ADMIN);
-    expect(errorCode(res)).toBe(PhoenixErrorCode.CONFLICT);
+    expect(errorCode(res)).toBe(PhoenixErrorCode.HANDLE_TAKEN);
   });
 
   it('creating with tutorials succeeds (FC-RF2-TUTORIALS-UNTIL-W5 refusal no longer applies)', async () => {

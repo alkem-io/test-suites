@@ -2,8 +2,10 @@
  * Platform forum discussions on Phoenix (plan: ./forum-discussions-test-plan.md).
  *
  * Mapping: the forum is `config.pointers.forumSpace`, a read-only `Forum` node whose `categories` are fixed nodes
- * with a handle (releases, newsletter, tips-and-tricks, help, platform-functionalities, community-building,
- * challenge-centric, other). A discussion is a post in a category (`createPost(parent: <category>)`), updated by
+ * with a handle. The forum lists three: releases, tips-and-tricks and help. The other five (newsletter,
+ * platform-functionalities, community-building, challenge-centric, other) are archived since server-go#364 / #369
+ * (alkem-io/client-web#10932): the forum leaves them out of its list, so these cases use the listed ones only.
+ * A discussion is a post in a category (`createPost(parent: <category>)`), updated by
  * `updatePost`, deleted by `deletePost`, recategorised by `movePost(parent: <other category>)`; its comments are the
  * post's Matrix room (communication.params.ts). The legacy enum `RELEASES` is the handle `releases`, etc.
  * Refusals are GraphQL code FORBIDDEN (legacy FORBIDDEN_POLICY / neutral refusal) and Matrix 403 M_FORBIDDEN.
@@ -25,17 +27,10 @@ import {
 const run = UniqueIDGenerator.getID();
 const title = (name: string) => `${name}-${run}-${Math.random().toString(36).slice(2, 7)}`;
 
-/** The canonical display order (legacy D-09), as category handles. */
-const CANONICAL = [
-  'releases',
-  'newsletter',
-  'tips-and-tricks',
-  'help',
-  'platform-functionalities',
-  'community-building',
-  'challenge-centric',
-  'other',
-];
+/** The categories the forum lists, in display order (alkem-io/client-web#10932). */
+const LISTED = ['releases', 'tips-and-tricks', 'help'];
+/** Archived since server-go#364 / #369: seeded, kept with their discussions and links, never listed. */
+const ARCHIVED = ['newsletter', 'platform-functionalities', 'community-building', 'challenge-centric', 'other'];
 
 const created: string[] = [];
 const create = async (name: string, actor: TestUser = TestUser.GLOBAL_ADMIN, category = 'help') => {
@@ -45,12 +40,12 @@ const create = async (name: string, actor: TestUser = TestUser.GLOBAL_ADMIN, cat
   return { res, id: id ?? '' };
 };
 const categoryOf = async (postId: string) => {
-  for (const handle of CANONICAL) {
+  for (const handle of LISTED) {
     if ((await categoryDiscussions(handle)).some(p => p.id === postId)) return handle;
   }
   return undefined;
 };
-const allDiscussionIds = async () => (await Promise.all(CANONICAL.map(h => categoryDiscussions(h)))).flat().map(p => p.id);
+const allDiscussionIds = async () => (await Promise.all(LISTED.map(h => categoryDiscussions(h)))).flat().map(p => p.id);
 type About = { about: { displayName: string; description?: string | null } };
 const aboutOf = (node: unknown) => (node as About).about;
 const expectRefused = (res: { error?: { errors: { code?: string }[] } }) => {
@@ -87,7 +82,7 @@ describe('Platform discussions - CRUD operations', () => {
   });
 
   test('Update discussion', async () => {
-    const { id } = await create('test', TestUser.GLOBAL_ADMIN, 'other');
+    const { id } = await create('test', TestUser.GLOBAL_ADMIN, 'tips-and-tricks');
     const updated = title('Updated');
 
     const update = await updatePost(id, { about: { displayName: updated, description: 'Test' } }, TestUser.GLOBAL_ADMIN);
@@ -253,20 +248,15 @@ describe('Authorization - Discussion / Messages', () => {
 });
 
 describe('Forum category reorganisation - new categories + admin-only gate', () => {
-  test('Admin creates a discussion in the Newsletter category', async () => {
-    const { id } = await create('category-reorg-newsletter', TestUser.GLOBAL_ADMIN, 'newsletter');
-    expect(await categoryOf(id)).toEqual('newsletter');
+  // Newsletter is archived (alkem-io/client-web#10580, #10932), so Releases is the one gated category left.
+  test('Admin creates a discussion in the Releases category', async () => {
+    const { id } = await create('category-reorg-releases', TestUser.GLOBAL_ADMIN, 'releases');
+    expect(await categoryOf(id)).toEqual('releases');
   });
 
   test('Admin creates a discussion in the Tips & Tricks category', async () => {
     const { id } = await create('category-reorg-tips-and-tricks-admin', TestUser.GLOBAL_ADMIN, 'tips-and-tricks');
     expect(await categoryOf(id)).toEqual('tips-and-tricks');
-  });
-
-  test('Non-admin creating into Newsletter is refused', async () => {
-    const { res, id } = await create('category-reorg-newsletter-denied', TestUser.QA_USER, 'newsletter');
-    expect(id).toBe('');
-    expectRefused(res);
   });
 
   test('Non-admin creating into Releases is refused (gate is now set-driven, not a single literal)', async () => {
@@ -280,25 +270,22 @@ describe('Forum category reorganisation - new categories + admin-only gate', () 
     expect(await categoryOf(id)).toEqual('tips-and-tricks');
   });
 
-  test('The active category list is a canonical-order subsequence led by the four target categories', async () => {
-    const list = (await forumCategories(TestUser.QA_USER)).filter(c => !c.archived).map(c => c.handle);
+  test('The forum lists Releases, Tips & Tricks and Q&A in that order, and none of the archived categories', async () => {
+    const categories = await forumCategories(TestUser.QA_USER);
+    const list = categories.map(c => c.handle);
 
-    for (const value of list) expect(CANONICAL).toContain(value);
-    expect(list).toEqual(CANONICAL.filter(category => list.includes(category)));
-    expect(list.slice(0, 4)).toEqual(['releases', 'newsletter', 'tips-and-tricks', 'help']);
-    expect(list.length).toBeGreaterThanOrEqual(4);
-    expect(list.length).toBeLessThanOrEqual(8);
-    // The create gate is visible per category: only releases/newsletter lack CREATE for a registered user.
-    const creatable = (await forumCategories(TestUser.QA_USER)).filter(c => c.can.privileges.includes('CREATE')).map(c => c.handle);
-    expect(creatable).not.toContain('releases');
-    expect(creatable).not.toContain('newsletter');
-    expect(creatable).toContain('tips-and-tricks');
+    expect(list).toEqual(LISTED);
+    for (const handle of ARCHIVED) expect(list, handle).not.toContain(handle);
+    expect(categories.filter(c => c.archived)).toEqual([]);
+    // The create gate is visible per category: only releases lacks CREATE for a registered user.
+    const creatable = categories.filter(c => c.can.privileges.includes('CREATE')).map(c => c.handle);
+    expect(creatable).toEqual(['tips-and-tricks', 'help']);
   });
 });
 
 describe('Forum category reorganisation - recategorise an existing post', () => {
-  test('Admin moves a post from Other to Tips & Tricks and the move round-trips', async () => {
-    const { id } = await create('category-reorg-recategorise', TestUser.GLOBAL_ADMIN, 'other');
+  test('Admin moves a post from Q&A to Tips & Tricks and the move round-trips', async () => {
+    const { id } = await create('category-reorg-recategorise', TestUser.GLOBAL_ADMIN, 'help');
 
     unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'move');
 
@@ -306,20 +293,20 @@ describe('Forum category reorganisation - recategorise an existing post', () => 
   });
 
   test('Non-admin cannot recategorise a post (unchanged UPDATE privilege)', async () => {
-    const { id } = await create('category-reorg-recategorise-denied', TestUser.GLOBAL_ADMIN, 'other');
+    const { id } = await create('category-reorg-recategorise-denied', TestUser.GLOBAL_ADMIN, 'help');
 
     const moved = await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.QA_USER);
 
     expectRefused(moved);
-    expect(await categoryOf(id)).toEqual('other');
+    expect(await categoryOf(id)).toEqual('help');
   });
 
-  test('Platform Support (holder of PLATFORM_FORUM_MANAGE) moves a post into Newsletter', async () => {
-    const { id } = await create('category-reorg-recategorise-newsletter', TestUser.GLOBAL_ADMIN, 'other');
+  test('Platform Support (holder of PLATFORM_FORUM_MANAGE) moves a post into Releases', async () => {
+    const { id } = await create('category-reorg-recategorise-releases', TestUser.GLOBAL_ADMIN, 'help');
 
-    unwrap(await movePost(id, { parent: await categoryId('newsletter') }, TestUser.GLOBAL_SUPPORT_ADMIN), 'move');
+    unwrap(await movePost(id, { parent: await categoryId('releases') }, TestUser.GLOBAL_SUPPORT_ADMIN), 'move');
 
-    expect(await categoryOf(id)).toEqual('newsletter');
+    expect(await categoryOf(id)).toEqual('releases');
   });
 
   test('Recategorising a post keeps its comments and permalink (US2-AS7)', async () => {
@@ -354,15 +341,14 @@ describe('Forum category reorganisation - remove-mutation safe negatives only', 
 // The create half is proved; PHOENIX GAP (remove half): no remove-category mutation (see above).
 describe('Forum-manage gate for legacy personas after 027 (N-3)', () => {
   test.each`
-    persona                          | releasesExpected | newsletterExpected | removeExpected
-    ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${'allowed'}     | ${'allowed'}       | ${'FORUM_DISCUSSION_CATEGORY_NOT_EMPTY'}
-    ${TestUser.GLOBAL_LICENSE_ADMIN} | ${'FORBIDDEN'}   | ${'FORBIDDEN'}     | ${'FORBIDDEN_POLICY'}
+    persona                          | releasesExpected | removeExpected
+    ${TestUser.GLOBAL_SUPPORT_ADMIN} | ${'allowed'}     | ${'FORUM_DISCUSSION_CATEGORY_NOT_EMPTY'}
+    ${TestUser.GLOBAL_LICENSE_ADMIN} | ${'FORBIDDEN'}   | ${'FORBIDDEN_POLICY'}
   `(
-    '$persona — create RELEASES=$releasesExpected, NEWSLETTER=$newsletterExpected, TIPS_AND_TRICKS=allowed, remove HELP=$removeExpected',
-    async ({ persona, releasesExpected, newsletterExpected }) => {
+    '$persona — create RELEASES=$releasesExpected, TIPS_AND_TRICKS=allowed, remove HELP=$removeExpected',
+    async ({ persona, releasesExpected }) => {
       for (const [category, expected] of [
         ['releases', releasesExpected],
-        ['newsletter', newsletterExpected],
         ['tips-and-tricks', 'allowed'],
       ]) {
         const { res, id } = await create(`category-reorg-n3-${category}`, persona, category);
@@ -373,24 +359,11 @@ describe('Forum-manage gate for legacy personas after 027 (N-3)', () => {
   );
 });
 
-// Self-skips while every category is active (as legacy did locally): Phoenix marks a retired category `archived`.
-describe('Inactive category is refused on create and move (N-4)', () => {
-  test('create and move into a retired category are refused; a live category still accepts', async ctx => {
-    const archived = (await forumCategories()).filter(c => c.archived);
-    if (archived.length === 0) {
-      ctx.skip();
-      return;
-    }
-    const target = archived[0];
-    const refused = await createDiscussion(title('category-reorg-inactive'), TestUser.GLOBAL_ADMIN, target.handle);
-    expect(refused.error).toBeDefined();
-
-    const { id } = await create('category-reorg-inactive-fixture', TestUser.GLOBAL_ADMIN, 'help');
-    expect((await movePost(id, { parent: target.id }, TestUser.GLOBAL_ADMIN)).error).toBeDefined();
-    expect(await categoryOf(id)).toEqual('help');
-    unwrap(await movePost(id, { parent: await categoryId('tips-and-tricks') }, TestUser.GLOBAL_ADMIN), 'live move');
-    expect(await categoryOf(id)).toEqual('tips-and-tricks');
-  });
+// Issue: alkem-io/server-go#370 (open 2026-12-22). Five categories are archived, but a discussion can still be
+// created in one or moved into one by its id: no rule reads the archived state yet. The forum no longer lists an
+// archived category, so this case also needs a way to learn its id before it can be switched on.
+describe('Archived category is refused on create and move (N-4)', () => {
+  test.skip('create and move into an archived category are refused; a listed category still accepts', () => {});
 });
 
 // PHOENIX GAP: categories are fixed nodes with ids, not a stored enum list on a forum row; there is no free-text

@@ -297,6 +297,23 @@ _Searched 2026-11-09, branch `qa/w2-journey-6` off test-suites `origin/develop` 
 
 **Search again with:** `rg -n -i "moveContributionToCallout|updateCalloutsSortOrder|updateContributionsSortOrder|readContribution|Move to Top|Move Up|Post location|Post actions|'Move to'|classification" client-web/src server-api/src lib/src --glob '!**/generated/**'` and `rg -n 'updateInnovationFlowState\(' server-api/src --glob '*.it-spec.ts'` (renames: check whether callouts exist BEFORE the rename).
 
+## Polls — voting and the option lock (server-go#290, test-suites#819)
+
+_Searched 2026-12-22, test-suites `origin/develop` @ `e25f33ca`; product read at server-go `develop` @ `297479a` and client-web `develop` @ `35036c43b`. Plan: `client-web/src/functional-e2e/polls/polls-test-plan.md` (Draft)._
+
+| Behaviour | Coverage | Where |
+| --- | --- | --- |
+| Voting in the browser | **Partial**: one pick on the card of a poll made from a template ("Remove my vote" offered, total read back), no lock, removal or reload (now covered: `polls/us1-vote-lock` US1-AS1…AS4) | `templates-CRD/template-types/poll-form-save-as-template.spec.ts` |
+| My saved vote locks the options, also after a reload; "Remove my vote" unlocks them | **None, proven absent** (now covered: US1-AS1, AS2 in the post's dialog, US1-AS4 on the Space page card) | client unit: `CalloutPoll.test.tsx` |
+| Another person's vote only moves the results: my options and the post's reaction control stay | **None, proven absent** (now covered: US1-AS3, a poll with several answers, in the dialog) | — |
+| `can.respond` / `can.vote` the same on `node`, `post`, the poll mutations' answers and `postChanged` | **None, proven absent** (now covered over the API: `callout/poll/poll-vote-verdict.it-spec.ts`, member and signed-in non-member) | server: `TestIssuedPollNotifications` (`node`, `post`, `vote` answer) |
+| Editing the options of a poll with votes, open and closed | Full (API) | `callout/poll/poll-option-edits.it-spec.ts` |
+| Who sees which results (visible, hidden, total only × full, count, percentage) | Full (API) for "visible"; the two hidden settings at detail "full" only | `callout/poll/poll-results-visibility.it-spec.ts` |
+| Who may vote, by role and Space type; min/max answers | **None** for the refusals (checked by hand for server-go#290) — still a gap; a signed-in non-member's `can.vote` is pinned (row above) | — |
+| "Add your own option", closing and reopening a poll, in the browser | **None** — still a gap | — |
+
+**Search again with:** `rg -n "PostKind\.POLL|createPollPost|Remove my vote|\bvote\(|setPollStatus|addPollOption|updatePollOptions" client-web/src server-api/src lib/src --glob '!**/generated/**'`.
+
 ## Task boards and community guidelines (W2 extras, test-suites#722)
 
 _Searched 2026-11-12, branch `qa/w2-extras-read-back` off test-suites `origin/develop` @ `ef405cc0`; product read at client-web `develop` @ `25ded1467`, server `develop` @ `e120d25a1`. Plans: `client-web/src/functional-e2e/task-boards/task-boards-test-plan.md`, `client-web/src/functional-e2e/community-guidelines/community-guidelines-test-plan.md`._

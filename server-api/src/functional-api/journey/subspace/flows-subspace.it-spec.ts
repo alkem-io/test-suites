@@ -91,8 +91,9 @@ describe('Flows subspace', () => {
     // Act (JRN-02): a handle already used inside the top-level space is refused.
     const response = await createSubspace(subspaceName + subspaceName, subspaceHandle, baseScenario.space.id);
 
-    // Assert: Phoenix answers a generic code, not legacy's "nameID is already taken" text.
+    // Assert: a taken handle has its own code since server-go#371 (alkem-io/server-go#303), so a client can
+    // tell the user that the URL is the problem.
     expect(response.data).toBeUndefined();
-    expect([PhoenixErrorCode.CONFLICT, PhoenixErrorCode.VALIDATION]).toContain(response.error?.errors[0].code);
+    expect(response.error?.errors[0].code).toBe(PhoenixErrorCode.HANDLE_TAKEN);
   });
 });
