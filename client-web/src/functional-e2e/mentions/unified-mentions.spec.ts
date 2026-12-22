@@ -390,7 +390,7 @@ test.afterAll(async () => {
   ]);
 });
 
-test.describe('unified mentions', { tag: '@local-stack' }, () => {
+test.describe('unified mentions', () => {
   test('M-1 a comment mention picked from the list is stored in the Matrix form, shows as a chip and notifies the mentioned user once', async () => {
     expect(
       await mentionNotificationsOf(userB!),

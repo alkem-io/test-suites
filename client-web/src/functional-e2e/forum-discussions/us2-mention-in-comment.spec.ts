@@ -79,7 +79,7 @@ test.afterAll(async () => {
   ]);
 });
 
-test.describe('mentions', { tag: '@local-stack' }, () => {
+test.describe('mentions', () => {
   test('E5-1 a user mentions another user in a comment; the stored mention resolves to that user, the comment links to their profile, and they are notified once', async () => {
     const page = mentionerPage!.page;
     // The server answers the profile URL as a path; the base only makes it parseable.
