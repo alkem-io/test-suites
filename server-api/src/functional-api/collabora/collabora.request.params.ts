@@ -13,6 +13,7 @@ import {
   PostKind,
   queryHarnessDb,
   readPost,
+  testConfig,
   TestUser,
   UniqueIDGenerator,
   uploadFile,
@@ -166,6 +167,31 @@ export const getCollaboraEditorUrl = async (documentId: string, actor: GraphqlAc
 };
 
 export const getCollaboraEditorUrlNoAuth = (documentId: string) => getCollaboraEditorUrl(documentId, 'anonymous');
+
+/**
+ * The Office editor's own calls, made with a session token the way Collabora makes them (through the gateway, token in
+ * the query string). They are the only place where a session that outlived its holder's access can be seen: the
+ * GraphQL side checks the caller on every request, these check only the stored session.
+ */
+const officeFileUrl = (documentId: string, token: string, suffix = '') =>
+  `${testConfig.baseUrl}/wopi/files/${documentId}${suffix}?access_token=${encodeURIComponent(token)}`;
+
+export type OfficeFileInfo = { status: number; userId?: string; userCanWrite?: boolean };
+
+/** What the editor is told about the document and its user (WOPI CheckFileInfo). 401 once the session is gone. */
+export const officeSessionInfo = async (documentId: string, token: string): Promise<OfficeFileInfo> => {
+  const res = await fetch(officeFileUrl(documentId, token));
+  if (res.status !== 200) return { status: res.status };
+  const body = (await res.json()) as { UserId?: string; UserCanWrite?: boolean };
+  return { status: 200, userId: body.UserId, userCanWrite: body.UserCanWrite };
+};
+
+/** HTTP status of the editor's download of the document (WOPI GetFile). */
+export const officeSessionDownload = async (documentId: string, token: string): Promise<number> => (await fetch(officeFileUrl(documentId, token, '/contents'))).status;
+
+/** HTTP status of the editor's save of `content` (WOPI PutFile). Only for sessions expected to be refused. */
+export const officeSessionSave = async (documentId: string, token: string, content: Buffer): Promise<number> =>
+  (await fetch(officeFileUrl(documentId, token, '/contents'), { method: 'POST', body: new Uint8Array(content) })).status;
 
 /** `Document.saveServiceAvailable` (legacy `collaboraServiceAvailable`): read lazily, no session minted (L202). */
 export const getCollaboraServiceAvailable = (documentId: string, actor: GraphqlActor = TestUser.GLOBAL_ADMIN) =>
