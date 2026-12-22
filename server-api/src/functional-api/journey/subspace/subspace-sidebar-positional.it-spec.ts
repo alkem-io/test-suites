@@ -3,12 +3,10 @@
 // deleting the first phase hands its list to the new first phase. On an L0 flow every list
 // stays with its own tab. Template flows follow the level of the space they were made from.
 //
-// Phoenix (phoenix/internal/app/stage_write.go): a flow is the space's stages. On a top-level space each stage keeps
-// its own `settings.sidebar`. On a SUBSPACE the sidebar is ONE list of the space — `settings.subspace_sidebar` —
-// and writing any stage's `sidebar` writes that list (and drops the stage's own). So the subspace sidebar is
-// position-free by construction: a reorder or a first-phase delete cannot move it (JRN-20, JRN-21). What Phoenix
-// does NOT have is a separate list per position 2..n on a subspace; the cases below prove the subspace list and
-// note where a legacy assertion on positions 2..n has no Phoenix counterpart.
+// Phoenix (phoenix/internal/app/stage_write.go): a flow is the space's stages, and every stage keeps its own
+// `settings.sidebar`, on a top-level space and on a subspace (server-go#167, since server-go v1.5.0). A subspace shows
+// the list of its first phase: `Space.settings.subspace_sidebar` follows the first stage, also after a reorder or a
+// first-phase delete (JRN-20, JRN-21; product ruling P12).
 import { PhoenixErrorCode, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import {
   createStateOnInnovationFlow,
@@ -249,8 +247,8 @@ describe('Subspace sidebar - template flows follow their level', () => {
 // Writing the sidebar of any phase writes `settings.subspace_sidebar` and drops the phase's own `settings.sidebar`, so
 // a later phase has no list of its own and editing it replaces what the subspace shows.
 describe('Subspace sidebar - a list per phase (ruling P12)', () => {
-  // Issue: alkem-io/server-go#167 (filed 2026-12-14).
-  test.skip('writing the list of a later phase of an L1 flow keeps it on that phase and leaves the subspace sidebar alone', async () => {
+  // Was skipped for alkem-io/server-go#167; fixed in server-go v1.5.0 (Release 89).
+  test('writing the list of a later phase of an L1 flow keeps it on that phase and leaves the subspace sidebar alone', async () => {
     // Arrange: the first phase's list is what the subspace shows.
     const subspaceId = baseScenario.subspace.id;
     const { states } = await ensureAtLeastStates(subspaceId, 2);
@@ -328,7 +326,8 @@ describe('Subspace sidebar - deleting a phase', () => {
     expect(after.states).toHaveLength(before.states.length - 1);
     expect(after.states[0].id).toEqual(second.id);
     expect(await subspaceSidebar(subspaceId)).toEqual(la);
-    expect(sidebarsById(after.states)).toEqual(sidebarsById(before.states.slice(1)));
+    // Each phase keeps its own list (server-go#167): the new first phase now holds the handed-over one, the rest are untouched.
+    expect(sidebarsById(after.states)).toEqual({ ...sidebarsById(before.states.slice(1)), [second.id]: la });
   });
 
   test('deleting a phase that is not first changes no other list on an L1 flow', async () => {

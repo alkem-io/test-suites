@@ -11,7 +11,7 @@ import {
   type TestUserAccount,
 } from '@alkemio/tests-lib';
 import { readRoute } from '@alkemio/tests-lib/domain/crud';
-import { parkActor } from '@alkemio/tests-lib/domain/organizations';
+import { parkActor, ParkMode } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
 import {
   addOrganizationAssociate,
@@ -248,7 +248,7 @@ export const deleteOrganizationIfPresent = async (
   if (!nameId) return;
   const id = await organizationIdByNameId(nameId);
   if (!id) return;
-  must(await parkActor(id, TestUser.GLOBAL_ADMIN), `park organisation ${nameId}`);
+  must(await parkActor(id, TestUser.GLOBAL_ADMIN, ParkMode.SCRUB), `park organisation ${nameId}`);
 };
 
 /**

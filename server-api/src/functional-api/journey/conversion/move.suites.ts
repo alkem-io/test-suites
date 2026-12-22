@@ -38,6 +38,7 @@ import {
   move,
   newSpace,
   placementOf,
+  expectInvitationCancelled,
   requestsOn,
   rolesOn,
   roomMessages,
@@ -279,8 +280,7 @@ export const describeMoveRequests = (title: string, shape: Shape) =>
 
     // JRN-45: "… and drops their pending invitations and applications."
     test('pending invitation is invalidated after cross-L0 move', async () => {
-      const after = await requestsOn(world.moved.id);
-      expect(after.find(r => r.id === world.invitationId)?.state).toBe('CANCELLED');
+      await expectInvitationCancelled(world.moved.id, world.invitationId!);
     });
 
     test('pending application is invalidated after cross-L0 move', async () => {
@@ -414,10 +414,9 @@ export const describeMoveAutoInvite = (title: string, shape: Shape) =>
       });
     });
 
-    // JRN-52: "The invitation message may be at most 500 characters." PHOENIX DEFECT (seen 2026-12-07 and again 2026-12-08 on
-    // develop 78226a9): a message of 501 characters is accepted and the space moves.
-    // Issue: alkem-io/server-go#208 (filed 2026-12-15).
-    test.skip('a message of 501 characters is refused and nothing moves', async () => {
+    // JRN-52: "The invitation message may be at most 500 characters." Was skipped for alkem-io/server-go#208; fixed in
+    // server-go v1.5.0 (Release 89).
+    test('a message of 501 characters is refused and nothing moves', async () => {
       const world = await buildWorld(shape, { community: false });
       const res = await move(world, { autoInvite: true, message: 'x'.repeat(501) });
       expect(errorCode(res)).toBe(PhoenixErrorCode.VALIDATION);

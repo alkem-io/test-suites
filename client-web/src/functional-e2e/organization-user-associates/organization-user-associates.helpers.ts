@@ -14,7 +14,7 @@ import {
   UniqueIDGenerator,
   type GraphqlActor,
 } from '@alkemio/tests-lib';
-import { parkActor, readOrganization } from '@alkemio/tests-lib/domain/organizations';
+import { parkActor, ParkMode, readOrganization } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
 import { addOrganizationAssociate, setOrganizationRoles, type OrganizationRole } from '../helpers/organization.helper';
 
@@ -129,7 +129,7 @@ export const getInAppActorIdsForType = async (
 
 /**
  * Removes what a walk created: the organizations first (their requests and roles go with them), then the throwaway
- * users. server-go deletes both through `parkActor` (KEPT: SCRUB is refused since server-go 6d333e2). Everything is attempted before anything is reported, and
+ * users. server-go deletes both through `parkActor`: an organisation with SCRUB, a user with KEPT. Everything is attempted before anything is reported, and
  * a leftover fails the calling `afterAll` — a teardown that only logs leaves fixtures behind a green run.
  */
 export const tearDownWalk = async (fixtures: {
@@ -143,7 +143,8 @@ export const tearDownWalk = async (fixtures: {
   const failures: string[] = [];
   for (const { what, id } of targets) {
     if (!id) continue; // beforeAll failed before creating it
-    const res = await parkActor(id, TestUser.GLOBAL_ADMIN);
+    // An organisation is removed with SCRUB only since server-go v1.5.0 (KEPT answers VALIDATION); a user keeps KEPT.
+    const res = await parkActor(id, TestUser.GLOBAL_ADMIN, what === 'organization' ? ParkMode.SCRUB : ParkMode.KEPT);
     if (res.error) failures.push(`${what} (${id}): ${JSON.stringify(res.error.errors)}`);
   }
   if (failures.length > 0) {

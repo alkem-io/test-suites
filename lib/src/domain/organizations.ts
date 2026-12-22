@@ -171,12 +171,11 @@ const PARK_ACTOR = `mutation ParkActor($id: UUID!, $mode: ParkMode!) {
 }`;
 
 /**
- * Deletes a user or an organization the way the server does it: the actor is parked. Since server-go Wave 5
- * (2026-12-10) only KEPT is served: the sign-in identity and every session are removed and the actor is gone from
- * the platform, while its data is kept. SCRUB, which also removed the profile and the data, answers
- * SCRUB_NOT_AVAILABLE ("Data removal is not available yet") until data removal is built. Allowed for the user
- * itself, an organization owner, or a platform admin. An actor that still hosts resources (a Space, …) is refused
- * with ACCOUNT_DELETION_BLOCKED (CONFLICT before Wave 5); `readDeletePreflight` (domain/spaces.ts) lists the blockers.
+ * Deletes a user or an organization the way the server does it: the actor is parked. KEPT removes the sign-in
+ * identity and every session and keeps the data, and can be restored; SCRUB also removes the profile and the data.
+ * Since server-go v1.5.0 an organization is removed with SCRUB only: KEPT answers VALIDATION for it. Allowed for the
+ * user itself, an organization owner, or a platform admin. An actor that still hosts resources (a Space, …) is
+ * refused with ACCOUNT_DELETION_BLOCKED; `readDeletePreflight` (domain/spaces.ts) lists the blockers.
  */
 export const parkActor = (id: string, actor: GraphqlActor, mode: ParkMode = ParkMode.KEPT) =>
   execute<{ parkActor: { id: string; mode: ParkMode } }, { id: string; mode: ParkMode }>(PARK_ACTOR, { id, mode }, actor);

@@ -121,7 +121,7 @@ export const categoryDiscussions = async (handle: string, actor: GraphqlActor = 
 export const createDiscussion = async (
   title: string,
   actor: GraphqlActor = TestUser.GLOBAL_ADMIN,
-  categoryHandle = 'other',
+  categoryHandle = 'help',
   description?: string
 ) => createPost({ parent: await categoryId(categoryHandle), displayName: title, description }, actor);
 

@@ -853,8 +853,8 @@ describe('Form lifecycle — an account deleted after responding', () => {
 
 // alkem-io/server-go#208 in part (server-go#277, release 88): "A form's title and description are stored trimmed, a
 // blank one as none; this is trimming only, no length limit." Release 88 does the trimming only. The limits are decided
-// (PRODUCT RULING Q24, 2026-12-15: title at most 512 characters, description at most 2048) and not built yet; #208 stays
-// open for them.
+// (PRODUCT RULING Q24, 2026-12-15: title at most 512 characters, description at most 2048) and came with server-go v1.5.0
+// (Release 89); they are covered in form-presentation.it-spec.ts.
 describe('a Form title and description are stored trimmed (server-go#208 in part)', () => {
   test('spaces around the title and the description are dropped; the text between is kept', async () => {
     const form = await createFormCallout(setId(), {

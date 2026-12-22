@@ -141,7 +141,7 @@ type Reader = {
   gap?: string;
 };
 
-// PHOENIX GAP (first seen 2026-12-08 on develop 78226a9; re-checked 2026-12-14 on develop 3f4861a, still open): spaces-reader can only be held by a service
+// PHOENIX DEFECT (seen 2026-12-16 on develop efbd39c; first seen 2026-12-08 on develop 78226a9): spaces-reader can only be held by a service
 // actor or a user carrying the `core.service_profile` marker (app/membership_roles.go:378 "spaces-reader requires a service profile";
 // sqlc MembershipServiceRoleEligible), and the marker is written only when the server seeds its boot catalogue
 // (app/create_graph.go:244, called from bootstrap/bootstrap.go:214 — no GraphQL mutation creates a user with it). Probed on a fresh
@@ -149,7 +149,9 @@ type Reader = {
 // FORBIDDEN for the platform admin persona, a fresh roles-admin and the user itself; setAttribute(same) → UNAVAILABLE for the first two;
 // the grant after those → VALIDATION again. The only holder on a stack is the boot-seeded spaces-reader@alkem.io, a shared account
 // (platform-roles/_support/global-setup.ts uses it read-only); these rows are for DISPOSABLE holders, so they stay placeholders.
-const SPACES_READER_GAP = 'spaces-reader needs a service profile';
+// Issue: alkem-io/server-go#304 (the service-profile marker cannot be written through the API; filed 2026-12-16, still seen
+// on develop efbd39c, the code of v1.4.0). The nine cells run once a disposable user can be marked.
+const SPACES_READER_GAP = 'spaces-reader needs a service profile (alkem-io/server-go#304)';
 
 const disposables = new Map<DisposableRole, TestUserAccount>();
 const disposable = (role: DisposableRole): TestUserAccount => {
@@ -752,12 +754,8 @@ describe('Form responses — a space that allows platform support as admin', () 
 
   // Ruled 2026-10-06 (alkem-io/server#6622): support-as-admin moderation is a
   // platform-role content deletion, so it IS audited (FR-019).
-  // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, bodies re-run and still red): Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
-  // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
-  // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
-  // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.
-  // Issue: alkem-io/server-go#235 (filed 2026-12-15; product ruling of 2026-12-15: file).
-  test.skip(
+  // R14: the deletion is recorded with the platform role behind it, ids only (server-go#235).
+  test(
     'Global Support moderating through support-as-admin writes one id-only audit row as platform_support (R14)',
     async () => {
       const marker = `support-audit-answer-${uniqueId}`;
@@ -826,15 +824,17 @@ describe(
         label: 'Platform Content Full Access',
         actor: { disposable: 'contentFullAccess' } as Actor,
         actorId: () => disposable('contentFullAccess').id,
+        role: /^platform_content_full_access$/,
       },
       {
         label: 'Global Admin',
         actor: { persona: TestUser.GLOBAL_ADMIN } as Actor,
         actorId: () => TestUserManager.users.globalAdmin.id,
+        role: /^platform_[a-z_]+$/,
       },
     ])(
       '$label deleting another member’s response writes one id-only audit row',
-      async ({ actor, actorId }) => {
+      async ({ actor, actorId, role }) => {
         const responseId = await submitMarked();
 
         const deleted = await deleteAs(responseId, actor);
@@ -842,21 +842,18 @@ describe(
 
         const rows = await auditRowsFor(responseId);
         expect(rows).toHaveLength(1);
-        // Phoenix: every deletion is one `entity_tombstoned` entry (no platform_resource category, no formId).
-        expect(rows[0].category).toBe('entity_tombstoned');
-        expect(rows[0].outcome).toBe('committed');
+        expect(rows[0].category).toBe('platform_resource');
+        expect(rows[0].outcome).toBe('resource_deleted');
+        expect(rows[0].initiatorRole).toMatch(role);
         expect(rows[0].initiatorUserId).toBe(actorId());
+        expect(rows[0].details?.formId).toBe(deletionForm.formId);
         // Ids only: the answer never reaches the audit trail.
         expect(JSON.stringify(rows[0].details)).not.toContain(AUDIT_MARKER);
       }
     );
 
-    // PHOENIX GAP (seen 2026-12-08 on develop 78226a9, bodies re-run and still red): Phoenix audits EVERY deletion the same way — one `entity_tombstoned` / `committed` entry with
-    // initiatorRole 'self' and an empty payload (local stack 2026-12-03: Global Support, Global Admin, a subspace
-    // admin and the submitter withdrawing each produced exactly that one row). The platform role behind a moderation
-    // is not recorded and non-platform deletions are audited too, so these legacy R14 distinctions cannot be proven.
-    // Issue: alkem-io/server-go#235 (filed 2026-12-15; product ruling of 2026-12-15: file).
-    test.skip.each([
+    // R14: a deletion made without a platform role is not audited (server-go#235).
+    test.each([
       { label: 'a subspace admin moderating', user: TestUser.SUBSPACE_ADMIN },
       { label: 'the submitter withdrawing', user: TestUser.SUBSPACE_MEMBER },
     ])('$label writes no audit row', async ({ user }) => {

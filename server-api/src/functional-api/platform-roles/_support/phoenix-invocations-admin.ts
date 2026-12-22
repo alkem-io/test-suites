@@ -3,6 +3,7 @@ import {
   ApiKeyScope,
   apply,
   assignPlan,
+  deletePost,
   createAgent,
   createInnovationHub,
   createInnovationPack,
@@ -33,6 +34,7 @@ import {
   readTemplates,
   registerTestUser,
   RequestEvent,
+  RequestState,
   resendInvitation,
   respondToRequest,
   revokeApiKey,
@@ -59,9 +61,10 @@ import type { PhoenixCall, PhoenixInvocation } from './phoenix-invocations';
 
 /**
  * The administrative capabilities Phoenix serves since develop 78226a9 (organisations, packs, hubs, templates, moves,
- * transfers, plans, e-mail change, removing users, API keys, organisation community) and d455e66 (identity-only delete,
+ * transfers, plans, e-mail change, removing users, API keys, organisation community), d455e66 (identity-only delete,
  * a user's keys read by a users-admin, capture of a space into a pack, callout templates, a contribution moved between
- * callouts, a virtual contributor's knowledge conversion), re-expressed against Phoenix.
+ * callouts, a virtual contributor's knowledge conversion) and efbd39c (a callout moved to another space), re-expressed
+ * against Phoenix.
  *
  * Same contract as `phoenix-invocations.ts`: `call` is ONE request as the role user; everything before it is set-up as
  * the admin persona; `verify` reads the effect back as the admin persona. A negative shares one target per capability
@@ -173,6 +176,8 @@ const transferOf = (key: string, make: () => Promise<string>): PhoenixInvocation
 // ---------------------------------------------------------------- A12 / A13: plans
 /** Plans made for a file; what is left of them is deleted after it (`cleanupAdminCreated`). */
 const strayPlans = new Set<string>();
+/** Callouts A9.transferCallout made for one call; deleted after the file wherever the call left them. */
+const strayPosts = new Set<string>();
 const newPlan = async (scope: 'SPACE' | 'ACCOUNT') => {
   const plan = ok(await upsertPlan({ name: uid('prplan'), scope: scope as any, tier: 'qa', sortOrder: 99, enabled: true }, ADMIN), 'plan').upsertPlan;
   strayPlans.add(plan.id);
@@ -253,6 +258,8 @@ export const cleanupAdminCreated = async (): Promise<void> => {
   strayIdentities.clear();
   for (const id of strayPlans) await deletePlan(id, ADMIN);
   strayPlans.clear();
+  for (const id of strayPosts) await deletePost(id, ADMIN);
+  strayPosts.clear();
 };
 
 const OPS = 'mutation($command: String!, $args: JSON) { ops(command: $command, args: $args) { command ok auditEntryId } }';
@@ -287,14 +294,31 @@ const moveBoard = () =>
 const AGENT_KNOWLEDGE = 'query($id: UUID!) { node(id: $id) { ... on Agent { id knowledgeKind } } }';
 const SPACE_POST_IDS = 'query($space: UUID!) { spacePosts(space: $space, first: 100) { edges { node { id } } } }';
 
+// ---------------------------------------------------------------- A9: a callout moved to another space
+/**
+ * The legacy `transferCallout(calloutID, targetCalloutsSetID)` is `movePost(id, { parent: <the other space> })`
+ * (callout/transfer/transfer.support.ts). It was answered UNAVAILABLE to everyone on 2026-12-08 (develop d455e66);
+ * served since, seen 2026-12-16 on develop efbd39c. Two PUBLIC spaces of the admin persona, shared by the cells of a
+ * file (a Resource Admin does not see inside a private one); every call moves a callout made for it.
+ */
+const transferBoard = () => targetFor('a9-transfer-board', false, async () => ({ from: await planSpace(), to: await planSpace() }));
+const postsIn = async (space: string): Promise<string[]> =>
+  ok(await execute<any, any>(SPACE_POST_IDS as any, { space }, ADMIN), 'space posts').spacePosts.edges.map((e: any) => e.node.id);
+
 // ---------------------------------------------------------------- A23: an organisation's people
 const ORG_ENTRY = 'associate';
 type OrgPeople = { org: string };
 const peopleOrg = (key: string, fresh: boolean) => targetFor<OrgPeople>(`people:${key}`, fresh, async () => ({ org: (await newOrganization()).id }));
 const rolesIn = async (org: string, subject: string) =>
   ok(await readMembers(org, ADMIN), 'organization members').members.edges.find(e => e.node.actor.id === subject)?.node.roles ?? [];
-const requestState = async (org: string, id: string) =>
-  ok(await readRequests({ resource: org }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** Without `state`: the default list, which leaves out cancelled and archived requests (server-go#204). */
+const requestState = async (org: string, id: string, state?: RequestState) =>
+  ok(await readRequests({ resource: org, state }, ADMIN), 'organization requests').requests.edges.find(e => e.node.id === id)?.node.state;
+/** A taken-back invitation: gone from the default list, and on record as CANCELLED. */
+const expectCancelled = async (org: string, id: string) => {
+  expect(await requestState(org, id)).toBeUndefined();
+  expect(await requestState(org, id, RequestState.Cancelled)).toBe('CANCELLED');
+};
 const pendingInvitation = async (org: string, input: { actors?: string[]; emails?: string[] }) => {
   const sent = ok(await invite(org, input, ADMIN), 'organization invitation').invite[0] as any;
   if (!sent?.request?.id) throw new Error(`set-up: invitation not sent: ${JSON.stringify(sent)}`);
@@ -337,19 +361,14 @@ const CFA_DEFINES_PLANS = {
       'succeed). Defining plans belongs to Platform Settings Admin only (027 A13). Issue: server-go#209.',
   },
 };
+// Platform Support deletes and the Platform Users Admin is refused since server-go#166 was fixed (v1.5.0, develop 3a64083).
 const ORG_DELETE = {
-  PLATFORM_SUPPORT: {
-    half: 'positive' as const,
-    note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "its admin, its owner and Platform Support"): ' +
-      'Platform Support is answered FORBIDDEN deleting an organisation (parkActor SCRUB); 027 A6 names Support as the owner.',
-  },
-  // Content Full Access: ruling P1 did not choose it, so it has no defect cell — Phoenix refuses it, as ruled.
-  PLATFORM_USERS_ADMIN: {
+  PLATFORM_CONTENT_FULL_ACCESS: {
     half: 'negative' as const,
     note:
-      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14; the Users Admin is not named): Platform Users ' +
-      'Admin deletes an organisation (parkActor SCRUB succeeds); 027 A6 gives it user records only.',
+      'PHOENIX DEFECT against product ruling P1 (confirmed 2026-12-14: "Not chosen: also Content Full Access"), PENDING ' +
+      'A RULING: Platform Content Full Access deletes an organisation (parkActor SCRUB succeeds; seen 2026-12-21 on ' +
+      'develop 3a64083, server-go v1.5.0). The fix of server-go#166 grants it on purpose (migration 0025). No issue filed yet.',
   },
 };
 const CFA_READS_ORG_REQUESTS = {
@@ -631,6 +650,24 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
       expect(read.post.parentPost.id).toBe((target as unknown as { to: string }).to);
     },
   },
+  'A9.transferCallout': {
+    gate: 'movePost',
+    call: async caller => {
+      const board = await transferBoard();
+      const callout = await newPost(board.from, 'Callout');
+      strayPosts.add(callout);
+      return {
+        target: { id: callout, actor: ADMIN, from: board.from, to: board.to } as Target,
+        result: await movePost(callout, { parent: board.to }, caller),
+      };
+    },
+    // 027 A9: the callout is listed in the target space and gone from the source.
+    verify: async ({ target }) => {
+      const { from, to } = target as unknown as { from: string; to: string };
+      expect(await postsIn(to)).toContain(target!.id);
+      expect(await postsIn(from)).not.toContain(target!.id);
+    },
+  },
   'A9.transferInnovationPackToAccount': transferOf('pack', async () =>
     ok(await createInnovationPack(await adminAccount(), uid('Pack '), ADMIN), 'pack').createCatalogue.id
   ),
@@ -844,7 +881,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.deletePlatformInvitation': {
     gate: 'respondToRequest',
@@ -858,7 +895,7 @@ export const PHOENIX_ADMIN_INVOCATIONS: Record<string, PhoenixInvocation> = {
         result: await respondToRequest(made.request, RequestEvent.CANCEL, caller),
       };
     },
-    verify: async ({ target }) => expect(await requestState(target!.id, (target as unknown as { request: string }).request)).toBe('CANCELLED'),
+    verify: async ({ target }) => expectCancelled(target!.id, (target as unknown as { request: string }).request),
   },
   'A23.applications': {
     gate: 'requests',

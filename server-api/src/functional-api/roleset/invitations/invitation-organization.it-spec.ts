@@ -16,6 +16,7 @@ import {
   readMembers,
   readRequests,
   RequestEvent,
+  RequestState,
   respondToRequest,
   setRoles,
   setSetting,
@@ -55,8 +56,9 @@ const rolesIn = async (space: string, subject: string) =>
     .filter(r => r !== 'invitee')
     .sort();
 
-const requestsFor = async (space: string, subject: string) =>
-  (await readRequests({ resource: space }, ADMIN)).data!.requests.edges
+/** Without `state`: the default list, which leaves out cancelled and archived requests (server-go#204). */
+const requestsFor = async (space: string, subject: string, state?: RequestState) =>
+  (await readRequests({ resource: space, state }, ADMIN)).data!.requests.edges
     .filter(e => e.node.actor?.id === subject)
     .map(e => ({ id: e.node.id, state: e.node.state as string, roles: [...(e.node.roles ?? [])].sort() }));
 
@@ -128,7 +130,8 @@ describe('Organisations in a space community', () => {
       expect((await requestsFor(space.id, org.id))[0].state).toBe('INVITED');
 
       expect((await respondToRequest(sent.request!.id, RequestEvent.CANCEL, ADMIN)).error).toBeUndefined();
-      expect((await requestsFor(space.id, org.id))[0].state).toBe('CANCELLED');
+      expect(await requestsFor(space.id, org.id)).toEqual([]);
+      expect((await requestsFor(space.id, org.id, RequestState.Cancelled)).map(r => r.id)).toEqual([sent.request!.id]);
       expect(await rolesIn(space.id, org.id)).toEqual([]);
     });
 

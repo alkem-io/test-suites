@@ -7,19 +7,12 @@
  * `user_information_visibility` is `members` (legacy MEMBERS_ONLY) or `space` (FOLLOW_SPACE_VISIBILITY); privacy is
  * the space audience.
  *
- * FC-C6 (CHANGED, signed 2026-10-22): under "members only" Phoenix hides organisations and virtual contributors from
- * a non-member as well as people, and counts them 0. Legacy US2-AS2 ("Organizations and Virtual Contributors stay
- * visible and enriched") is replaced by that signed rule below.
- *
- * PRODUCT RULING P25 (provisional, 2026-12-09): a signed-out visitor of a public space sees "the cards and counts
- * that the space's privacy setting allows".
- *
- * PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): a visitor who is not signed in is given no contributors
- * at all — `contributors`, `contributorDetails` and `counts` are null, on a public space, under either setting
- * (phoenix specs/000-domain-model/extensibility.md: "null without platform READ_USERS", which a visitor does not
- * hold). The 077 edge case "Anonymous visitors of a public space" says a visitor sees the members' cards when the
- * space follows its own visibility. The three visitor cells are skipped with the rule as their body; with them
- * skipped, the visitor's "zero cards" under members-only has no positive control and is skipped too.
+ * PRODUCT RULING P25 (decided 2026-12-14, alkem-io/server-go#172): on a public space a signed-out visitor sees users,
+ * organisations and virtual contributors when the space follows its own visibility; under "members only" a
+ * non-member — signed in or not — sees the organisations and virtual contributors and no users. server-go follows it
+ * since v1.5.0 (develop 3a64083, migration 0027). This replaces FC-C6 (signed 2026-10-22), under which "members only"
+ * also hid organisations and virtual contributors, and brings back legacy US2-AS2 ("Organizations and Virtual
+ * Contributors stay visible and enriched").
  *
  * The space, its people, the organisation and the virtual contributor are created here.
  */
@@ -118,14 +111,14 @@ describe('FR-032 — PUBLIC space, user information follows space visibility', (
     expect(seen.counts).toEqual({ user: 2, organization: 1, virtual_contributor: 1 });
   });
 
-  // PHOENIX DEFECT against ruling P25 (file header): came back contributors null, contributorDetails null, counts null.
-  // Issue: alkem-io/server-go#172 (filed 2026-12-14).
-  test.skip('Edge case "Anonymous visitors of a public space" — anonymous sees the member’s enriched card', async () => {
+  // Ruling P25 (file header); refused until server-go#172 was fixed.
+  test('Edge case "Anonymous visitors of a public space" — anonymous sees the member’s enriched card', async () => {
     const seen = await seenBy('anonymous');
 
     expect(seen.list).toContain(member.id);
     expect(seen.cards!.find(c => c.actor.id === member.id)).toMatchObject({ roleLabel: 'member', actor: { about: { tagline: TAGLINE } } });
-    expect(seen.counts).toMatchObject({ user: 2 });
+    expect(seen.list).toEqual(expect.arrayContaining([org.id, agent]));
+    expect(seen.counts).toEqual({ user: 2, organization: 1, virtual_contributor: 1 });
   });
 });
 
@@ -153,24 +146,23 @@ describe('FR-032 — PUBLIC space, user information "members only"', () => {
     expect(seen.counts!.user).toBe(0);
   });
 
-  // FC-C6 (CHANGED, signed): replaces legacy "Organizations and Virtual Contributors stay visible and enriched".
-  test('FC-C6 — signed-in non-member: organizations and virtual contributors are withheld and counted 0 too', async () => {
+  // Ruling P25 (file header), which replaces FC-C6: only the users are withheld.
+  test('US2-AS2 — signed-in non-member: organizations and virtual contributors stay listed and counted', async () => {
     const seen = await seenBy(nonMember.actor);
 
-    expect(seen.list).toEqual([]);
-    expect(seen.cards).toEqual([]);
-    expect(seen.counts).toEqual({ user: 0, organization: 0, virtual_contributor: 0 });
+    expect([...seen.list!].sort()).toEqual([org.id, agent].sort());
+    expect(seen.cards!.map(c => c.actor.actorType).sort()).toEqual(['organization', 'virtual_contributor']);
+    expect(seen.counts).toEqual({ user: 0, organization: 1, virtual_contributor: 1 });
   });
 
-  // PHOENIX DEFECT against ruling P25 (file header): a visitor gets null lists and null counts under either setting, so this cell
-  // would pass for the wrong reason (null is not "zero cards, counted 0") and has no positive control.
-  // Issue: alkem-io/server-go#172 (filed 2026-12-14).
-  test.skip('SC-009 — anonymous: zero People cards and a People count of 0', async () => {
+  // Ruling P25 (file header); its positive control is the visitor cell of the block above.
+  test('SC-009 — anonymous: zero People cards and a People count of 0; organizations and virtual contributors stay', async () => {
     const seen = await seenBy('anonymous');
 
     expect(seen.readable).toBe(true);
-    expect(seen.cards).toEqual([]);
-    expect(seen.counts).toEqual({ user: 0, organization: 0, virtual_contributor: 0 });
+    expect([...seen.list!].sort()).toEqual([org.id, agent].sort());
+    expect(seen.cards!.filter(c => c.actor.actorType === 'user')).toEqual([]);
+    expect(seen.counts).toEqual({ user: 0, organization: 1, virtual_contributor: 1 });
   });
 });
 

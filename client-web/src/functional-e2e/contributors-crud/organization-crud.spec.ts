@@ -23,7 +23,7 @@ import {
   TestUser,
   TestUserManager,
 } from '@alkemio/tests-lib';
-import { parkActor, readOrganization } from '@alkemio/tests-lib/domain/organizations';
+import { parkActor, ParkMode, readOrganization } from '@alkemio/tests-lib/domain/organizations';
 import { grantCookieConsent } from '../helpers/cookies.helper';
 import { must } from '../helpers/lib-actor.helper';
 import { seedScenarioOrganization } from '../helpers/organization-seed.helper';
@@ -94,7 +94,7 @@ test.afterAll(async () => {
     [
       'park the organisation',
       async () => {
-        if (org) must(await parkActor(org.id, TestUser.GLOBAL_ADMIN), 'park');
+        if (org) must(await parkActor(org.id, TestUser.GLOBAL_ADMIN, ParkMode.SCRUB), 'park');
       },
     ],
   ]);
@@ -168,7 +168,7 @@ test.describe('Contributors CRUD — Organization', () => {
       ]);
       await expect(await adminOrganizationRow(page, name)).toHaveCount(1);
 
-      // server-go deletes an organisation by parking it (parkActor, KEPT): the
+      // server-go deletes an organisation by parking it (parkActor, SCRUB since v1.5.0): the
       // row leaves the list and the organisation's URL no longer resolves.
       await deleteOrganizationInAdmin(page, name);
       await expect.poll(() => organizationIdByNameId(nameId)).toBeNull();
