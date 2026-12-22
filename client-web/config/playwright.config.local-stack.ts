@@ -42,7 +42,9 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *   (same values on the SERVER):
  *     contact-leads US3 (Space "Contact Leads": 1:1 chats + direct-message digest)
  *   Synapse and the matrix-adapter of the local quickstart (nothing else):
- *     forum-discussions J3-1, J3-2, E5-1 (both files run whole)
+ *     forum-discussions J3-1, J3-2 (both files run whole, so E5-1 too)
+ *   Nothing (not tagged; they run nightly and are listed here so one command
+ *   covers them on a local stack): mentions M-1 to M-8, forum-discussions E5-1
  */
 export default defineConfig(
   baseConfig({
@@ -145,6 +147,15 @@ export default defineConfig(
         // both files run whole here.
         name: 'Local stack — forum comments',
         testMatch: ['/forum-discussions/*.spec.ts'],
+        tier: 'extended',
+      }),
+      suite({
+        // workspace#145-unified-mentions (client-web#10885): a mention picked in a
+        // comment and in a group chat is stored in the Matrix form, an Element-form
+        // mention shows as a chip and a typed "@Name" stays text. One serial walk;
+        // it needs nothing local and also runs nightly ("Mentions").
+        name: 'Local stack — mentions',
+        testMatch: ['/mentions/*.spec.ts'],
         tier: 'extended',
       }),
       suite({

@@ -519,6 +519,16 @@ export default defineConfig(
         tier: 'long',
       }),
       suite({
+        // workspace#145 (mentions in the Matrix form): one walk of two
+        // disposable users over a post's comments and a group chat of its own
+        // Space, with the notifications and mails they raise.
+        // Serial: live chat round trips and exact notification and mail
+        // totals; not yet run beside other suites.
+        name: 'Mentions',
+        testMatch: ['/mentions/*.spec.ts'],
+        tier: 'extended',
+      }),
+      suite({
         // workspace#034 (conversation-message notifications, notifications#522):
         // only the settings-row walks US3-AS1/AS2/AS5 run here. The US1 direct
         // and US2 group walks, and US3-AS3/AS4, read the RabbitMQ publish
@@ -812,10 +822,10 @@ export default defineConfig(
       suite({
         // W2 journey 12 (docs/qa/server-rebuild/plan.md § W2, audit J2/J3/E5):
         // a disposable user starts a discussion in the browser, read back over
-        // the lib. The comment, thread-answer and mention cases go through the
-        // discussion's Matrix room and are @local-stack (grepInverted here;
-        // config/playwright.config.local-stack.ts runs them).
-        // Serial: creates a forum discussion (a mail to every user).
+        // the lib, and another mentions a user in a comment (E5-1). The comment
+        // and thread-answer cases (J3-1, J3-2) are still @local-stack
+        // (grepInverted here; config/playwright.config.local-stack.ts runs them).
+        // Serial: creates forum discussions (a mail to every user).
         name: 'Forum discussions',
         testMatch: ['/forum-discussions/*.spec.ts'],
         tier: 'extended',
