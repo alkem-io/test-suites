@@ -24,6 +24,8 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *   300 s in platform config (db/schema.sql:5967) with no override a walk can set (test-suites#799)
  *   Elasticsearch on the SERVER (ELASTICSEARCH_URL), re-ingested by the walk:
  *     explore-platform search count
+ *   Elasticsearch on the SERVER, indexed by server-go itself (deploy/local: ELASTICSEARCH_URL and --profile search):
+ *     search us2 category filters (fails with that instruction without it)
  *   RABBITMQ_MANAGEMENT_* plus the nine MESSAGING_DIGEST_* variables (same
  *   values on the SERVER, see the suite's test plan):
  *     messaging-notifications US1 and US2 (whole walks), US3-AS3 and US3-AS4
@@ -73,13 +75,15 @@ export default defineConfig(
         capture: 'off',
       }),
       suite({
-        // Spaces search count (server#3700) and W2 journey 8 (global and
-        // sidebar search): need Elasticsearch, which the shared test cluster
-        // does not run; each file re-ingests it.
+        // Spaces search count (server#3700), W2 journey 8 (global and
+        // sidebar search) and the overlay's category filters (workspace#147):
+        // need Elasticsearch, which the shared test cluster does not run. The
+        // first two re-ingest it; us2 waits for server-go's own indexing.
         name: 'Local stack — search',
         testMatch: [
           '/explore-platform/explore-spaces-search-count.spec.ts',
           '/search/us1-global-and-sidebar-search.spec.ts',
+          '/search/us2-category-filters.spec.ts',
         ],
         tier: 'long',
       }),
