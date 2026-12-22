@@ -19,7 +19,7 @@ _Updated 2026-12-22 against server-go `develop` `42f3a3a` and client-web `develo
 | Room mentions (`m.mentions.room`) | Uncovered: client-web defect alkem-io/client-web#10931 (parsed, never rendered); case written once fixed | plan › Not covered |
 | Other mention edits | In client-web `e2e/specs/154-comment-edit.us3`, `145-chat-message-edit.*` and server-go `TestMatrixChatEditMentionOverHTTP`; none here | plan › Not covered |
 | Replies, duplicate mentions, markup names, rule 6, undeclared anchors | Unit-tested in client-web#10885 only | plan › Not covered |
-| A mention in an image caption | Uncovered: the caption shows no link (finding of the QA challenge of test-suites#824, not filed yet) | plan › Not covered |
+| A mention in the caption of an image comment | Uncovered: the caption shows no link (client-web#10950, fix open in client-web#10949). Chat sends text and image separately, so it is not affected | plan › Not covered |
 | Mentions in a forum discussion | Full (live) since 2026-12-22 | `forum-discussions/us2-mention-in-comment.spec.ts` E5-1 |
 
 **Search again with:** `rg -n "m\.mentions|formatted_body|mentionChip|pickMention" client-web/src server-api/src`.
