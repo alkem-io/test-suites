@@ -9,9 +9,13 @@
  *
  * Phoenix (seen 2026-12-08 on develop d455e66): `updateActor(id, handle)` and `updateSpace(id, handle)`; the handle is
  * read back from the entity's URL (`/user/<handle>`) or its `handle`. A space rename asks UPDATE_NAMEID; a user
- * rename asks only UPDATE (the types' `handle_rename_requires`), which is what the skipped case below is about.
+ * rename asked only UPDATE (the types' `handle_rename_requires`) until alkem-io/server-go#209 was fixed.
+ *
+ * Since server-go#378 (Release 90, alkem-io/server-go#260; migration 0038) one platform role does hold the protected
+ * right on a space: the Platform Resource Admin holds UPDATE_NAMEID on live spaces. `updateSpace` still asks UPDATE
+ * as well, so the role renames a space only together with a role that may edit it. The last block proves both halves.
  */
-import { errorCode, execute, PhoenixErrorCode, PlatformRole, readSpacePlacement, TestUserManager, UniqueIDGenerator, updateActor, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
+import { errorCode, execute, PhoenixErrorCode, PlatformRole, readSpacePlacement, setPlatformRoles, TestUserManager, UniqueIDGenerator, updateActor, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
 import { newSpace, seat, type SpaceRef } from '../../journey/conversion/move.support';
 import { ADMIN, expectNotAllowed, holder, ok, subject, type Subject } from './rules.support';
 
@@ -80,14 +84,9 @@ describe('A17.entity-admin-rename', () => {
     expect(await urlOf(target.id)).toBe(`/user/${own}`);
   });
 
-  // UNSIGNED DEVIATION (seen 2026-12-08 on develop d455e66): a Platform Content Full Access holder renames another
-  // user — `updateActor(<user>, handle)` answers no error and the user's URL changes (so does the admin persona's
-  // call, which holds the same role). A user's rename asks only UPDATE (`handle_rename_requires: ["UPDATE"]` on the
-  // user type; a space asks UPDATE_NAMEID) and Content Full Access holds UPDATE everywhere. A17 / FR-020: no platform
-  // role renames an entity it does not administer, and holding UPDATE is not enough (the space case above). No row in
-  // the server's ledger signs this. Not in the legacy file; added because the probe for the case above found it.
-  // Issue: alkem-io/server-go#209 (filed 2026-12-15).
-  test.skip('negative: Content Full Access holds UPDATE on a user, is refused the user’s rename, and the nameID is unchanged', async () => {
+  // Was skipped for alkem-io/server-go#209 (a Content Full Access holder renamed another user); fixed in server-go
+  // v1.5.0 (Release 89).
+  test('negative: Content Full Access holds UPDATE on a user, is refused the user’s rename, and the nameID is unchanged', async () => {
     const editor = await holder('a17-cfa-user', PlatformRole.CONTENT_FULL_ACCESS);
     const target = await subject('a17-cfa-target');
     const before = await urlOf(target.id);
@@ -95,5 +94,111 @@ describe('A17.entity-admin-rename', () => {
     expect(errorCode(await updateActor(target.id, { handle: handle('a17cfau') }, editor.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
 
     expect(await urlOf(target.id)).toBe(before);
+  });
+});
+
+
+describe('A17.resource-admin-alias (server-go#378)', () => {
+  let space: SpaceRef;
+
+  beforeAll(async () => {
+    space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
+  }, 300_000);
+
+  test('negative: the Platform Resource Admin alone cannot edit the space, is refused its rename, and the handle is unchanged', async () => {
+    const resourceAdmin = await holder('a17-ra', PlatformRole.RESOURCE_ADMIN);
+    const before = await spaceHandle(space.id);
+    // Control: it holds no UPDATE here, so the name is refused too. The rename right alone is not enough.
+    expectNotAllowed(await updateSpace(space.id, { about: { displayName: `A17 ra ${handle('n')}` } }, resourceAdmin.actor));
+
+    expectNotAllowed(await updateSpace(space.id, { handle: handle('a17ra') }, resourceAdmin.actor));
+
+    expect(await spaceHandle(space.id)).toBe(before);
+  });
+
+  test('positive: the Platform Resource Admin who also holds Content Full Access renames the space and reads the new handle back', async () => {
+    const both = await holder('a17-ra-cfa', PlatformRole.RESOURCE_ADMIN, PlatformRole.CONTENT_FULL_ACCESS);
+    const next = handle('a17racfa');
+    expect(await spaceHandle(space.id)).toBe(space.handle);
+
+    expect((await updateSpace(space.id, { handle: next }, both.actor)).error).toBeUndefined();
+
+    // Content Full Access alone is refused this rename (the case in the block above), so the Resource Admin role
+    // is what allowed it.
+    expect(await spaceHandle(space.id)).toBe(next);
+    space = { ...space, handle: next };
+  });
+
+  test('negative: with the Resource Admin role taken back, the same holder is refused the rename again', async () => {
+    const both = await holder('a17-ra-revoked', PlatformRole.RESOURCE_ADMIN, PlatformRole.CONTENT_FULL_ACCESS);
+    const first = handle('a17rev1');
+    expect((await updateSpace(space.id, { handle: first }, both.actor)).error).toBeUndefined();
+    expect(await spaceHandle(space.id)).toBe(first);
+
+    ok(await setPlatformRoles(both.id, [PlatformRole.CONTENT_FULL_ACCESS], ADMIN), 'take Resource Admin back');
+
+    expect(errorCode(await updateSpace(space.id, { handle: handle('a17rev2') }, both.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+    expect(await spaceHandle(space.id)).toBe(first);
+  });
+});
+
+// The other role that lets the Resource Admin edit a space: Platform Support, on a space whose own setting lets
+// Platform Support act as its admin (`allow_platform_support_as_admin`). The setting belongs to the space, so the
+// same holder is allowed on one space and refused on the next.
+describe('A17.resource-admin-alias with Platform Support (server-go#378)', () => {
+  let open: SpaceRef;
+  let closed: SpaceRef;
+  const supportAsAdmin = async (space: SpaceRef, allowed: boolean) =>
+    ok(await updateSpace(space.id, { settings: { allow_platform_support_as_admin: allowed } }, ADMIN), `support as admin ${allowed}`);
+
+  beforeAll(async () => {
+    const account = (await TestUserManager.user(ADMIN)).accountId;
+    [open, closed] = await Promise.all([newSpace({ account }), newSpace({ account })]);
+    await supportAsAdmin(open, true);
+    await supportAsAdmin(closed, false);
+  }, 300_000);
+
+  test('positive: Resource Admin and Platform Support together rename a space that lets Support act as its admin', async () => {
+    const both = await holder('a17-ra-sup', PlatformRole.RESOURCE_ADMIN, PlatformRole.SUPPORT);
+    const next = handle('a17rasup');
+
+    expect((await updateSpace(open.id, { handle: next }, both.actor)).error).toBeUndefined();
+
+    expect(await spaceHandle(open.id)).toBe(next);
+    open = { ...open, handle: next };
+  });
+
+  test('negative: the same two roles are refused on a space that does not let Support act as its admin', async () => {
+    const both = await holder('a17-ra-sup-off', PlatformRole.RESOURCE_ADMIN, PlatformRole.SUPPORT);
+    const before = await spaceHandle(closed.id);
+
+    expectNotAllowed(await updateSpace(closed.id, { handle: handle('a17rasupoff') }, both.actor));
+
+    expect(await spaceHandle(closed.id)).toBe(before);
+  });
+
+  test('negative: Platform Support alone edits the space that allows it, is refused its rename, and the handle is unchanged', async () => {
+    const support = await holder('a17-sup', PlatformRole.SUPPORT);
+    const before = await spaceHandle(open.id);
+    // Control: Support does hold UPDATE on this space — it changes the space's name.
+    const renamed = `A17 support ${handle('n')}`;
+    expect((await updateSpace(open.id, { about: { displayName: renamed } }, support.actor)).error).toBeUndefined();
+    expect((ok(await readSpacePlacement(open.id, ADMIN), 'space').node as { about?: { displayName?: string } }).about?.displayName).toBe(renamed);
+
+    expect(errorCode(await updateSpace(open.id, { handle: handle('a17sup') }, support.actor))).toBe(PhoenixErrorCode.FORBIDDEN);
+
+    expect(await spaceHandle(open.id)).toBe(before);
+  });
+
+  test('negative: once the space stops letting Support act as its admin, the two roles are refused there too', async () => {
+    const both = await holder('a17-ra-sup-switch', PlatformRole.RESOURCE_ADMIN, PlatformRole.SUPPORT);
+    const first = handle('a17sw1');
+    expect((await updateSpace(open.id, { handle: first }, both.actor)).error).toBeUndefined();
+    expect(await spaceHandle(open.id)).toBe(first);
+
+    await supportAsAdmin(open, false);
+
+    expectNotAllowed(await updateSpace(open.id, { handle: handle('a17sw2') }, both.actor));
+    expect(await spaceHandle(open.id)).toBe(first);
   });
 });
