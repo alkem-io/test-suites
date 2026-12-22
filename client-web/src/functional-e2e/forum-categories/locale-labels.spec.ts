@@ -97,14 +97,16 @@ test('TC-E3 — forum category labels render correctly in every eligible locale 
     await expect(
       main.getByRole('button', { name: expected.help })
     ).toBeVisible({ timeout: 20_000 });
-    // Newsletter is archived (alkem-io/client-web#10580, #10932; server-go
-    // #364/#369): the forum must not list it, in any locale.
-    await expect(
-      main.getByRole('button', { name: expected.newsletter })
-    ).toHaveCount(0);
     await expect(
       main.getByRole('button', { name: expected.tipsAndTricks })
     ).toBeVisible();
+    // Newsletter is archived (alkem-io/client-web#10580, #10932; server-go
+    // #364/#369): the forum must not list it, in any locale. Checked after
+    // both listed labels are on screen: the category buttons come from one
+    // list in one render, so a listed Newsletter would be there by now.
+    await expect(
+      main.getByRole('button', { name: expected.newsletter })
+    ).toHaveCount(0);
 
     await expect(page.getByText(expected.oldHelpLabel)).toHaveCount(0);
     // No raw i18n keys leaking through (e.g. `common.enums.forumDiscussionCategory.help`).
