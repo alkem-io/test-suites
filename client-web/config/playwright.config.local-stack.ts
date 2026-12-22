@@ -42,7 +42,7 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *   Synapse and the matrix-adapter of the local quickstart (nothing else):
  *     forum-discussions J3-1, J3-2, E5-1 (both files run whole)
  *   Matrix comments and chat of the stack (nothing else):
- *     mentions M-1 to M-5 (the file runs whole, workspace#145)
+ *     mentions M-1 to M-6 (the file runs whole, workspace#145)
  */
 export default defineConfig(
   baseConfig({

@@ -7,8 +7,8 @@
 //
 // One serial walk with two disposable users, A and B, in their own browser contexts, over two rooms both can read:
 // the comment room of a post in a Space both are members of (seeded through the lib) and a group conversation of A
-// and B (created by A over Matrix, as in file-uploads MA-1). Not a forum discussion: forum-discussions E5-1 is
-// skipped because a forum's "@" list offered nobody, and the slice's plan names a Space post. Every stored message is read back from Node with
+// and B (created by A over Matrix, as in file-uploads MA-1). A forum discussion's mentions are forum-discussions E5-1.
+// Every stored message is read back from Node with
 // the sender's own session (`matrixClient(await sessionActor(page)).messages()`).
 //
 // @local-stack: comments and chat go browser → Matrix, which the shared test cluster cannot serve.
@@ -55,6 +55,7 @@ import {
   registerDisposableUser,
   runCleanup,
   runId,
+  sendComment,
   type DisposableUser,
   type PersonaPage,
 } from '../forum-discussions/forum-discussions.helpers';
@@ -72,6 +73,9 @@ const TEXT = {
   plainComment: `typed comment from B ${RUN}`,
   plainChat: `typed chat from B ${RUN}`,
   sentinel: `sentinel comment from B ${RUN}`,
+  beforeEdit: `comment without a mention from A ${RUN}`,
+  afterEdit: `edited comment from A ${RUN}`,
+  sentinelAfterEdit: `sentinel after the edit from B ${RUN}`,
 };
 /** Phoenix notification kinds are strings (`user.mentioned`). */
 const MENTIONED = /mention/i;
@@ -126,37 +130,34 @@ const newestMessage = async (
 };
 
 /**
- * The stored event is the Matrix form of "A mentions B" (contract rules 1–4): `body` reads `@<B's name>` with no
- * draft token or address, `formatted_body` holds one `matrix.to` anchor to B whose text is B's name, and
- * `m.mentions` names exactly B.
+ * The content is the Matrix form of "a mention of B, then `text`" (contract rules 1–4): `body` reads `@<B's name>`
+ * and the text, `formatted_body` is the same with a `matrix.to` anchor to B as the name, and `m.mentions` names
+ * exactly B. The exact match leaves no room for a draft token or a profile address in either form.
  */
-const expectStoredMentionOfB = (event: MatrixEvent, text: string): void => {
-  const { content } = event;
-  expect(event.sender, 'sent by A').toBe(matrixIdA);
+const expectContentMentionsB = (
+  content: MatrixEvent['content'],
+  text: string
+): void => {
+  const name = userB!.displayName;
   expect(content.body, 'body reads "@Name" and the text').toBe(
-    `@${userB!.displayName} ${text}`
-  );
-  expect(content.body, 'no draft mention token in the body').not.toContain(
-    ']('
-  );
-  expect(content.body, 'no profile address in the body').not.toMatch(
-    /https?:\/\//
+    `@${name} ${text}`
   );
   expect(content.format, 'the message declares its HTML form').toBe(
     MATRIX_HTML
   );
   expect(
     content.formatted_body,
-    'the HTML form holds a matrix.to pill to B'
-  ).toContain(
-    `<a href="https://matrix.to/#/${matrixIdB}">${userB!.displayName}</a>`
-  );
-  expect(content.formatted_body, 'the HTML form keeps the text').toContain(
-    text
-  );
+    'the HTML form is a matrix.to pill to B and the text'
+  ).toBe(`<a href="https://matrix.to/#/${matrixIdB}">${name}</a> ${text}`);
   expect(content['m.mentions'], 'm.mentions names exactly B').toEqual({
     user_ids: [matrixIdB],
   });
+};
+
+/** The stored event is A's message in the Matrix form of "A mentions B". */
+const expectStoredMentionOfB = (event: MatrixEvent, text: string): void => {
+  expect(event.sender, 'sent by A').toBe(matrixIdA);
+  expectContentMentionsB(event.content, text);
 };
 
 /**
@@ -215,9 +216,54 @@ const sendAsB = async (
 const mentionNotificationsOf = async (user: DisposableUser) =>
   notificationsOf({ email: user.email }, MENTIONED);
 
-/** Whether a notification is about the post's comment room (its payload carries the room's id). */
-const aboutCommentRoom = (notification: { payload?: unknown }): boolean =>
-  JSON.stringify(notification.payload ?? {}).includes(commentRoomUuid);
+type MentionNotification = Awaited<
+  ReturnType<typeof mentionNotificationsOf>
+>[number];
+
+/** Whether a notification's payload carries `id`, the uuid of a room or of a message. */
+const names = (notification: MentionNotification, id: string): boolean =>
+  JSON.stringify(notification.payload ?? {}).includes(id);
+
+const aboutCommentRoom = (notification: MentionNotification): boolean =>
+  names(notification, commentRoomUuid);
+
+const aboutGroup = (notification: MentionNotification): boolean =>
+  names(notification, uuidOf(groupRoom));
+
+/**
+ * Waits until the server has processed every event sent so far: B sends one more Element-form comment mention of A
+ * (the sentinel), and its notification and mail reach A. The signal is an event, not a time, so a count read after
+ * it sees a wrong notification from any earlier event.
+ * RESIDUAL: server-go delivers outbox rows at least once and unordered across rows
+ * (docs/events-notifications-search.md, "Delivery guarantees"), so a RETRIED earlier row could still land after the
+ * signal. Its consumers hold one message at a time (MaxAckPending = 1), so in a run without retries the signal is
+ * exact. No product constant bounds a retry (the backoff runs to 10 minutes).
+ */
+const settleNotifications = async (text: string): Promise<void> => {
+  const sentinel = uuidOf(await sendAsB(commentRoom, elementMentionOfA(text)));
+  await expect
+    .poll(
+      async () =>
+        (await mentionNotificationsOf(userA!)).some(n => names(n, sentinel)),
+      {
+        message: "A is notified of the sentinel's mention (the settle signal)",
+        timeout: 30_000,
+      }
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await mentionMailsTo(userA!.email)).some(mail =>
+          mailText(mail).includes(text)
+        ),
+      {
+        message: "A is mailed about the sentinel's mention (the settle signal)",
+        timeout: 30_000,
+      }
+    )
+    .toBe(true);
+};
 
 /** Opens the post from the Space's feed on a fresh load, so its comments are read from the server. */
 const openPost = async (page: Page): Promise<Locator> => {
@@ -300,25 +346,20 @@ const deleteOwnSpace = async (): Promise<void> => {
   if (read.data?.node) throw new Error(`Space ${id} can still be read`);
 };
 
+/** `leave` returns the raw response, so a refusal is checked here: unchecked, it would leave the room behind silently. */
+const leaveGroup = async (user: DisposableUser | undefined): Promise<void> => {
+  if (!groupRoom || !user) return;
+  const left = await matrixClient({ email: user.email }).leave(groupRoom);
+  expect(left.status, `leave: ${JSON.stringify(left.body)}`).toBe(200);
+};
+
 test.afterAll(async () => {
   await runCleanup([
     ['close A', () => personaA?.close() ?? Promise.resolve()],
     ['close B', () => personaB?.close() ?? Promise.resolve()],
     // A group room goes away when its last member leaves.
-    [
-      'A leaves the group',
-      () =>
-        groupRoom
-          ? matrixClient({ email: userA!.email }).leave(groupRoom)
-          : Promise.resolve(),
-    ],
-    [
-      'B leaves the group',
-      () =>
-        groupRoom
-          ? matrixClient({ email: userB!.email }).leave(groupRoom)
-          : Promise.resolve(),
-    ],
+    ['A leaves the group', () => leaveGroup(userA)],
+    ['B leaves the group', () => leaveGroup(userB)],
     // The legacy factory's cleanUpBaseScenario deletes nothing in client-web (deleteSpacesOnCleanUp is off there),
     // so this file deletes its own Space tree, as the platform admin, and checks it is gone.
     ['delete the Space', () => deleteOwnSpace()],
@@ -396,7 +437,7 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     const chip = mentionChip(message, userB!.displayName);
     await expect(chip).toBeVisible();
     await expect(chip).toHaveAttribute('href', profilePathB);
-    // A conversation sends no mention notification: asserted in M-5, after a later event is known to be processed.
+    // B's notification for it is asserted in M-5, after a later event is known to be processed.
   });
 
   test('M-3 a mention sent in the Element form shows as a chip in a comment and in a group chat', async () => {
@@ -464,69 +505,46 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     ).toHaveCount(0);
   });
 
-  test('M-5 notifications settle: the comment mention notified B exactly once in-app and by email, the chat mention not at all', async () => {
-    // The settle signal is an event, not a time: one more Element-form comment mention of A, sent after every event
-    // M-1..M-4 sent. Once ITS notification and mail reach A, every earlier event has been processed, so the totals
-    // below see a wrong notification from any of them (M-2's and M-3's chats, M-4's typed "@A").
+  test('M-5 notifications settle: a mention notifies once, in a comment in-app and by email, in a group chat in-app only', async () => {
     // It is also US3-AS2: a mention declared by another Matrix client notifies like one made in the web client.
-    // RESIDUAL: server-go delivers outbox rows at least once and unordered across rows
-    // (docs/events-notifications-search.md, "Delivery guarantees"), so a RETRIED earlier row could still land after
-    // the signal. Its consumers hold one message at a time (MaxAckPending = 1), so in a run without retries the
-    // signal is exact. No product constant bounds a retry (the backoff runs to 10 minutes).
-    const sentinel = uuidOf(
-      await sendAsB(commentRoom, elementMentionOfA(TEXT.sentinel))
-    );
-    const isSentinel = (notification: { payload?: unknown }): boolean =>
-      JSON.stringify(notification.payload ?? {}).includes(sentinel);
-    await expect
-      .poll(
-        async () => (await mentionNotificationsOf(userA!)).some(isSentinel),
-        {
-          message:
-            "A is notified of the sentinel's mention (the settle signal)",
-          timeout: 30_000,
-        }
-      )
-      .toBe(true);
-    // Totals, not per-room counts. A: M-3's comment and the sentinel, both in the post's comment room; M-3's chat and
-    // M-4's typed "@A" raised nothing. B: only M-1's comment, so M-2's chat mention raised none.
+    await settleNotifications(TEXT.sentinel);
+
+    // Totals from any room, then the split by room. A group chat's mention notifies in-app and by push, never by
+    // email (spec 152-group-chat-mention-notify, FR-001 and D-7). M-4's typed "@A" raised nothing in either room.
     const notifiedA = await mentionNotificationsOf(userA!);
     expect(
       notifiedA,
-      "A: two mention notifications in all (M-3's comment and the sentinel)"
+      "A: three mention notifications in all (M-3's comment and chat, and the sentinel)"
+    ).toHaveLength(3);
+    expect(
+      notifiedA.filter(aboutCommentRoom),
+      "A: two for the post's comments (M-3's and the sentinel)"
     ).toHaveLength(2);
     expect(
-      notifiedA.every(aboutCommentRoom),
-      "A's notifications are both for the post's comment"
-    ).toBe(true);
-    const notified = await mentionNotificationsOf(userB!);
-    expect(
-      notified,
-      'B: one mention notification in all (a conversation sends none)'
+      notifiedA.filter(aboutGroup),
+      "A: one for the group chat (M-3's)"
     ).toHaveLength(1);
+    const notifiedB = await mentionNotificationsOf(userB!);
     expect(
-      aboutCommentRoom(notified[0]),
-      "B's notification is for the post's comment"
-    ).toBe(true);
+      notifiedB,
+      "B: two mention notifications in all (M-1's comment and M-2's chat)"
+    ).toHaveLength(2);
+    expect(
+      notifiedB.filter(aboutCommentRoom),
+      "B: one for the post's comment (M-1's)"
+    ).toHaveLength(1);
+    const notifiedForGroup = notifiedB.filter(aboutGroup);
+    expect(notifiedForGroup, "B: one for the group chat (M-2's)").toHaveLength(
+      1
+    );
+    expect(
+      notifiedForGroup[0].payload,
+      'the notification says which chat it is about'
+    ).toMatchObject({ chat_name: GROUP });
 
-    // Email, the other channel a new user has on (US3-AS1: one per enabled channel). Same settle signal: A's mail
-    // for the sentinel.
-    await expect
-      .poll(
-        async () =>
-          (await mentionMailsTo(userA!.email)).some(mail =>
-            mailText(mail).includes(TEXT.sentinel)
-          ),
-        {
-          message:
-            "A is mailed about the sentinel's mention (the settle signal)",
-          timeout: 30_000,
-        }
-      )
-      .toBe(true);
     expect(
       await mentionMailsTo(userA!.email),
-      "A: two mention mails in all (M-3's comment and the sentinel)"
+      "A: two mention mails in all (M-3's comment and the sentinel, not M-3's chat)"
     ).toHaveLength(2);
     // B's mail is waited for on its own: delivery is unordered, so it may land after A's.
     await expect
@@ -546,5 +564,82 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       `@${userB!.displayName} ${TEXT.comment}`
     );
     expect(text, 'no draft mention token in the mail').not.toContain('](');
+  });
+
+  test('M-6 a comment edited to mention someone new declares and notifies that person once', async () => {
+    const page = pageA();
+    const dialog = await openPost(page);
+    await sendComment(page, commentBox(dialog), TEXT.beforeEdit, 'comment');
+    const original = await newestMessage(commentRoom, actorA, TEXT.beforeEdit);
+    expect(
+      original.content['m.mentions']?.user_ids ?? [],
+      'the comment mentions nobody before the edit'
+    ).toEqual([]);
+
+    // A rewrites the comment through its Edit button, picking B from the "@" list.
+    await commentByAuthor(dialog, userA!.displayName, TEXT.beforeEdit)
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click();
+    const editor = dialog.getByLabel('Edit comment', { exact: true });
+    await editor.fill('');
+    await pickMention(page, editor, userB!.displayName);
+    await editor.pressSequentially(TEXT.afterEdit);
+    const answered = expectMatrixMessageSent(page);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await answered();
+
+    // Stored: a replacement of the comment. Its new content is the Matrix form of a mention, and its top level
+    // declares B, whom the comment did not mention before: that is the declaration the server notifies on.
+    const edit = await newestMessage(commentRoom, actorA, TEXT.afterEdit);
+    expect(edit.sender, 'edited by A').toBe(matrixIdA);
+    expect(edit.content['m.relates_to'], 'it replaces the comment').toEqual({
+      rel_type: 'm.replace',
+      event_id: original.event_id,
+    });
+    expectContentMentionsB(edit.content['m.new_content'], TEXT.afterEdit);
+    expect(
+      edit.content['m.mentions'],
+      'the edit declares B as newly mentioned'
+    ).toEqual({ user_ids: [matrixIdB] });
+
+    // Shown: B sees the edited comment with the chip, and the old text is gone.
+    const dialogB = await openPost(pageB());
+    const comment = commentByAuthor(
+      dialogB,
+      userA!.displayName,
+      TEXT.afterEdit
+    );
+    await expect(comment).toContainText('Edited');
+    await expect(mentionChip(comment, userB!.displayName)).toHaveAttribute(
+      'href',
+      profilePathB
+    );
+    await expect(dialogB.getByText(TEXT.beforeEdit)).toHaveCount(0);
+
+    // Notified once on each channel, on top of M-5's totals (spec 152-group-chat-mention-notify, US3 scenario 3).
+    await settleNotifications(TEXT.sentinelAfterEdit);
+    const notified = await mentionNotificationsOf(userB!);
+    expect(
+      notified,
+      'B: one more mention notification than in M-5'
+    ).toHaveLength(3);
+    expect(
+      notified.filter(aboutCommentRoom),
+      "B: two for the post's comments (M-1's and the edited one)"
+    ).toHaveLength(2);
+    await expect
+      .poll(async () => (await mentionMailsTo(userB!.email)).length, {
+        message: 'B is mailed about the edited comment',
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(1);
+    const mails = await mentionMailsTo(userB!.email);
+    expect(mails, 'B: one more mention mail than in M-5').toHaveLength(2);
+    expect(
+      mails.filter(mail =>
+        mailText(mail).includes(`@${userB!.displayName} ${TEXT.afterEdit}`)
+      ),
+      'one of them quotes the edited comment'
+    ).toHaveLength(1);
   });
 });
