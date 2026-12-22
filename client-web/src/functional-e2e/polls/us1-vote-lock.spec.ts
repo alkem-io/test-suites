@@ -12,7 +12,7 @@ import { deleteSpaceTree, TestUser, UniqueIDGenerator, vote } from '@alkemio/tes
 import { createPersonaTest } from '../fixtures/authenticated-session.fixture';
 import { must, sessionActor } from '../helpers/lib-actor.helper';
 import { TestScenarioConfig, OrganizationWithSpaceModel, TestScenarioFactory } from '../helpers/scenario.helper';
-import { PollDialog, seedPoll, votedOptions, type SeededPoll } from './polls.helpers';
+import { PollCard, PollDialog, seedPoll, votedOptions, type SeededPoll } from './polls.helpers';
 
 const uniqueId = UniqueIDGenerator.getID();
 const OPTIONS = ['Alpha', 'Beta', 'Gamma'];
@@ -29,6 +29,7 @@ let baseScenario: OrganizationWithSpaceModel;
 let multiPoll: SeededPoll;
 let singlePoll: SeededPoll;
 let sharedPoll: SeededPoll;
+let cardPoll: SeededPoll;
 
 const test = createPersonaTest('space.member@alkem.io');
 
@@ -39,6 +40,7 @@ test.beforeAll(async () => {
   multiPoll = await seed('Several answers poll', 0);
   singlePoll = await seed('One answer poll', 1);
   sharedPoll = await seed('Shared poll', 0);
+  cardPoll = await seed('Card poll', 1);
 });
 
 // The polls go with their Space. `cleanUpBaseScenario` deletes nothing in client-web (the lib's `deleteSpacesOnCleanUp`
@@ -58,7 +60,8 @@ test('US1-AS1 Several answers: two options are saved, then the options stay lock
   await poll.expectOptions('checkbox', 'enabled', 3);
   await expect(poll.removeMyVote).toHaveCount(0);
 
-  // Both ticks fall inside the submit delay, so they are one vote.
+  // The client submits a multiple-choice vote 2 s after the last tick (client-web CalloutPollConnector,
+  // CHECKBOX_DEBOUNCE_MS), so two ticks less than 2 s apart are one vote.
   await poll.option('checkbox', 'Alpha').click();
   await poll.option('checkbox', 'Gamma').click();
   await expect.poll(() => votedOptions(multiPoll, me), { message: 'the vote as the server recorded it' }).toEqual(['Alpha', 'Gamma']);
@@ -132,6 +135,7 @@ test("US1-AS3 Another person's vote moves the results and leaves my options enab
   await poll.open();
   await poll.expectOptions('checkbox', 'enabled', 3);
   await expect(poll.resultBar('Beta', 100)).toHaveCount(0);
+  await expect(poll.addReaction).toBeEnabled();
 
   // The other voter votes while my poll is open: the result arrives without a reload. The server does not replay a
   // change made before the page's live subscription is listening, and repeating the same vote changes nothing, so
@@ -145,8 +149,10 @@ test("US1-AS3 Another person's vote moves the results and leaves my options enab
   await poll.expectOptions('checkbox', 'enabled', 3);
   await expect(poll.option('checkbox', 'Beta')).not.toBeChecked();
   await expect(poll.removeMyVote).toHaveCount(0);
+  // The defect took the reaction control away with the options: both followed `can.respond` (client-web#10896).
+  await expect(poll.addReaction).toBeEnabled();
 
-  // I can still vote, for several options.
+  // I can still vote, for several options (two ticks within the client's 2 s submit delay, as in US1-AS1).
   await poll.option('checkbox', 'Alpha').click();
   await poll.option('checkbox', 'Beta').click();
   await expect.poll(() => votedOptions(sharedPoll, me)).toEqual(['Alpha', 'Beta']);
@@ -162,4 +168,25 @@ test("US1-AS3 Another person's vote moves the results and leaves my options enab
   await poll.removeVote();
   await expect.poll(() => votedOptions(sharedPoll, me)).toEqual([]);
   await poll.expectOptions('checkbox', 'enabled', 3);
+});
+
+test('US1-AS4 On the Space page card: my vote locks the options, also after a reload, until I remove it', async ({ page }) => {
+  const poll = new PollCard(page, cardPoll);
+  const me = await sessionActor(page);
+  await poll.open(baseScenario.space.nameId);
+  await poll.expectOptions('radio', 'enabled', 3);
+
+  await poll.option('radio', 'Beta').click();
+  await expect.poll(() => votedOptions(cardPoll, me)).toEqual(['Beta']);
+  await expect(poll.removeMyVote).toBeVisible();
+  await poll.expectOptions('radio', 'disabled', 3);
+
+  await poll.open(baseScenario.space.nameId);
+  await expect(poll.removeMyVote).toBeVisible();
+  await poll.expectOptions('radio', 'disabled', 3);
+
+  await poll.removeVote();
+  await expect.poll(() => votedOptions(cardPoll, me)).toEqual([]);
+  await expect(poll.removeMyVote).toHaveCount(0);
+  await poll.expectOptions('radio', 'enabled', 3);
 });
