@@ -12,12 +12,16 @@
 // mentions/unified-mentions.spec.ts (workspace#145).
 //
 // The discussion is seeded through the lib (its creation is US1's subject);
-// both users are disposable. The comment rides the discussion's Matrix room
-// and the notification the inbound Matrix event, so the whole file is
-// `@local-stack` (plan R-1).
+// both users are disposable. Runs nightly with J2-1 (plan R-1).
 
 import { test, expect } from '@playwright/test';
-import { matrixUserId, TestUserManager, uuidOf } from '@alkemio/tests-lib';
+import {
+  matrixClient,
+  matrixRoomId,
+  matrixUserId,
+  TestUserManager,
+  uuidOf,
+} from '@alkemio/tests-lib';
 import { mentionChip, pickMention } from '../helpers/mention.helper';
 import {
   baseUrl,
@@ -79,7 +83,8 @@ test.describe('mentions', { tag: '@local-stack' }, () => {
   test('E5-1 a user mentions another user in a comment; the stored mention resolves to that user, the comment links to their profile, and they are notified once', async () => {
     const page = mentionerPage!.page;
     // The server answers the profile URL as a path; the base only makes it parseable.
-    const mentionedPath = new URL(await profileUrlOf(mentioned!), baseUrl).pathname;
+    const mentionedPath = new URL(await profileUrlOf(mentioned!), baseUrl)
+      .pathname;
     const mentionedActor = { email: mentioned!.email };
     const before = await notificationsOf(mentionedActor, MENTIONED);
     expect(before, 'a fresh user has no mention notification').toHaveLength(0);
@@ -108,18 +113,44 @@ test.describe('mentions', { tag: '@local-stack' }, () => {
     await page.reload();
     const comment = commentByAuthor(page, mentioner!.displayName, AFTER);
     await expect(comment).toBeVisible();
-    await expect(
-      mentionChip(comment, mentioned!.displayName)
-    ).toHaveAttribute('href', mentionedPath);
+    await expect(mentionChip(comment, mentioned!.displayName)).toHaveAttribute(
+      'href',
+      mentionedPath
+    );
 
-    // Notified: one mention notification for this room, addressed to the mentioned user.
+    // Notified once. The settle signal is an event: a second mention, sent after the comment, has reached the user, so
+    // a duplicate for the comment would be in the total (its residual is in mentions-test-plan.md › Settle).
+    const sentinel = await matrixClient({ email: mentioner!.email }).sendEvent(
+      await matrixRoomId(stored.room!.id),
+      'm.room.message',
+      {
+        msgtype: 'm.text',
+        body: `@${mentioned!.displayName} sentinel ${RUN}`,
+        'm.mentions': { user_ids: [await matrixUserId(mentioned!.id)] },
+      }
+    );
+    expect(sentinel.status, `sentinel: ${JSON.stringify(sentinel.body)}`).toBe(
+      200
+    );
+    const naming = async (eventId: string) =>
+      (await notificationsOf(mentionedActor, MENTIONED)).filter(n =>
+        JSON.stringify(n.payload ?? {}).includes(uuidOf(eventId))
+      );
     await expect
-      .poll(async () => (await notificationsOf(mentionedActor, MENTIONED)).length, {
-        message: 'the mentioned user gets a mention notification',
+      .poll(async () => (await naming(sentinel.body.event_id)).length, {
+        message:
+          'the mentioned user is notified of the sentinel (the settle signal)',
         timeout: 30_000,
       })
       .toBe(1);
-    const [notification] = await notificationsOf(mentionedActor, MENTIONED);
-    expect(JSON.stringify(notification.payload ?? {})).toContain(stored.room!.id);
+    const forComment = await naming(messages[0].eventId);
+    expect(forComment, 'one mention notification for the comment').toHaveLength(
+      1
+    );
+    expect(JSON.stringify(forComment[0].payload)).toContain(stored.room!.id);
+    expect(
+      await notificationsOf(mentionedActor, MENTIONED),
+      'two mention notifications in all: the comment and the sentinel'
+    ).toHaveLength(2);
   });
 });

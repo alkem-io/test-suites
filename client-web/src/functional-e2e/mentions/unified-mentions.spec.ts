@@ -11,7 +11,8 @@
 // Every stored message is read back from Node with
 // the sender's own session (`matrixClient(await sessionActor(page)).messages()`).
 //
-// @local-stack: comments and chat go browser → Matrix, which the shared test cluster cannot serve.
+// Runs nightly (project "Mentions") and from the local-stack config. Matrix is served by the platform itself on the
+// app's own origin, so the walk needs no homeserver of its own.
 
 import { readFileSync } from 'fs';
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -38,6 +39,7 @@ import {
   type OrganizationWithSpaceModel,
 } from '../helpers/scenario.helper';
 import { mentionChip, pickMention } from '../helpers/mention.helper';
+import { mailText } from '../form-callout-framing/us4-notifications.helpers';
 import {
   composer,
   createPngFixture,
@@ -80,6 +82,9 @@ const TEXT = {
   afterEdit: `edited comment from A ${RUN}`,
   sentinelAfterEdit: `sentinel after the edit from B ${RUN}`,
   caption: `image caption from A ${RUN}`,
+  sentinelAfterCaption: `sentinel after the caption from B ${RUN}`,
+  secondEdit: `edited comment from A ${RUN} once more`,
+  sentinelAfterSecondEdit: `sentinel after the second edit from B ${RUN}`,
 };
 /** Phoenix notification kinds are strings (`user.mentioned`). */
 const MENTIONED = /mention/i;
@@ -107,6 +112,8 @@ let postTitle = '';
 let commentRoomUuid = '';
 let commentRoom = '';
 let groupRoom = '';
+/** The comment M-6 edits; M-8 edits it again. */
+let editedCommentId = '';
 /** The mail sink's mark, taken after both users were registered and verified. */
 let mailSince = 0;
 
@@ -175,23 +182,6 @@ const elementMentionOfA = (text: string): Record<string, unknown> => ({
   formatted_body: `<a href="https://matrix.to/#/${matrixIdA}">${STALE_NAME}</a>: ${text}`,
   'm.mentions': { user_ids: [matrixIdA] },
 });
-
-/**
- * What a mail reads, as text. The mention mail is HTML only (its `text` part is empty), so the HTML is read with its
- * markup, style blocks and entities removed and its white space collapsed.
- */
-const mailText = (mail: { text: string | null; html: string | null }): string =>
-  mail.text ||
-  (mail.html ?? '')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_m, code: string) =>
-      String.fromCharCode(Number(code))
-    )
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ');
 
 /** The mention mails `email` has received since the mark. */
 const mentionMailsTo = (email: string) =>
@@ -267,6 +257,34 @@ const settleNotifications = async (text: string): Promise<void> => {
       }
     )
     .toBe(true);
+};
+
+/**
+ * B's totals once every event sent so far is processed: in-app from any room, of those the ones for the post's
+ * comments, and mails. The mails are waited for on their own, because delivery is unordered. Returns the mails.
+ */
+const expectTotalsOfB = async (expected: {
+  inApp: number;
+  comments: number;
+  mails: number;
+}) => {
+  const notified = await mentionNotificationsOf(userB!);
+  expect(notified, 'B: mention notifications in all').toHaveLength(
+    expected.inApp
+  );
+  expect(
+    notified.filter(aboutCommentRoom),
+    "B: mention notifications for the post's comments"
+  ).toHaveLength(expected.comments);
+  await expect
+    .poll(async () => (await mentionMailsTo(userB!.email)).length, {
+      message: 'B: the mention mails have arrived',
+      timeout: 30_000,
+    })
+    .toBeGreaterThanOrEqual(expected.mails);
+  const mails = await mentionMailsTo(userB!.email);
+  expect(mails, 'B: mention mails in all').toHaveLength(expected.mails);
+  return mails;
 };
 
 /** Opens the post from the Space's feed on a fresh load, so its comments are read from the server. */
@@ -579,6 +597,7 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       original.content['m.mentions']?.user_ids ?? [],
       'the comment mentions nobody before the edit'
     ).toEqual([]);
+    editedCommentId = original.event_id;
 
     // A rewrites the comment through its Edit button, picking B from the "@" list.
     await commentByAuthor(dialog, userA!.displayName, TEXT.beforeEdit)
@@ -622,23 +641,8 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
 
     // Notified once on each channel, on top of M-5's totals (spec 152-group-chat-mention-notify, US3 scenario 3).
     await settleNotifications(TEXT.sentinelAfterEdit);
-    const notified = await mentionNotificationsOf(userB!);
-    expect(
-      notified,
-      'B: one more mention notification than in M-5'
-    ).toHaveLength(3);
-    expect(
-      notified.filter(aboutCommentRoom),
-      "B: two for the post's comments (M-1's and the edited one)"
-    ).toHaveLength(2);
-    await expect
-      .poll(async () => (await mentionMailsTo(userB!.email)).length, {
-        message: 'B is mailed about the edited comment',
-        timeout: 30_000,
-      })
-      .toBeGreaterThan(1);
-    const mails = await mentionMailsTo(userB!.email);
-    expect(mails, 'B: one more mention mail than in M-5').toHaveLength(2);
+    // One more of each than in M-5.
+    const mails = await expectTotalsOfB({ inApp: 3, comments: 2, mails: 2 });
     expect(
       mails.filter(mail =>
         mailText(mail).includes(`@${userB!.displayName} ${TEXT.afterEdit}`)
@@ -647,9 +651,8 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
     ).toHaveLength(1);
   });
 
-  test('M-7 a mention in the caption of an image comment is stored in the Matrix form and shows as a chip beside the image', async () => {
+  test('M-7 a mention in the caption of an image comment is stored in the Matrix form, shows as a chip beside the image and notifies once', async () => {
     // Regression guard for client-web#10950: the caption was sent without its HTML form, so no reader saw a chip.
-    // It runs last and settles nothing: its notification would move the totals of M-5 and M-6.
     const page = pageA();
     const dialog = await openPost(page);
     const box = commentBox(dialog);
@@ -692,5 +695,60 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       mentionChip(comment, userB!.displayName),
       'the caption mentions B as a chip'
     ).toHaveAttribute('href', profilePathB);
+
+    // Notified once on each channel, on top of M-6's totals.
+    await settleNotifications(TEXT.sentinelAfterCaption);
+    const mails = await expectTotalsOfB({ inApp: 4, comments: 3, mails: 3 });
+    expect(
+      mails.filter(mail =>
+        mailText(mail).includes(`@${userB!.displayName} ${TEXT.caption}`)
+      ),
+      'one of them quotes the caption'
+    ).toHaveLength(1);
+  });
+
+  test('M-8 editing a comment again with its mention kept declares nobody new and notifies nobody again', async () => {
+    // US3-AS4 and US1-AS3 ("keep"): the comment of M-6, which mentions B since its first edit.
+    const page = pageA();
+    const dialog = await openPost(page);
+    await commentByAuthor(dialog, userA!.displayName, TEXT.afterEdit)
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click();
+    const editor = dialog.getByLabel('Edit comment', { exact: true });
+    await expect(editor).toHaveValue(
+      `@${userB!.displayName} ${TEXT.afterEdit}`
+    );
+    await editor.press('End');
+    await editor.pressSequentially(' once more');
+    const answered = expectMatrixMessageSent(page);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await answered();
+
+    // Stored: the new content still mentions B; the top level, which the server notifies on, names nobody.
+    const edit = await newestMessage(commentRoom, actorA, TEXT.secondEdit);
+    expect(edit.content['m.relates_to'], 'it replaces the comment').toEqual({
+      rel_type: 'm.replace',
+      event_id: editedCommentId,
+    });
+    expectContentMentionsB(edit.content['m.new_content'], TEXT.secondEdit);
+    expect(
+      edit.content['m.mentions']?.user_ids ?? [],
+      'the second edit declares nobody as newly mentioned'
+    ).toEqual([]);
+
+    // Shown: B still sees the mention as a chip.
+    const comment = commentByAuthor(
+      await openPost(pageB()),
+      userA!.displayName,
+      TEXT.secondEdit
+    );
+    await expect(mentionChip(comment, userB!.displayName)).toHaveAttribute(
+      'href',
+      profilePathB
+    );
+
+    // Not notified again on either channel: M-7's totals stand.
+    await settleNotifications(TEXT.sentinelAfterSecondEdit);
+    await expectTotalsOfB({ inApp: 4, comments: 3, mails: 3 });
   });
 });
