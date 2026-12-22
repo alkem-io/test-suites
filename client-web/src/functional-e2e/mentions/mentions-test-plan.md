@@ -1,6 +1,7 @@
 # Test plan — mentions in the Matrix form (workspace#145-unified-mentions)
 
-> **Status:** Built 2026-12-17 · **Source:** `agents-hq/specs/145-unified-mentions/` (spec, plan "Slice A-test",
+> **Status:** Built 2026-12-17, updated 2026-12-22 for `specs/152-group-chat-mention-notify` (server-go#367) and comment
+> edits (client-web#10944) · **Source:** `agents-hq/specs/145-unified-mentions/` (spec, plan "Slice A-test",
 > `contracts/matrix-mention-event.md`, `tasks/test-suites.md`) · **Change under test:** alkem-io/client-web#10885
 > (Release 88). server-go needed no change (alkem-io/server-go#232 records the server side).
 
@@ -19,8 +20,9 @@ pnpm run test:local-stack --project="Local stack — mentions"
 
 `@local-stack`: comments and chat go browser → Matrix, which the shared test cluster cannot serve. The file is one
 serial walk; it seeds a public Space with a post (`createBaseScenario`, `addPostCallout`), two disposable users A
-and B who join it by invitation, and a group conversation of A and B (`createRoom`), and deletes all of it in
-`afterAll`. The Space is deleted by the file itself (`deleteSpaceTree` as the platform admin, then a read that must
+and B who join it by invitation, and a group conversation of A and B (`createRoom`). `afterAll` removes the Space, the
+group (both members leave, each answer checked) and both sign-in identities; the two platform users stay, because
+server-go cannot delete users. The Space is deleted by the file itself (`deleteSpaceTree` as the platform admin, then a read that must
 find nothing), because the legacy `TestScenarioFactory.cleanUpBaseScenario` deletes nothing in client-web. server-go
 tombstones a deleted Space: it can no longer be read, and its rows move under the tombstones root.
 
@@ -31,22 +33,31 @@ another Matrix client) · **NC** negative with a positive control.
 
 | ID | Scenario | Technique | Oracle | Spec task |
 |---|---|---|---|---|
-| M-1 | A picks B from the comment box's "@" list and sends | UC | Stored event (A's session, `messages()`): `body` is exactly `@<B> <text>`, no `](`, no address; `format` is `org.matrix.custom.html`; `formatted_body` holds `<a href="https://matrix.to/#/<B's Matrix id>"><B></a>`; `m.mentions` equals `{user_ids: [B]}`. B sees a link named exactly `@<B>` to B's profile. B gets one mention notification for the post's room | T005, T006 |
-| M-2 | A picks B in the group chat and sends | UC | The M-1 stored-event checks on the group room; B sees the chip | T007 |
+| M-1 | A picks B from the comment box's "@" list and sends | UC | Stored event (A's session, `messages()`): `body` is exactly `@<B> <text>`; `format` is `org.matrix.custom.html`; `formatted_body` is exactly `<a href="https://matrix.to/#/<B's Matrix id>"><B></a> <text>`; `m.mentions` equals `{user_ids: [B]}`. B sees a link named exactly `@<B>` to B's profile. B gets one mention notification for the post's room | T005, T006 |
+| M-2 | A picks B in the group chat and sends | UC | The M-1 stored-event checks on the group room; B sees the chip. B's notification is asserted in M-5 | T007 |
 | M-3 | B sends an Element-form mention of A to the post and to the group; the pill's text is a stale name, not A's | EP | A sees a link named exactly `@<A's current name>` to A's profile in each, and the stale name is nowhere on screen (US4-AS1: the chip shows the actor's current name, resolved from the declared id, not the pill's text) | T008 |
 | M-4 | B sends `@<A> <text>` with no `m.mentions` and no HTML form | NC | Positive control: the whole text is shown. No `@<A>` chip and no link naming A | T009 |
-| M-5 | Notifications settle, per channel (US3-AS1: one per enabled channel; US3-AS2: a mention declared by another Matrix client notifies like one from the web client) | NC | B sends one more Element-form comment mention of A, after every event of M-1..M-4: the sentinel. In-app: A's notification for the sentinel arrives, found by its message id (the settle signal, and US3-AS2); then each user's TOTAL mention notifications, from any room: A has exactly two, both for the post's comment (M-3's comment and the sentinel; M-3's chat and M-4's typed `@A` raised none), B has exactly one, for M-1's comment (M-2's chat raised none: a conversation sends none). Email: A's mail for the sentinel arrives (same signal), and A has exactly two mention mails; B's mail is polled for on its own (delivery is unordered), then B has exactly one, quoting the stored body as `@<B> <text>` with no `](` (contract, "Server") | T006, T007 |
+| M-5 | Notifications settle, per channel (US3-AS1; US3-AS2: a mention declared by another Matrix client notifies like one from the web client; spec 152 FR-001, FR-004: a group-chat mention notifies in-app and by push, never by email) | NC | B sends the sentinel, one more Element-form comment mention of A, after every event of M-1..M-4; its notification (found by message id) and its mail reach A. Then each user's TOTAL, from any room, and its split by room. In-app: A has exactly three (two for the post's comments: M-3's and the sentinel; one for the group: M-3's), B exactly two (M-1's comment, M-2's chat), and the group's one carries the chat's name. M-4's typed `@A` raised none. Email: A has exactly two (the two comments), B exactly one, quoting the stored body as `@<B> <text>` with no `](` (contract, "Server"); the group chat sent none | T006, T007 |
+| M-6 | A edits a comment that mentions nobody and picks B from the "@" list (spec 152 US3-AS3) | UC | Stored event: `m.relates_to` replaces the comment, `m.new_content` is the Matrix form of M-1, and the top-level `m.mentions` equals `{user_ids: [B]}`. B sees the new text with the chip and "Edited", and the old text is gone. After a second sentinel B has exactly one more in-app notification (for the post's comments) and one more mail, which quotes the edited text | — |
 
 ## Settle and its residual risk
 
-M-5's negatives close on an event, not a timer: the sentinel, a comment mention of A that B sends at the start of
-M-5, after every event M-1..M-4 sent. Its notification is found by its message id and its mail by its text, so
+The totals of M-5 and M-6 close on an event, not a timer: the sentinel, a comment mention of A that B sends after
+every event before it (`settleNotifications`). Its notification is found by its message id and its mail by its text, so
 neither can be confused with an earlier one. server-go delivers outbox rows at least once and unordered across rows (server-go
 `docs/events-notifications-search.md`, "Delivery guarantees"), so a retried earlier row could land after the signal.
 Each consumer holds one message at a time (`MaxAckPending = 1`), so a run without retries is exact. No product
 constant bounds a retry (the backoff runs to 10 minutes), so no honest window exists. Rejected: a fixed sleep (no
 constant to derive it from); the `notificationRecipients` preview (it predicts a hypothetical event from server
 internals, not what this message did).
+
+## Builds the suite was run against
+
+| Date | client-web | server-go | Result |
+|---|---|---|---|
+| 2026-12-17 | `develop` @ `f96764335`, then `8bb53e097` | not recorded | M-1 to M-5 passed |
+| 2026-12-21 | `develop` @ `7d8bd8a00` | not recorded (before server-go#367) | M-1 to M-5 passed |
+| 2026-12-22 | `develop` @ `70ae8626c` | `develop` @ `42f3a3a` | M-1 to M-6 passed, twice in a row; forum comments (E5-1 included) 4 of 4, twice in a row |
 
 ## Red-proofs (2026-12-17, local server-go dev stack, client-web `develop` @ `f96764335`)
 
@@ -60,6 +71,16 @@ A third, for the settle signal (2026-12-21, local server-go dev stack; client im
 - **A late extra notification** — M-4 also sent a declared comment mention of A, before the sentinel: M-5 red at
   `A: two mention notifications in all` (received 3).
 
+Against the new totals and M-6 (2026-12-22, client-web `develop` @ `70ae8626c`, server-go `develop` @ `42f3a3a`):
+- **The totals before server-go#367** — the file as it was, expecting no group-chat notification: M-5 red at
+  `A: two mention notifications in all` (received 3, one naming the group room).
+- **A typed "@A" that does notify** — M-4's chat message declared A: M-5 red at `A: three mention notifications in all`
+  (received 4).
+- **An edit that does not declare the new person** — A's browser dropped the edit's top-level `m.mentions`: M-6 red at
+  `the edit declares B as newly mentioned`; with that check taken out, red at
+  `B: one more mention notification than in M-5` (received 2).
+- **A refused `leave`** — a wrong room id: the clean-up fails and names both steps.
+
 Not run: the suite against a client-web build without #10885. The stack's client is built from the base clone, and
 the write-path sabotage sends exactly the form the old client sent.
 
@@ -67,7 +88,7 @@ the write-path sabotage sends exactly the form the old client sent.
 
 | Scenario | Why |
 |---|---|
-| An edit (`m.replace`) of a mention (US1-AS3, US2-AS4, US3-AS4) | Read side unit-tested in client-web#10885 (`matrixEvents.test.ts` › "an edit replaces all of them with those of its new content"); the web client offers no edit of a sent comment or chat message to walk. Whether an edit that adds a mention notifies is slice B, not designed |
+| Other edits of a mention (US1-AS3, US2-AS4, US3-AS4; spec 152 US3-AS1, AS2) | M-6 covers a comment edit that adds a person. Owned elsewhere: an edit notifies nobody it already mentioned (client-web `e2e/specs/154-comment-edit.us3.e2e.spec.ts`), chat edits in the web client and from Element (client-web `e2e/specs/145-chat-message-edit.*`), a chat edit that adds a mention (server-go `TestMatrixChatEditMentionOverHTTP`). Not walked through the browser: a chat edit that adds a mention |
 | A reply keeps its `m.relates_to` and its mention set (US1-AS4, contract rule 5) | Unit-tested in client-web#10885 (`useCrdRoomComments.test.tsx` and `useConversationView.test.ts` › "a reply with a mention keeps its relation"); a UI reply walk would add the thread UI, which forum-discussions J3-2 covers |
 | An actor mentioned twice is declared once (contract rule 3, FR-009) and notified once | Declaration unit-tested (`mentionMarkup.test.ts` › "declares an actor once however often the message mentions it"); the notify-once side needs a second walk for one assertion. Follow-up |
 | A message with no mention is sent as today (contract rule 6) | Unit-tested (`mentionMarkup.test.ts` › "leaves a message with no mention as it is"; `useCrdRoomComments.test.tsx` › "sends a comment with no mention without a rich form") |
@@ -75,10 +96,15 @@ the write-path sabotage sends exactly the form the old client sent.
 | A display name with markup characters (FR-013) | Unit-tested (`mentionMarkup.test.ts` › "keeps a name with markup characters literal, escaped for HTML"); the harness's disposable users are alphanumeric (`Crud <token>`) |
 | The chip shows the new name after a rename (US1-AS5, SC-004) | M-3 proves the chip takes the name from the actor, not from the message (a stale pill text never reaches the screen). A rename itself is not walked: one more profile edit for a rule M-3 already discriminates |
 | A virtual contributor mention invokes it once (US3-AS3) | Virtual contributors are paused (client-web#10398; `contributors-crud` VC 3.5 pins the paused "@" list) |
-| A mention of someone who cannot read the room does not notify them (US3-AS5) | The "@" list offers only the room's readers, so the UI cannot produce it; it needs a sent Element-form event naming an outsider. Follow-up |
+| A mention of someone who cannot read the room does not notify them (US3-AS5) | Covered at API level: `server-api/src/functional-api/notifications/user/mention-user.it-spec.ts` › "a mentioned user who cannot read the callout is not notified" |
+| A mention of an organisation | Covered at API level: `server-api/src/functional-api/notifications/organization/mention-organization.it-spec.ts` |
+| Push, the third channel a mention uses (on by default) | No push receiver in the harness, so M-5 and M-6 prove in-app and email only. The push text is asserted in server-go (spec 152 SC-001) |
+| A mention in an image caption | **Finding of the QA challenge of test-suites#824, not filed yet; no test here.** client-web sends the caption as `m.image` with `m.mentions` but no `formatted_body` (`useCrdRoomComments.tsx`, `useConversationView.ts`), so the reader sees plain `@Name` with no link, although the person is notified (confirmed live 2026-12-22). Before client-web#10885 the same caption showed a link. The case is written once the behaviour is decided |
+| A malformed or foreign id in `m.mentions` | Not covered here. Only another Matrix client can send one. Follow-up |
+| A person declared in `m.mentions` whose name the text does not show | Not covered here. Only another Matrix client can send one; what the reader should see is not specified. Follow-up |
 | Element and other Matrix clients render the web client's pill (US2-AS1, SC-002's other directions) | Manual: needs a real Element client. This suite pins the standard form those clients read (M-1, M-2) |
 | Existing messages written before #10885 (US5, SC-005) | Slice C, not designed (spec plan) |
 | A mention whose actor no longer resolves (plain `@Name`) | Needs a deleted user; server-go cannot delete users (PHOENIX GAP in forum-discussions helpers) |
 | Contract rule 7 (an unresolvable draft mention is refused) | The composer cannot produce one by picking; client-web unit tests cover it |
-| Mentions in a forum discussion | forum-discussions E5-1 is skipped because its "@" list offered nobody. A last-name search here offered nobody too, which the display-name prefix rule alone explains; a full-name search on a forum was not retried. The rule under test is the same in every room, so the walk uses a Space post |
+| Mentions in a forum discussion | Covered by forum-discussions E5-1, which runs again since 2026-12-22 (it searches by the full name). The rule under test is the same in every room, so this walk uses a Space post |
 | A room mention (`m.mentions.room`) shows as a room mention, not a person (US4-AS3, FR-015) | **client-web defect [alkem-io/client-web#10931](https://github.com/alkem-io/client-web/issues/10931); the case is written once it is fixed.** client-web parses `mentionsRoom` (`matrixEvents.ts:410`) but nothing renders it: an `@room` from Element shows as plain text (reproduced on the local stack, 2026-12-17). The product ruling is that a distinct room mention is required; plain text is not enough |

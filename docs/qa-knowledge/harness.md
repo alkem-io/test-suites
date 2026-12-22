@@ -22,7 +22,9 @@ Established 2026-12-10, test-suites#799 design run. Pins: test-suites `27f5430`,
 
 ### Learned while testing mentions (workspace#145, test-suites#824, 2026-12-17)
 - **The "@" search is a case-insensitive PREFIX of the display name** (server-go `RoomMentionCandidates`, `internal/adapter/postgres/queries/mention_candidates.sql`: `lower(p.display_name) ^@ lower(prefix)`), over the room's READ holders. Typing a run-unique last name ("@mentionb<run>") finds nobody; type the name from its start (`helpers/mention.helper.ts` › `pickMention`).
-- **Forum-discussion mentions are unproven on server-go.** forum-discussions E5-1 is skipped because the list offered nobody; on 2026-12-17 a last-name search offered nobody too, which the prefix rule alone explains. Not retried with the full name. A Space post's comments (a public Space both users joined by invitation) work.
+- **Forum-discussion mentions work** (proven 2026-12-22, client-web `70ae8626c`, server-go `42f3a3a`): forum-discussions E5-1 had been skipped as a client gap, but its last-name search could not match the prefix rule above. It passes with the full name.
+- **A group-chat mention notifies since server-go#367** (2026-12-22): in-app (the payload carries the room and `chat_name`) and push, never email. A walk that counts a user's mention notifications counts the group ones too.
+- **`MatrixClient.leave` returns the raw response**, so a refused leave is silent unless its status is checked (`leaveGroup` in `mentions/unified-mentions.spec.ts`).
 - **A mention mail is HTML only** (its `text` part is empty): read the body from `html` (`mentions/unified-mentions.spec.ts` › `mailText`). Its subject is "<sender> mentioned you in a comment on Alkemio", and it quotes the stored `body`.
 - **Server-go outbox delivery is unordered across rows** (server-go `docs/events-notifications-search.md`, "Delivery guarantees"), with one message in flight per consumer. A later event's notification is a good settle signal without retries, but not a guarantee; no product constant bounds a retry.
 

@@ -7,16 +7,20 @@ reality contradicts it.
 
 ## Mentions in the Matrix form (workspace#145, test-suites#824)
 
-_Searched 2026-12-17 on `feat/145-unified-mentions` (test-suites `origin/develop` `72a81d48`), against server-go dev stack and client-web `develop` `8bb53e097` (includes client-web#10885). Plan: `client-web/src/functional-e2e/mentions/mentions-test-plan.md`._
+_Updated 2026-12-22 against server-go `develop` `42f3a3a` and client-web `develop` `70ae8626c`. Searched 2026-12-17 on `feat/145-unified-mentions` (test-suites `origin/develop` `72a81d48`), against server-go dev stack and client-web `develop` `8bb53e097` (includes client-web#10885). Plan: `client-web/src/functional-e2e/mentions/mentions-test-plan.md`._
 
 | Area | Status | Evidence |
 |---|---|---|
 | A mention picked in a post comment / a group chat is stored in the Matrix form (`body` `@Name`, `matrix.to` pill, `m.mentions`) | Full (live) | `mentions/unified-mentions.spec.ts` M-1, M-2 |
 | An Element-form mention shows as a chip with the actor's current name; a typed `@Name` without `m.mentions` stays text | Full (live) | M-3, M-4 |
-| One mention notification per channel (in-app and email) for a comment; none for a conversation | Full (live), settle on an event | M-5 |
+| One mention notification per channel: in-app and email for a comment, in-app only for a group chat (server-go#367, spec 152) | Full (live) for in-app and email, settle on an event; push not covered | M-5 |
+| A comment edited to mention someone new: declared and notified once, in-app and by email | Full (live) | M-6 |
+| A mention of someone who cannot read the room; a mention of an organisation | Full (API) | `server-api` `notifications/user/mention-user.it-spec.ts`, `notifications/organization/mention-organization.it-spec.ts` |
 | Room mentions (`m.mentions.room`) | Uncovered: client-web defect alkem-io/client-web#10931 (parsed, never rendered); case written once fixed | plan › Not covered |
-| Edits, replies, duplicate mentions, markup names, rule 6, undeclared anchors | Unit-tested in client-web#10885 only | plan › Not covered |
-| Mentions in a forum discussion | Uncovered: E5-1 is skipped (its "@" list offered nobody); not retried with a full-name prefix search | `forum-discussions/us2-mention-in-comment.spec.ts` E5-1 (skipped) |
+| Other mention edits | In client-web `e2e/specs/154-comment-edit.us3`, `145-chat-message-edit.*` and server-go `TestMatrixChatEditMentionOverHTTP`; none here | plan › Not covered |
+| Replies, duplicate mentions, markup names, rule 6, undeclared anchors | Unit-tested in client-web#10885 only | plan › Not covered |
+| A mention in an image caption | Uncovered: the caption shows no link (finding of the QA challenge of test-suites#824, not filed yet) | plan › Not covered |
+| Mentions in a forum discussion | Full (live) since 2026-12-22 | `forum-discussions/us2-mention-in-comment.spec.ts` E5-1 |
 
 **Search again with:** `rg -n "m\.mentions|formatted_body|mentionChip|pickMention" client-web/src server-api/src`.
 
