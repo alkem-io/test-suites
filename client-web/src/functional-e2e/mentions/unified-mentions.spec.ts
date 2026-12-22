@@ -13,6 +13,7 @@
 //
 // @local-stack: comments and chat go browser → Matrix, which the shared test cluster cannot serve.
 
+import { readFileSync } from 'fs';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   addToSpaceByInvitation,
@@ -39,10 +40,12 @@ import {
 import { mentionChip, pickMention } from '../helpers/mention.helper';
 import {
   composer,
+  createPngFixture,
   messageColumn,
   openChatPanel,
   openConversation,
 } from '../chat-avatars/chat-avatars.helpers';
+import { pickFile } from '../file-uploads/file-uploads.helpers';
 import {
   baseUrl,
   commentBox,
@@ -76,6 +79,7 @@ const TEXT = {
   beforeEdit: `comment without a mention from A ${RUN}`,
   afterEdit: `edited comment from A ${RUN}`,
   sentinelAfterEdit: `sentinel after the edit from B ${RUN}`,
+  caption: `image caption from A ${RUN}`,
 };
 /** Phoenix notification kinds are strings (`user.mentioned`). */
 const MENTIONED = /mention/i;
@@ -641,5 +645,52 @@ test.describe('unified mentions', { tag: '@local-stack' }, () => {
       ),
       'one of them quotes the edited comment'
     ).toHaveLength(1);
+  });
+
+  test('M-7 a mention in the caption of an image comment is stored in the Matrix form and shows as a chip beside the image', async () => {
+    // Regression guard for client-web#10950: the caption was sent without its HTML form, so no reader saw a chip.
+    // It runs last and settles nothing: its notification would move the totals of M-5 and M-6.
+    const page = pageA();
+    const dialog = await openPost(page);
+    const box = commentBox(dialog);
+    const image = `mention-${RUN}.png`;
+    await pickFile(
+      page,
+      dialog.getByRole('button', { name: 'Add image', exact: true }),
+      {
+        name: image,
+        mimeType: 'image/png',
+        buffer: readFileSync(createPngFixture()),
+      }
+    );
+    await expect(
+      dialog.getByRole('list', { name: 'Files to send', exact: true })
+    ).toContainText(image);
+    await pickMention(page, box, userB!.displayName);
+    await box.pressSequentially(TEXT.caption);
+    const answered = expectMatrixMessageSent(page);
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await answered();
+
+    // Stored: one image message whose caption is the Matrix form of M-1.
+    const stored = await newestMessage(commentRoom, actorA, TEXT.caption);
+    expect(stored.content.msgtype, 'sent as an image').toBe('m.image');
+    expect(stored.content.url, 'it carries the media').toMatch(/^mxc:\/\/.+/);
+    expectStoredMentionOfB(stored, TEXT.caption);
+
+    // Shown: B sees the image, and the caption's mention as a chip to B's profile.
+    const comment = commentByAuthor(
+      await openPost(pageB()),
+      userA!.displayName,
+      TEXT.caption
+    );
+    await expect(
+      comment.getByRole('img', { name: image }),
+      'B sees the image'
+    ).toBeVisible();
+    await expect(
+      mentionChip(comment, userB!.displayName),
+      'the caption mentions B as a chip'
+    ).toHaveAttribute('href', profilePathB);
   });
 });

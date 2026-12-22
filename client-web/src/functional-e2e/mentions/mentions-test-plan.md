@@ -39,6 +39,7 @@ another Matrix client) · **NC** negative with a positive control.
 | M-4 | B sends `@<A> <text>` with no `m.mentions` and no HTML form | NC | Positive control: the whole text is shown. No `@<A>` chip and no link naming A | T009 |
 | M-5 | Notifications settle, per channel (US3-AS1; US3-AS2: a mention declared by another Matrix client notifies like one from the web client; spec 152 FR-001, FR-004: a group-chat mention notifies in-app and by push, never by email) | NC | B sends the sentinel, one more Element-form comment mention of A, after every event of M-1..M-4; its notification (found by message id) and its mail reach A. Then each user's TOTAL, from any room, and its split by room. In-app: A has exactly three (two for the post's comments: M-3's and the sentinel; one for the group: M-3's), B exactly two (M-1's comment, M-2's chat), and the group's one carries the chat's name. M-4's typed `@A` raised none. Email: A has exactly two (the two comments), B exactly one, quoting the stored body as `@<B> <text>` with no `](` (contract, "Server"); the group chat sent none | T006, T007 |
 | M-6 | A edits a comment that mentions nobody and picks B from the "@" list (spec 152 US3-AS3) | UC | Stored event: `m.relates_to` replaces the comment, `m.new_content` is the Matrix form of M-1, and the top-level `m.mentions` equals `{user_ids: [B]}`. B sees the new text with the chip and "Edited", and the old text is gone. After a second sentinel B has exactly one more in-app notification (for the post's comments) and one more mail, which quotes the edited text | — |
+| M-7 | A attaches an image to a comment, picks B from the "@" list, adds text and sends (regression guard for client-web#10950) | UC | Stored event: `msgtype` is `m.image`, `url` is an `mxc://` address, and the caption is exactly the Matrix form of M-1. B sees the image and, in its caption, a link named exactly `@<B>` to B's profile. No notification check: the defect never touched it. Comments only: chat sends the text and the image as two messages | — |
 
 ## Settle and its residual risk
 
@@ -58,6 +59,7 @@ internals, not what this message did).
 | 2026-12-17 | `develop` @ `f96764335`, then `8bb53e097` | not recorded | M-1 to M-5 passed |
 | 2026-12-21 | `develop` @ `7d8bd8a00` | not recorded (before server-go#367) | M-1 to M-5 passed |
 | 2026-12-22 | `develop` @ `70ae8626c` | `develop` @ `42f3a3a` | M-1 to M-6 passed, twice in a row; forum comments (E5-1 included) 4 of 4, twice in a row |
+| 2026-12-22 | `develop` @ `35036c43b` (includes client-web#10949) | `develop` @ `7ac83b3`, then `31e6627` | M-1 to M-7 passed, twice in a row on each |
 
 ## Red-proofs (2026-12-17, local server-go dev stack, client-web `develop` @ `f96764335`)
 
@@ -81,6 +83,11 @@ Against the new totals and M-6 (2026-12-22, client-web `develop` @ `70ae8626c`, 
   `B: one more mention notification than in M-5` (received 2).
 - **A refused `leave`** — a wrong room id: the clean-up fails and names both steps.
 
+For M-7 (2026-12-22, client-web @ `859f651b0`, the commit before the fix client-web#10949; server-go `develop` @ `7ac83b3`):
+- **The product without the fix** — M-1 to M-6 passed and M-7 was red at `the message declares its HTML form` (received
+  `undefined`); with the stored-form check taken out, red at `the caption mentions B as a chip` (no such link, while the
+  image was visible).
+
 Not run: the suite against a client-web build without #10885. The stack's client is built from the base clone, and
 the write-path sabotage sends exactly the form the old client sent.
 
@@ -99,7 +106,6 @@ the write-path sabotage sends exactly the form the old client sent.
 | A mention of someone who cannot read the room does not notify them (US3-AS5) | Covered at API level: `server-api/src/functional-api/notifications/user/mention-user.it-spec.ts` › "a mentioned user who cannot read the callout is not notified" |
 | A mention of an organisation | Covered at API level: `server-api/src/functional-api/notifications/organization/mention-organization.it-spec.ts` |
 | Push, the third channel a mention uses (on by default) | No push receiver in the harness, so M-5 and M-6 prove in-app and email only. The push text is asserted in server-go (spec 152 SC-001) |
-| A mention in the caption of an image comment | **client-web defect [alkem-io/client-web#10950](https://github.com/alkem-io/client-web/issues/10950), fix open in client-web#10949; the case is written once it is merged.** client-web sends the caption as `m.image` with `m.mentions` but no `formatted_body` (`useCrdRoomComments.tsx`), so the reader sees plain `@Name` with no link, although the person is notified (confirmed live 2026-12-22). Before client-web#10885 the same caption showed a link. Chat is not affected: its composer sends the text and the image as two messages |
 | A malformed or foreign id in `m.mentions` | Not covered here. Only another Matrix client can send one. Follow-up |
 | A person declared in `m.mentions` whose name the text does not show | Not covered here. Only another Matrix client can send one; what the reader should see is not specified. Follow-up |
 | Element and other Matrix clients render the web client's pill (US2-AS1, SC-002's other directions) | Manual: needs a real Element client. This suite pins the standard form those clients read (M-1, M-2) |
