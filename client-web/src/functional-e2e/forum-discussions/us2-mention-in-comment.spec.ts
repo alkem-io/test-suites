@@ -143,6 +143,13 @@ test.describe('mentions', () => {
         timeout: 30_000,
       })
       .toBe(1);
+    // Delivery is unordered: the comment's own notification may land after the sentinel's.
+    await expect
+      .poll(async () => (await naming(messages[0].eventId)).length, {
+        message: 'the mentioned user is notified of the comment',
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
     const forComment = await naming(messages[0].eventId);
     expect(forComment, 'one mention notification for the comment').toHaveLength(
       1

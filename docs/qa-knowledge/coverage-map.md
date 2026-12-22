@@ -13,7 +13,7 @@ _Updated 2026-12-22 against server-go `develop` `31e6627` and client-web `develo
 |---|---|---|
 | A mention picked in a post comment / a group chat is stored in the Matrix form (`body` `@Name`, `matrix.to` pill, `m.mentions`) | Full (live) | `mentions/unified-mentions.spec.ts` M-1, M-2 |
 | An Element-form mention shows as a chip with the actor's current name; a typed `@Name` without `m.mentions` stays text | Full (live) | M-3, M-4 |
-| One mention notification per channel: in-app and email for a comment, in-app only for a group chat (server-go#367, spec 152) | Full (live) for in-app and email, settle on an event; push not covered | M-5 |
+| One mention notification per channel: in-app and email for a comment, in-app and push, not email, for a group chat (server-go#367, spec 152) | Partial (live): in-app and email are counted once a sentinel event has arrived, so a duplicate delivered later is not seen; push not covered | M-5 |
 | A comment edited to mention someone new: declared and notified once, in-app and by email | Full (live) | M-6 |
 | That comment edited again with the mention kept: nobody new declared, nobody notified again | Full (live) | M-8 |
 | A mention in the caption of an image comment: stored in the Matrix form, shown as a chip (client-web#10950), notified once in-app and by email. Chat sends text and image separately, so it has no such caption | Full (live) | M-7 |

@@ -114,6 +114,13 @@ let commentRoom = '';
 let groupRoom = '';
 /** The comment M-6 edits; M-8 edits it again. */
 let editedCommentId = '';
+/** The messages of M-3 and M-4 that M-5 tells apart by the notification each did, or did not, raise. */
+const sentToA = {
+  elementComment: '',
+  elementChat: '',
+  plainComment: '',
+  plainChat: '',
+};
 /** The mail sink's mark, taken after both users were registered and verified. */
 let mailSince = 0;
 
@@ -214,6 +221,18 @@ type MentionNotification = Awaited<
   ReturnType<typeof mentionNotificationsOf>
 >[number];
 
+/** The mention notifications of a user once at least `count` have arrived: delivery is unordered, so an earlier
+ * event's row may land after the sentinel's. The caller asserts the exact number. */
+const arrivedNotificationsOf = async (user: DisposableUser, count: number) => {
+  await expect
+    .poll(async () => (await mentionNotificationsOf(user)).length, {
+      message: `${count} mention notifications have arrived`,
+      timeout: 30_000,
+    })
+    .toBeGreaterThanOrEqual(count);
+  return mentionNotificationsOf(user);
+};
+
 /** Whether a notification's payload carries `id`, the uuid of a room or of a message. */
 const names = (notification: MentionNotification, id: string): boolean =>
   JSON.stringify(notification.payload ?? {}).includes(id);
@@ -268,7 +287,7 @@ const expectTotalsOfB = async (expected: {
   comments: number;
   mails: number;
 }) => {
-  const notified = await mentionNotificationsOf(userB!);
+  const notified = await arrivedNotificationsOf(userB!, expected.inApp);
   expect(notified, 'B: mention notifications in all').toHaveLength(
     expected.inApp
   );
@@ -463,8 +482,14 @@ test.describe('unified mentions', () => {
   });
 
   test('M-3 a mention sent in the Element form shows as a chip in a comment and in a group chat', async () => {
-    await sendAsB(commentRoom, elementMentionOfA(TEXT.elementComment));
-    await sendAsB(groupRoom, elementMentionOfA(TEXT.elementChat));
+    sentToA.elementComment = await sendAsB(
+      commentRoom,
+      elementMentionOfA(TEXT.elementComment)
+    );
+    sentToA.elementChat = await sendAsB(
+      groupRoom,
+      elementMentionOfA(TEXT.elementChat)
+    );
 
     // The pill's own text is STALE_NAME without "@", so only a chip resolved from A's id is a link named "@<A's name>".
     const page = pageA();
@@ -494,11 +519,11 @@ test.describe('unified mentions', () => {
 
   test('M-4 a typed "@Name" without a declared mention is plain text, in a comment and in a group chat', async () => {
     const typed = (text: string) => `@${userA!.displayName} ${text}`;
-    await sendAsB(commentRoom, {
+    sentToA.plainComment = await sendAsB(commentRoom, {
       msgtype: 'm.text',
       body: typed(TEXT.plainComment),
     });
-    await sendAsB(groupRoom, {
+    sentToA.plainChat = await sendAsB(groupRoom, {
       msgtype: 'm.text',
       body: typed(TEXT.plainChat),
     });
@@ -533,7 +558,7 @@ test.describe('unified mentions', () => {
 
     // Totals from any room, then the split by room. A group chat's mention notifies in-app and by push, never by
     // email (spec 152-group-chat-mention-notify, FR-001 and D-7). M-4's typed "@A" raised nothing in either room.
-    const notifiedA = await mentionNotificationsOf(userA!);
+    const notifiedA = await arrivedNotificationsOf(userA!, 3);
     expect(
       notifiedA,
       "A: three mention notifications in all (M-3's comment and chat, and the sentinel)"
@@ -546,7 +571,26 @@ test.describe('unified mentions', () => {
       notifiedA.filter(aboutGroup),
       "A: one for the group chat (M-3's)"
     ).toHaveLength(1);
-    const notifiedB = await mentionNotificationsOf(userB!);
+    // The totals alone would also hold if a typed name had notified A instead of a declared mention.
+    const raisedBy = (eventId: string) =>
+      notifiedA.filter(n => names(n, uuidOf(eventId)));
+    expect(
+      raisedBy(sentToA.elementComment),
+      "A: M-3's comment mention raised one"
+    ).toHaveLength(1);
+    expect(
+      raisedBy(sentToA.elementChat),
+      "A: M-3's chat mention raised one"
+    ).toHaveLength(1);
+    expect(
+      raisedBy(sentToA.plainComment),
+      "A: M-4's typed name in the comment raised none"
+    ).toHaveLength(0);
+    expect(
+      raisedBy(sentToA.plainChat),
+      "A: M-4's typed name in the chat raised none"
+    ).toHaveLength(0);
+    const notifiedB = await arrivedNotificationsOf(userB!, 2);
     expect(
       notifiedB,
       "B: two mention notifications in all (M-1's comment and M-2's chat)"
@@ -564,6 +608,12 @@ test.describe('unified mentions', () => {
       'the notification says which chat it is about'
     ).toMatchObject({ chat_name: GROUP });
 
+    await expect
+      .poll(async () => (await mentionMailsTo(userA!.email)).length, {
+        message: "A is mailed about M-3's comment and the sentinel",
+        timeout: 30_000,
+      })
+      .toBeGreaterThanOrEqual(2);
     expect(
       await mentionMailsTo(userA!.email),
       "A: two mention mails in all (M-3's comment and the sentinel, not M-3's chat)"
