@@ -1,6 +1,6 @@
 # Test plan — Polls: voting and the option lock
 
-> **Status:** Draft — written with the fix for [server-go#290](https://github.com/alkem-io/server-go/issues/290); awaiting QA lead review · **Depth:** light (one rule, one defect, two repos) · **Story:** [server-go#290](https://github.com/alkem-io/server-go/issues/290)
+> **Status:** Approved — QA lead, in-session, 2026-12-22 · **Depth:** light (one rule, one defect, two repos) · **Story:** [server-go#290](https://github.com/alkem-io/server-go/issues/290)
 
 - **Suite:** `client-web/src/functional-e2e/polls/` (acceptance walks, this directory).
 - **API coverage** (`server-api/src/functional-api/`), none of which sees what the voter's page does next:
