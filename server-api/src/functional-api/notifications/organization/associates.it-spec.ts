@@ -16,10 +16,9 @@
  * `organization_admin_associate_invitation_response`, `organization_associate_application`,
  * `user_membership_organization_associate_application_decided`, `organization_admin_associate_joined`.
  *
- * Two legacy fixtures have no Phoenix form: an admin who is not an associate (`setRoles` with `admin` alone answers
- * VALIDATION), and an invitation that offers an extra role (NOT_ALLOWED — the Phoenix defect against ruling P3 pinned in
- * roleset/associates/organization-associate-invitation.it-spec.ts). The application carries form answers, not a
- * free-text note, so the legacy "note in the body" has nothing to assert. Push cannot be read from the harness.
+ * One legacy fixture has no Phoenix form: an admin who is not an associate (`setRoles` with `admin` alone answers
+ * VALIDATION). The application carries form answers, not a free-text note, so the legacy "note in the body" has nothing
+ * to assert. Push cannot be read from the harness.
  */
 import { apply, invite, joinOrganization, RequestEvent, respondToRequest, setOrganizationVerification, setRoles, setSetting, TestUser, UniqueIDGenerator, VerificationEvent, registerTestUser, type TestUserAccount } from '@alkemio/tests-lib';
 import { type Person } from '../../_support/platform-users';
@@ -86,7 +85,7 @@ describe('Organization associates — an organisation with two admins and an own
       await respondToRequest(sent.requestId, RequestEvent.CANCEL, org.admin.actor);
     });
 
-    // Legacy title. The push half cannot be read (no queue), and the invitation cannot offer an extra role (header).
+    // Legacy title. The push half cannot be read (no queue).
     test('the invitee gets exactly one email, one in-app row and (where the queue is observable) one push emit; the admins get nothing yet', async () => {
       expect(await toldInApp(invitee, sent.since, INVITED, [org.id, invitee.id, sent.requestId])).toHaveLength(1);
       // Nothing has been answered and nobody joined: the admins have no row about this invitee.
@@ -134,26 +133,63 @@ describe('Organization associates — an organisation with two admins and an own
 
     // PRODUCT RULING P22 (confirmed 2026-12-14): "The invitee and the admins are told which role was not given."
     // (P3: the offered role is given on accept if the limits allow.) Legacy 062 US2-AS5.
-    // An organisation has three Owner places. The fixture's owner holds one, so two more Owners fill them while the
-    // invitation waits (server-go#223: with one more, the invitee still got Owner and the e-mail rightly said nothing).
-    test('accepting with a consumed Owner cap: Owner is withheld, and the request and the accepted email say so', async () => {
-      const invitee = await named('Capped');
-      const offered = await invite(org.id, { actors: [invitee.id], roles: ['associate', 'owner'] }, org.admin.actor);
-      expect(offered.data?.invite[0].outcome).toBe('SENT');
-      const requestId = offered.data!.invite[0].request!.id;
-      const taken = [await personIn(org, 'ntf-assoc-owner2', ['associate', 'owner']), await personIn(org, 'ntf-assoc-owner3', ['associate', 'owner'])];
+    // An organisation has three Owner places and the fixture's owner holds one. The others are filled while the
+    // invitation waits (server-go#223: with one place left the invitee gets Owner, and the e-mail rightly says nothing).
+    describe('the invitation offers Owner, and Owner places are taken while it waits', () => {
+      let invitee: Named;
+      let requestId: string;
+      let taken: Person[];
 
-      const since = mark();
-      try {
+      beforeEach(async () => {
+        [taken, requestId] = [[], ''];
+        invitee = await named('Capped');
+        const offered = await invite(org.id, { actors: [invitee.id], roles: ['associate', 'owner'] }, org.admin.actor);
+        expect(offered.data?.invite[0].outcome, JSON.stringify(offered)).toBe('SENT');
+        requestId = offered.data!.invite[0].request!.id;
+      });
+
+      // The organisation is shared: every Owner place this case holds or has on offer is given back, also when a step failed.
+      afterEach(async () => {
+        const results = [];
+        for (const person of taken) results.push(await setRoles(org.id, person.id, [], org.admin.actor));
+        if ((await rolesOn(org.id, invitee.id)).length) results.push(await setRoles(org.id, invitee.id, [], org.admin.actor));
+        else if (requestId) results.push(await respondToRequest(requestId, RequestEvent.CANCEL, org.admin.actor));
+        expect(results.map(r => r.error).filter(Boolean), 'clean-up').toEqual([]);
+      });
+
+      /** One more Owner; noted for the clean-up before the role is given. */
+      const takeOwnerPlace = async () => {
+        const person = await personIn(org, 'ntf-assoc-owner');
+        taken.push(person);
+        expect((await setRoles(org.id, person.id, ['associate', 'owner'], org.admin.actor)).error).toBeUndefined();
+      };
+
+      /** The invitee accepts: the roles reported as withheld, and the text of the "accepted" e-mail to each admin. */
+      const accept = async () => {
+        const since = mark();
         const accepted = await respondToRequest(requestId, RequestEvent.ACCEPT, invitee.actor);
         expect(accepted.error, JSON.stringify(accepted.error)).toBeUndefined();
-        expect(accepted.data!.respondToRequest.request!.withheldRoles).toEqual([{ role: 'owner', reason: 'ROLE_LIMITS' }]);
+        const mails: string[] = [];
+        for (const admin of admins) mails.push(mailText((await toldByMail(admin, since, responseSubject(invitee, 'accepted', org)))[0]));
+        return { withheld: accepted.data!.respondToRequest.request!.withheldRoles, mails };
+      };
+
+      test('accepting with a consumed Owner cap: Owner is withheld, and the request and the accepted email to every admin say so', async () => {
+        await takeOwnerPlace();
+        await takeOwnerPlace();
+        const { withheld, mails } = await accept();
+        expect(withheld).toEqual([{ role: 'owner', reason: 'ROLE_LIMITS' }]);
         expect(await rolesOn(org.id, invitee.id)).toEqual(['associate']);
-        const [mail] = await toldByMail(org.admin, since, responseSubject(invitee, 'accepted', org));
-        expect(mailText(mail)).toMatch(/Owner role could not be granted/i);
-      } finally {
-        for (const person of taken) await setRoles(org.id, person.id, [], org.admin.actor);
-      }
+        for (const mail of mails) expect(mail).toMatch(/Owner role could not be granted/i);
+      });
+
+      test('accepting with one Owner place left: Owner is given, and neither the request nor the accepted email says otherwise', async () => {
+        await takeOwnerPlace();
+        const { withheld, mails } = await accept();
+        expect(withheld).toEqual([]);
+        expect(await rolesOn(org.id, invitee.id)).toEqual(['associate', 'owner']);
+        for (const mail of mails) expect(mail).not.toMatch(/could not be granted/i);
+      });
     });
 
     describe('the invitee declines', () => {
