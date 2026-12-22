@@ -197,7 +197,7 @@ export default defineConfig(
           '/search/us1-global-and-sidebar-search.spec.ts',
           '/search/us2-category-filters.spec.ts',
         ],
-        // One fixture, one index rebuild, then five walks.
+        // Per file one fixture, then its walks (us1 also rebuilds the index).
         tier: 'extended',
       }),
       suite({

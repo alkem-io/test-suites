@@ -24,6 +24,8 @@ import { baseConfig, GENERATED_WALKS_DIR, LOCAL_STACK_TAG, suite } from './playw
  *   300 s in platform config (db/schema.sql:5967) with no override a walk can set (test-suites#799)
  *   Elasticsearch on the SERVER (ELASTICSEARCH_URL), re-ingested by the walk:
  *     explore-platform search count
+ *   Elasticsearch on the SERVER, indexed by server-go itself (deploy/local: ELASTICSEARCH_URL and --profile search):
+ *     search us2 category filters (fails with that instruction without it)
  *   RABBITMQ_MANAGEMENT_* plus the nine MESSAGING_DIGEST_* variables (same
  *   values on the SERVER, see the suite's test plan):
  *     messaging-notifications US1 and US2 (whole walks), US3-AS3 and US3-AS4
