@@ -6,11 +6,10 @@
 // mentioned user must get one in-app "you were mentioned" notification for
 // this room.
 //
-// The mention pipeline is room-agnostic (server `RoomMentionsService` parses
-// every room message the same way), so the platform forum stands in for any
-// commentable surface: its "@" list is platform-wide, so no Space membership
-// is needed. Which users a Space's "@" list offers is covered by
-// contributors-crud VC 3.5 (positive control: a member is offered).
+// The mention pipeline is room-agnostic. A room's "@" list offers the people
+// who can read it, so no Space membership is needed on the forum. The stored
+// form's details, chat and the notification mails are covered by
+// mentions/unified-mentions.spec.ts (workspace#145).
 //
 // The discussion is seeded through the lib (its creation is US1's subject);
 // both users are disposable. The comment rides the discussion's Matrix room
@@ -18,8 +17,10 @@
 // `@local-stack` (plan R-1).
 
 import { test, expect } from '@playwright/test';
-import { TestUserManager, uuidOf } from '@alkemio/tests-lib';
+import { matrixUserId, TestUserManager, uuidOf } from '@alkemio/tests-lib';
+import { mentionChip, pickMention } from '../helpers/mention.helper';
 import {
+  baseUrl,
   commentBox,
   commentByAuthor,
   createForumDiscussion,
@@ -75,13 +76,10 @@ test.afterAll(async () => {
 });
 
 test.describe('mentions', { tag: '@local-stack' }, () => {
-  // CLIENT GAP: the comment box's "@" list is still fed by the legacy
-  // `platform.forum.mentionableContributors` query (ForumMentionableUsers.graphql,
-  // useMentionableContributors.ts), which Phoenix does not serve — typing
-  // "@mentioned<RUN>" opens no listbox (run evidence: 0 options after 15 s).
-  test.skip('E5-1 (CLIENT GAP: forum "@" mention list uses legacy platform.forum.mentionableContributors) a user mentions another user in a comment; the stored mention resolves to that user, the comment links to their profile, and they are notified once', async () => {
+  test('E5-1 a user mentions another user in a comment; the stored mention resolves to that user, the comment links to their profile, and they are notified once', async () => {
     const page = mentionerPage!.page;
-    const mentionedUrl = await profileUrlOf(mentioned!);
+    // The server answers the profile URL as a path; the base only makes it parseable.
+    const mentionedPath = new URL(await profileUrlOf(mentioned!), baseUrl).pathname;
     const mentionedActor = { email: mentioned!.email };
     const before = await notificationsOf(mentionedActor, MENTIONED);
     expect(before, 'a fresh user has no mention notification').toHaveLength(0);
@@ -89,15 +87,7 @@ test.describe('mentions', { tag: '@local-stack' }, () => {
     await page.goto(discussionUrl);
     await expect(discussionHeading(page, TITLE)).toBeVisible();
     const box = commentBox(page.getByRole('main'));
-    await box.click();
-    // The display name is "Crud mentioned<RUN>"; the run id makes the search unique.
-    await box.pressSequentially(`@mentioned${RUN}`);
-    const option = page
-      .getByRole('listbox')
-      .getByRole('option', { name: new RegExp(`^${mentioned!.displayName}`) });
-    await expect(option).toHaveCount(1);
-    await option.click();
-    await expect(box).toHaveValue(`@${mentioned!.displayName} `);
+    await pickMention(page, box, mentioned!.displayName);
     await box.pressSequentially(AFTER);
     const answered = expectMatrixMessageSent(page);
     await box.press('Enter');
@@ -108,8 +98,10 @@ test.describe('mentions', { tag: '@local-stack' }, () => {
     const stored = await serverDiscussion(discussionId);
     const messages = await discussionMessages(stored.room!.id);
     expect(messages).toHaveLength(1);
-    expect(messages[0].body).toContain(AFTER);
-    expect(messages[0].body).toContain(mentioned!.displayName);
+    expect(messages[0].body).toBe(`@${mentioned!.displayName} ${AFTER}`);
+    expect(messages[0].event.content['m.mentions']).toEqual({
+      user_ids: [await matrixUserId(mentioned!.id)],
+    });
     expect(uuidOf(messages[0].sender)).toBe(mentioner!.id);
 
     // Rendered, after a reload: the mention is a link to that profile.
@@ -117,8 +109,8 @@ test.describe('mentions', { tag: '@local-stack' }, () => {
     const comment = commentByAuthor(page, mentioner!.displayName, AFTER);
     await expect(comment).toBeVisible();
     await expect(
-      comment.getByRole('link', { name: new RegExp(mentioned!.displayName) })
-    ).toHaveAttribute('href', new RegExp(`${new URL(mentionedUrl).pathname}$`));
+      mentionChip(comment, mentioned!.displayName)
+    ).toHaveAttribute('href', mentionedPath);
 
     // Notified: one mention notification for this room, addressed to the mentioned user.
     await expect
