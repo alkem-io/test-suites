@@ -144,7 +144,8 @@ describe('DDT should not create opportunities with same nameID within the same s
         expect(node && 'handle' in node ? node.handle : undefined).toEqual(subsubspaceNameIdD);
       } else {
         expect(response.data).toBeUndefined();
-        expect([PhoenixErrorCode.CONFLICT, PhoenixErrorCode.VALIDATION]).toContain(response.error?.errors[0].code);
+        // A taken handle has its own code since server-go#371 (alkem-io/server-go#303).
+        expect(response.error?.errors[0].code).toBe(PhoenixErrorCode.HANDLE_TAKEN);
       }
     }
   );
