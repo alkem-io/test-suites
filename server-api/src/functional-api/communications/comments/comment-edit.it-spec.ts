@@ -45,7 +45,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (discussion) await deleteDiscussion(discussion);
+  if (discussion) unwrap(await deleteDiscussion(discussion), 'delete discussion');
 });
 
 describe('Edit a comment', () => {

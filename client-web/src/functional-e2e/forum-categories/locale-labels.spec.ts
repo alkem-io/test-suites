@@ -60,6 +60,14 @@ const LOCALE_LABELS: Record<string, LocaleExpectation> = {
 
 const test = createPersonaTest('forum.locale@alkem.io');
 
+/** Newsletter under any of its labels, whatever locale the page is in. */
+const ANY_NEWSLETTER_LABEL = new RegExp(
+  Object.values(LOCALE_LABELS)
+    .map(labels => labels.newsletter)
+    .join('|'),
+  'i'
+);
+
 test.beforeAll(async () => {
   await TestUserManager.ensure();
 });
@@ -101,11 +109,13 @@ test('TC-E3 — forum category labels render correctly in every eligible locale 
       main.getByRole('button', { name: expected.tipsAndTricks })
     ).toBeVisible();
     // Newsletter is archived (alkem-io/client-web#10580, #10932; server-go
-    // #364/#369): the forum must not list it, in any locale. Checked after
-    // both listed labels are on screen: the category buttons come from one
-    // list in one render, so a listed Newsletter would be there by now.
+    // #364/#369): the forum must not list it, under its label in any locale
+    // (an untranslated "Newsletter" in the Dutch view is still a listed
+    // Newsletter). Checked after both listed labels are on screen: the
+    // category buttons come from one list in one render, so a listed
+    // Newsletter would be there by now.
     await expect(
-      main.getByRole('button', { name: expected.newsletter })
+      main.getByRole('button', { name: ANY_NEWSLETTER_LABEL })
     ).toHaveCount(0);
 
     await expect(page.getByText(expected.oldHelpLabel)).toHaveCount(0);

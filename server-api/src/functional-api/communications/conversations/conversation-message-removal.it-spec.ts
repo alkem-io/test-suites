@@ -12,7 +12,9 @@ import { clientFor, createConversation } from './conversation.request.params';
  * Oracle: the refusal (403 M_FORBIDDEN) and the message still readable by both parties afterwards, with its text.
  */
 const as = (u: TestUserAccount): GraphqlActor => ({ session: u.session });
-const bodies = async (reader: GraphqlActor, roomId: string) => (await clientFor(reader).textMessages(roomId, 100)).map(m => m.eventId);
+/** The readable (not removed) text messages of a room as `reader` sees them: event id -> text. */
+const readable = async (reader: GraphqlActor, roomId: string) =>
+  new Map((await clientFor(reader).textMessages(roomId, 100)).map(m => [m.eventId, m.body]));
 
 let A: TestUserAccount;
 let B: TestUserAccount;
@@ -33,14 +35,15 @@ beforeAll(async () => {
 
 describe('Direct chat: only the sender removes a message', () => {
   test('the other party is refused, and the message stays for both', async () => {
-    const messageId = await clientFor(as(A)).sendMessage(direct, 'from A, B tries to remove it');
+    const text = 'from A, B tries to remove it';
+    const messageId = await clientFor(as(A)).sendMessage(direct, text);
 
     const res = await clientFor(as(B)).redact(direct, messageId);
 
     expect(res.status).toBe(403);
     expect(res.errcode).toBe('M_FORBIDDEN');
-    expect(await bodies(as(A), direct)).toContain(messageId);
-    expect(await bodies(as(B), direct)).toContain(messageId);
+    expect((await readable(as(A), direct)).get(messageId)).toBe(text);
+    expect((await readable(as(B), direct)).get(messageId)).toBe(text);
   });
 
   test.each([
@@ -48,14 +51,15 @@ describe('Direct chat: only the sender removes a message', () => {
     ['Platform Support', TestUser.GLOBAL_SUPPORT_ADMIN],
     ['a registered user outside the chat', TestUser.QA_USER],
   ])('%s, not a party to the chat, is refused, and the message stays', async (_who, outsider) => {
-    const messageId = await clientFor(as(A)).sendMessage(direct, 'from A, an outsider tries to remove it');
+    const text = 'from A, an outsider tries to remove it';
+    const messageId = await clientFor(as(A)).sendMessage(direct, text);
 
     const res = await clientFor(outsider).redact(direct, messageId);
 
     // An outsider may be told the room is unknown instead of forbidden; either way nothing is removed.
     expect([403, 404]).toContain(res.status);
-    expect(await bodies(as(A), direct)).toContain(messageId);
-    expect(await bodies(as(B), direct)).toContain(messageId);
+    expect((await readable(as(A), direct)).get(messageId)).toBe(text);
+    expect((await readable(as(B), direct)).get(messageId)).toBe(text);
   });
 
   test('the sender removes their own message, and it is gone for both', async () => {
@@ -65,22 +69,23 @@ describe('Direct chat: only the sender removes a message', () => {
     expect((await clientFor(as(B)).redact(direct, messageId)).status).toBe(200);
 
     for (const reader of [A, B]) {
-      const seen = await bodies(as(reader), direct);
-      expect(seen).not.toContain(messageId);
-      expect(seen).toContain(kept);
+      const seen = await readable(as(reader), direct);
+      expect(seen.has(messageId)).toBe(false);
+      expect(seen.get(kept)).toBe('from B, stays');
     }
   });
 });
 
 describe('Group chat: the sender and the group admin remove a message, a plain member does not', () => {
   test('a plain member is refused another member’s message, and it stays', async () => {
-    const messageId = await clientFor(as(B)).sendMessage(group, 'from B, C tries to remove it');
+    const text = 'from B, C tries to remove it';
+    const messageId = await clientFor(as(B)).sendMessage(group, text);
 
     const res = await clientFor(as(C)).redact(group, messageId);
 
     expect(res.status).toBe(403);
     expect(res.errcode).toBe('M_FORBIDDEN');
-    expect(await bodies(as(B), group)).toContain(messageId);
+    expect((await readable(as(B), group)).get(messageId)).toBe(text);
   });
 
   test('a plain member removes their own message', async () => {
@@ -88,7 +93,7 @@ describe('Group chat: the sender and the group admin remove a message, a plain m
 
     expect((await clientFor(as(C)).redact(group, messageId)).status).toBe(200);
 
-    expect(await bodies(as(B), group)).not.toContain(messageId);
+    expect((await readable(as(B), group)).has(messageId)).toBe(false);
   });
 
   test('the group admin removes a member’s message (moderation is unchanged)', async () => {
@@ -96,7 +101,7 @@ describe('Group chat: the sender and the group admin remove a message, a plain m
 
     expect((await clientFor(as(A)).redact(group, messageId)).status).toBe(200);
 
-    expect(await bodies(as(B), group)).not.toContain(messageId);
-    expect(await bodies(as(C), group)).not.toContain(messageId);
+    expect((await readable(as(B), group)).has(messageId)).toBe(false);
+    expect((await readable(as(C), group)).has(messageId)).toBe(false);
   });
 });

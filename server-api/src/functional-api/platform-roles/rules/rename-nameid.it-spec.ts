@@ -15,7 +15,7 @@
  * right on a space: the Platform Resource Admin holds UPDATE_NAMEID on live spaces. `updateSpace` still asks UPDATE
  * as well, so the role renames a space only together with a role that may edit it. The last block proves both halves.
  */
-import { errorCode, execute, PhoenixErrorCode, PlatformRole, readSpacePlacement, setPlatformRoles, TestUserManager, UniqueIDGenerator, updateActor, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
+import { deleteSpace, errorCode, execute, PhoenixErrorCode, PlatformRole, readSpacePlacement, setPlatformRoles, TestUserManager, UniqueIDGenerator, updateActor, updateSpace, type GraphqlActor } from '@alkemio/tests-lib';
 import { newSpace, seat, type SpaceRef } from '../../journey/conversion/move.support';
 import { ADMIN, expectNotAllowed, holder, ok, subject, type Subject } from './rules.support';
 
@@ -105,6 +105,10 @@ describe('A17.resource-admin-alias (server-go#378)', () => {
     space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
   }, 300_000);
 
+  afterAll(async () => {
+    if (space) ok(await deleteSpace(space.id, ADMIN), 'delete the fixture space');
+  });
+
   test('negative: the Platform Resource Admin alone cannot edit the space, is refused its rename, and the handle is unchanged', async () => {
     const resourceAdmin = await holder('a17-ra', PlatformRole.RESOURCE_ADMIN);
     const before = await spaceHandle(space.id);
@@ -148,15 +152,26 @@ describe('A17.resource-admin-alias (server-go#378)', () => {
 describe('A17.resource-admin-alias with Platform Support (server-go#378)', () => {
   let open: SpaceRef;
   let closed: SpaceRef;
+  const made: SpaceRef[] = [];
   const supportAsAdmin = async (space: SpaceRef, allowed: boolean) =>
     ok(await updateSpace(space.id, { settings: { allow_platform_support_as_admin: allowed } }, ADMIN), `support as admin ${allowed}`);
 
   beforeAll(async () => {
     const account = (await TestUserManager.user(ADMIN)).accountId;
-    [open, closed] = await Promise.all([newSpace({ account }), newSpace({ account })]);
+    // One after the other, so a space made before a failed creation is still on record for the teardown.
+    open = await newSpace({ account });
+    made.push(open);
+    closed = await newSpace({ account });
+    made.push(closed);
     await supportAsAdmin(open, true);
     await supportAsAdmin(closed, false);
   }, 300_000);
+
+  // Both deletions are tried, then a failed one fails the file.
+  afterAll(async () => {
+    const results = await Promise.all(made.map(space => deleteSpace(space.id, ADMIN)));
+    results.forEach(res => ok(res, 'delete the fixture space'));
+  });
 
   test('positive: Resource Admin and Platform Support together rename a space that lets Support act as its admin', async () => {
     const both = await holder('a17-ra-sup', PlatformRole.RESOURCE_ADMIN, PlatformRole.SUPPORT);
