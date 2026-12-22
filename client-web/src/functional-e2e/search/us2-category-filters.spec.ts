@@ -12,6 +12,7 @@
 // fixture, and a failed case restarts the worker, which seeds again under a new
 // run word.
 
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { registerTestUser, TestUser, TestUserManager, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { parkActor, ParkMode } from '@alkemio/tests-lib/domain/organizations';
@@ -206,7 +207,8 @@ const runAll = async (steps: [what: string, step: () => Promise<unknown>][]): Pr
 test.describe('Search category filters', { tag: '@local-stack' }, () => {
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(300_000);
-    word = `jfilt${UniqueIDGenerator.getID()}`;
+    // Longer than getID() alone: the posts of earlier runs stay, so a repeated word would find them.
+    word = `jfilt${UniqueIDGenerator.getID()}${randomUUID().slice(0, 8)}`;
 
     viewer = await openPersonaPage(browser, TestUserManager.users.globalAdmin.email);
     const page = viewer.page;
