@@ -23,7 +23,7 @@
  */
 import { apply, invite, joinOrganization, RequestEvent, respondToRequest, setOrganizationVerification, setRoles, setSetting, TestUser, UniqueIDGenerator, VerificationEvent, registerTestUser, type TestUserAccount } from '@alkemio/tests-lib';
 import { type Person } from '../../_support/platform-users';
-import { newOrganization, personIn, requestsAs, type Org } from '../../roleset/_support/organizations';
+import { newOrganization, personIn, requestsAs, rolesOn, type Org } from '../../roleset/_support/organizations';
 import { mailText, setPrefs } from '../notification.helpers';
 import { eventually, MAIL_WAIT_MS, mailsBySubject, mailsLike, mark, named, rowsAbout, toldByMail, toldInApp, type Mark, type Named } from '../_support/observed';
 
@@ -133,25 +133,26 @@ describe('Organization associates — an organisation with two admins and an own
     });
 
     // PRODUCT RULING P22 (confirmed 2026-12-14): "The invitee and the admins are told which role was not given."
-    // (P3: the offered role is given on accept if the limits allow.)
-    // PHOENIX DEFECT against the rulings (server-go#223; seen 2026-12-15 on develop f853c6f): the "accepted" e-mail to
-    // the admins has no sentence about the Owner role. Until server-go#143 an invitation could not offer Owner at all,
-    // so this could not be reached. Legacy 062 US2-AS5: Owner is offered, the Owner places are taken before the
-    // invitee accepts, and the "accepted" e-mail to the admins says the Owner role could not be granted.
-    test.skip('accepting with a consumed Owner cap: the accepted email states Owner was not granted', async () => {
+    // (P3: the offered role is given on accept if the limits allow.) Legacy 062 US2-AS5.
+    // An organisation has three Owner places. The fixture's owner holds one, so two more Owners fill them while the
+    // invitation waits (server-go#223: with one more, the invitee still got Owner and the e-mail rightly said nothing).
+    test('accepting with a consumed Owner cap: Owner is withheld, and the request and the accepted email say so', async () => {
       const invitee = await named('Capped');
       const offered = await invite(org.id, { actors: [invitee.id], roles: ['associate', 'owner'] }, org.admin.actor);
       expect(offered.data?.invite[0].outcome).toBe('SENT');
       const requestId = offered.data!.invite[0].request!.id;
-      const taken = await personIn(org, 'ntf-assoc-owner2', ['associate', 'owner']);
+      const taken = [await personIn(org, 'ntf-assoc-owner2', ['associate', 'owner']), await personIn(org, 'ntf-assoc-owner3', ['associate', 'owner'])];
 
       const since = mark();
-      expect((await respondToRequest(requestId, RequestEvent.ACCEPT, invitee.actor)).error).toBeUndefined();
       try {
+        const accepted = await respondToRequest(requestId, RequestEvent.ACCEPT, invitee.actor);
+        expect(accepted.error, JSON.stringify(accepted.error)).toBeUndefined();
+        expect(accepted.data!.respondToRequest.request!.withheldRoles).toEqual([{ role: 'owner', reason: 'ROLE_LIMITS' }]);
+        expect(await rolesOn(org.id, invitee.id)).toEqual(['associate']);
         const [mail] = await toldByMail(org.admin, since, responseSubject(invitee, 'accepted', org));
         expect(mailText(mail)).toMatch(/Owner role could not be granted/i);
       } finally {
-        await setRoles(org.id, taken.id, [], org.admin.actor);
+        for (const person of taken) await setRoles(org.id, person.id, [], org.admin.actor);
       }
     });
 
