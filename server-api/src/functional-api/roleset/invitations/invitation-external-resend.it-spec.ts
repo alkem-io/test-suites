@@ -14,6 +14,8 @@ import { mailsToAfter, mailSummary } from './platform-invitation.helpers';
 import { registerVerifiedUser } from '@functional-api/contributor-management/user/user.request.params';
 
 const message = 'Hello, feel free to join our community!';
+/** The re-invitation's own message: the mail prints it, so it tells the new invitation's mail from the resend's. */
+const reinviteMessage = 'Hello again, this is your new invitation!';
 let baseScenario: OrganizationWithSpaceModel;
 let otherScenario: OrganizationWithSpaceModel;
 
@@ -33,6 +35,21 @@ const inviteNewAddress = async (label: string) => {
   expect(platformInvitationId.length).toEqual(36);
   await waitForMails({ to: email, since });
   return { email, platformInvitationId };
+};
+
+/**
+ * Resends and waits for that one mail. Phoenix drops a mail whose invitation is no longer open when it is sent, so a
+ * case that revokes next would otherwise not know whether the resend's mail still arrives.
+ */
+const resendAndReceive = async (platformInvitationId: string, email: string) => {
+  const mails = await mailsToAfter(
+    async () => {
+      expect((await resendPlatformInvitation(platformInvitationId, TestUser.SPACE_ADMIN)).error).toBeUndefined();
+    },
+    email,
+    1
+  );
+  expect(mails, mailSummary(mails)).toHaveLength(1);
 };
 
 beforeAll(async () => {
@@ -86,12 +103,13 @@ describe('Resend a Space email invitation', () => {
 
   test('US3-AS3: the cooldown belongs to the address on the role set — revoke and re-invite, then an immediate resend, is still throttled', async () => {
     const { email, platformInvitationId } = await inviteNewAddress('reinvite');
+    await resendAndReceive(platformInvitationId, email);
+
     let throttled: string | undefined;
     const mails = await mailsToAfter(
       async () => {
-        expect((await resendPlatformInvitation(platformInvitationId, TestUser.SPACE_ADMIN)).error).toBeUndefined();
         expect((await deleteExternalInvitation(platformInvitationId, TestUser.SPACE_ADMIN)).error).toBeUndefined();
-        const reinvited = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [], [email], message, [], TestUser.SPACE_ADMIN);
+        const reinvited = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [], [email], reinviteMessage, [], TestUser.SPACE_ADMIN);
         const newId = reinvited.data?.invite[0].request?.id ?? '';
         expect(newId.length).toEqual(36);
         expect(newId).not.toEqual(platformInvitationId);
@@ -102,33 +120,20 @@ describe('Resend a Space email invitation', () => {
     );
 
     expect(REFUSAL_CODES).toContain(throttled);
-    // The throttled resend sends nothing: the address gets the re-invitation's own mail (pinned by the next case)
-    // and, only when it went out before the revoke, the first resend's mail (Phoenix drops a mail whose invitation
-    // is no longer open when it is sent) — never a third.
-    expect(mails.length, mailSummary(mails)).toBeGreaterThanOrEqual(1);
-    expect(mails.length, mailSummary(mails)).toBeLessThanOrEqual(2);
+    // One mail, the new invitation's own: the throttled resend sent nothing.
+    expect(mails, mailSummary(mails)).toHaveLength(1);
+    expect(`${mails[0].html}${mails[0].text}`).toContain(reinviteMessage);
   });
 
-  // Phoenix checks that an invitation is still open at the moment its mail goes out, so a resend that is revoked
-  // before it was delivered is dropped (the old platform sent it at the moment of the request). The resend is
-  // therefore waited for before the revoke, and the new invitation's mail is counted on its own, from a mark taken
-  // after the resend's mail arrived: only the re-invitation can put a mail in that second window.
   test('US3-AS3: a re-invitation after a revoke mails the address its new invitation', async () => {
     const { email, platformInvitationId } = await inviteNewAddress('reinvite-mail');
-    const resent = await mailsToAfter(
-      async () => {
-        expect((await resendPlatformInvitation(platformInvitationId, TestUser.SPACE_ADMIN)).error).toBeUndefined();
-      },
-      email,
-      1
-    );
-    expect(resent, mailSummary(resent)).toHaveLength(1);
+    await resendAndReceive(platformInvitationId, email);
 
     let newId = '';
     const reinvitedMails = await mailsToAfter(
       async () => {
         expect((await deleteExternalInvitation(platformInvitationId, TestUser.SPACE_ADMIN)).error).toBeUndefined();
-        const reinvited = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [], [email], message, [], TestUser.SPACE_ADMIN);
+        const reinvited = await inviteForEntryRoleOnRoleSet(baseScenario.space.id, [], [email], reinviteMessage, [], TestUser.SPACE_ADMIN);
         expect(reinvited.error, JSON.stringify(reinvited.error)).toBeUndefined();
         newId = reinvited.data?.invite[0].request?.id ?? '';
       },
@@ -140,6 +145,7 @@ describe('Resend a Space email invitation', () => {
     expect(newId).not.toEqual(platformInvitationId);
     expect(reinvitedMails, mailSummary(reinvitedMails)).toHaveLength(1);
     expect(reinvitedMails[0].subject).toContain(baseScenario.space.about.profile.displayName);
+    expect(`${reinvitedMails[0].html}${reinvitedMails[0].text}`).toContain(reinviteMessage);
   });
 
   test('US3-AS5: an admin of a different space — invite privilege on another role set only — cannot resend this one: authorization error, no mail', async () => {
