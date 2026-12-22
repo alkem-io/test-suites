@@ -197,6 +197,8 @@ Measured bucket split of the 24 posts (expected all in one server bucket): not m
 
 Run of 2026-12-16 on an isolated local stack: client-web `develop` 5 failed, each at its own assertion after the shared readiness wait; client-web `feat/147-search-category-filters` (420f194db) 5 passed, twice.
 
+Runs of 2026-12-22 on the local stack with real Elasticsearch, client-web `develop` @ `35036c43b` (the filters merged) and server-go `develop` @ `297479a`: SF-1 to SF-6 passed twice in a row (27.7 s and 29.1 s), and SF-3 passed 8 times out of 8. Each assertion added or changed that day was seen to fail once, on a fault edited into the served client code, into the search answer, or into a copy of the test. These are runs by hand; none of the cases has run in the nightly.
+
 ### Not covered end to end
 
 | Scenario | Covered by instead |
