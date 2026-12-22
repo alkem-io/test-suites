@@ -411,6 +411,13 @@ _Searched 2026-11-12, test-suites `origin/develop` @ `ef405cc0` with #700 rebase
 | Sidebar search: this tab's post only, count, clear | presence of the box only (`sidebar-widgets/us1`, `space-settings-write/us3`) | SB-1, SB-2 (`@local-stack`) |
 | `searchInFlowStateFilter` (API) | none | SB-1, SB-2 read-back via lib `searchCallouts` |
 
+_Added 2026-12-22 on `feat/147-search-category-filters` (PR test-suites#820), against client-web `develop` @ `35036c43b` and server-go `develop` @ `297479a`. Plan: the "US2 — category filters" section of the same file. GS-1…GS-3, SB-1 and SB-2 above are skipped on server-go (`SEARCH_GAP`)._
+
+| Behaviour | Before | After |
+|---|---|---|
+| Overlay category filters (client-web#10871): All and real totals, one section per filter with no hidden loading, markers, bounded loading, small-screen pills | none | SF-1…SF-5 (`@local-stack`, by hand only) |
+| Overlay counts inside a Space (server-go#310) | none | SF-6 (`@local-stack`, by hand only) |
+
 **Search again with:** `git grep -n -E "search\(|searchInFlowStateFilter|FlowStateSearch|Platform Search|Search posts" <ref> -- server-api/src client-web/src lib/src ':!lib/src/core/generated'`.
 
 ## Profile editing — Space About, own profile, organisation create/edit (W2 journey 7)
