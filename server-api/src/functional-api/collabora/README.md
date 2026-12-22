@@ -223,3 +223,28 @@ reach `wopi-service` directly: a wopi outage on the nightly cluster reads as
 `replaceCollaboraDocument` refusing with "could not be checked for active
 edits". Those reds are environment, not product — triage them against the
 wopi-service deployment before anything else.
+
+---
+
+# Office sessions and access changes (server-go#331)
+
+`office-session-access-change.it-spec.ts`. An Office session token is used by the editor on its own for up to eight
+hours, so it has to be withdrawn when its holder loses access.
+
+| Claim | Case |
+|---|---|
+| A member's session reads the document as that member, with the right to write | `a member's session reads the document as that member…` |
+| After removal from the Space the session is refused for file info, download and save | `once the member is removed from the Space…` |
+| The removed member gets no new session | `and they get no new session` |
+| Sessions of people who kept their access are untouched | `the sessions of the people who kept their access still work` |
+| Leaving on one's own withdraws the session too | `a member who leaves on their own…` |
+| Sessions requested while the removal is processed do not outlive it | `no session requested around a removal outlives it` |
+
+## What it does not prove
+
+- **server-go#334.** Its gap lies between the server's recheck and the storing of a new session. The recheck runs
+  some hundreds of milliseconds after the removal, when new requests are already refused, so no request pattern from
+  outside reaches it. Measured on 2026-12-23 against a file service built without the #334 check: about 8,000 requests
+  around 42 removals, down to 1 ms apart, no surviving session. That fix stays with the server's own unit test.
+- A change from write to read-only, and expiry after eight hours.
+- The editor's behaviour in the browser when its session is withdrawn.
