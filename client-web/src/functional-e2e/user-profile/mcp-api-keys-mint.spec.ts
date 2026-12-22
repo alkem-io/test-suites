@@ -108,6 +108,13 @@ test.describe(
       page,
     }) => {
       const keyName = uniqueName('A11y Key');
+      // The case is about the announcement after a copy, so the copy itself
+      // must be allowed: headless Chromium refuses clipboard writes on a
+      // local http origin unless the permission is granted, and the panel
+      // then announces nothing.
+      await page
+        .context()
+        .grantPermissions(['clipboard-read', 'clipboard-write']);
 
       await page.getByRole('button', { name: 'Create API key' }).click();
       await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);

@@ -97,9 +97,11 @@ test('TC-E3 — forum category labels render correctly in every eligible locale 
     await expect(
       main.getByRole('button', { name: expected.help })
     ).toBeVisible({ timeout: 20_000 });
+    // Newsletter is archived (alkem-io/client-web#10580, #10932; server-go
+    // #364/#369): the forum must not list it, in any locale.
     await expect(
       main.getByRole('button', { name: expected.newsletter })
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       main.getByRole('button', { name: expected.tipsAndTricks })
     ).toBeVisible();
