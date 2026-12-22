@@ -12,6 +12,8 @@ export const PhoenixErrorCode = {
   NOT_FOUND: 'NOT_FOUND',
   FORBIDDEN: 'FORBIDDEN',
   CONFLICT: 'CONFLICT',
+  /** `createSpace` with a handle another space under the same parent holds (server-go#371). */
+  HANDLE_TAKEN: 'HANDLE_TAKEN',
   VALIDATION: 'VALIDATION',
   UNAVAILABLE: 'UNAVAILABLE',
   ENTITLEMENT: 'ENTITLEMENT',
