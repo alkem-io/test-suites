@@ -46,7 +46,7 @@ import {
   type GraphqlResult,
   type RequestsQuery,
 } from '@alkemio/tests-lib';
-import { parkActor } from '@alkemio/tests-lib/domain/organizations';
+import { parkActor, ParkMode } from '@alkemio/tests-lib/domain/organizations';
 import { must } from '../helpers/lib-actor.helper';
 import {
   addOrganizationAssociate,
@@ -346,7 +346,7 @@ baseTest.describe('US7-AS5 — account deletion and organization deletion both c
         );
       expect(await pendingIds()).toContain(orgDeleteApplicationId);
 
-      must(await parkActor(orgToDelete.id, TestUser.GLOBAL_ADMIN), 'delete the organization');
+      must(await parkActor(orgToDelete.id, TestUser.GLOBAL_ADMIN, ParkMode.SCRUB), 'delete the organization');
       extraOrganizations.splice(extraOrganizations.indexOf(orgToDelete), 1); // already gone
 
       expect(await pendingIds()).not.toContain(orgDeleteApplicationId);

@@ -77,8 +77,8 @@ _Open questions per owner: Product Lead 0 · Technical Lead 10 · Quality Lead 7
 | COM-52 | A direct chat with a user needs that user to allow messages (on by default), checked again on every message; virtual contributors need no consent. | — | As a registered user, I want to turn off messages, so that nobody can reach me by chat when I don’t want that. | — | Spec 006; spec 099 US4; Product, 2026-11-20 (F7): stays as today, preventing the choice in the picker is a wish |
 | COM-53 | A group chat has its creator plus at least one other member, 100 at most, with an optional name and picture; invitees who turned messages off are left out silently. | Groups are separate conversations, and the cap of 100 keeps notifications in proportion (040). | As a registered user who turned messages off, I want not to be added to groups, so that my choice is respected (099 US3). As a group creator, I want a group only when someone can join, so that I don’t end up talking to nobody (099 US6). | — | Spec 040; spec 099 US3, US6; Product, 2026-11-20 (F7): stays as today, preventing the choice in the picker is a wish |
 | COM-54 | Only its members can see, read and list a chat. | Chat is only useful if people trust that private conversations stay private. | As a registered user in a chat, I want to see who is in it and find all my chats in one list, so that I know who I’m talking to (040 US1/US6). | Membership is the only credential: the policy is rebuilt from the membership rows (027 FR-001; 040 FR-004/008). | Spec 027 FR-001; spec 040 FR-004/008 |
-| COM-55 | Any member renames a group or changes its picture; a direct chat cannot be renamed. | — | As a registered user in a group chat, I want to rename it or change its picture myself, so that I don’t need its creator for that (040 FR-021/023). | Changes persist through the inbound `room.updated` Matrix event, not the mutation (040 FR-019/021). | Spec 040 FR-021/023; Product, 2026-11-20 (Q-COM-55): stays as today until group admins exist |
-| COM-56 | Any member adds people to a group, up to 100 members; someone who turned messages off cannot be added. | Same consent and cap as when a group is created (COM-53). Direct conversations keep a fixed membership (040 FR-003). | As a registered user in a group chat, I want to add people, so that the right people are in the conversation (040 US3). | Membership follows Matrix — mutations only send RPCs; the inbound event persists the row and re-applies the policy (040 FR-003/019). | Spec 040 FR-003, US3; Product, 2026-11-20 (F7): stays as today, preventing the choice in the picker is a wish |
+| COM-55 | Any member renames a group or changes its picture; a direct chat cannot be renamed. **(open: Q-COM-56)** | — | As a registered user in a group chat, I want to rename it or change its picture myself, so that I don’t need its creator for that (040 FR-021/023). | Changes persist through the inbound `room.updated` Matrix event, not the mutation (040 FR-019/021). | Spec 040 FR-021/023; Product, 2026-11-20 (Q-COM-55): stays as today until group admins exist |
+| COM-56 | Any member adds people to a group, up to 100 members; someone who turned messages off cannot be added. **(open: Q-COM-56)** | Same consent and cap as when a group is created (COM-53). Direct conversations keep a fixed membership (040 FR-003). | As a registered user in a group chat, I want to add people, so that the right people are in the conversation (040 US3). | Membership follows Matrix — mutations only send RPCs; the inbound event persists the row and re-applies the policy (040 FR-003/019). | Spec 040 FR-003, US3; Product, 2026-11-20 (F7): stays as today, preventing the choice in the picker is a wish |
 | COM-57 | Any member removes another member or leaves; the removed person loses all access at once, even when Matrix fails. **(open: F16)** | Removing someone must really revoke their access, even when Matrix fails (#6329, #6573). | As a registered user in a group chat, I want to be able to leave at any time, so that I’m never stuck in a conversation (040 US3). | The policy is rebuilt before MEMBER_REMOVED is published; when the adapter refuses, the removal is completed locally (040 FR-019; #6573). | Server #6329, #6573; spec 040 FR-019 |
 | COM-58 | A group lives on with one member; when the last member leaves, the chat is deleted. | History isn’t lost while someone is still in the group (040 FR-009). | As the last member of a group chat, I want to keep the chat, so that its history isn’t lost and I can add others. | Delete first, then notify (`message.inbox.service.ts:567-577`). | Spec 040 FR-009 |
 | COM-59 | Nobody deletes a chat outright. | — | — | — (040 FR-018 names delete for the mutation; nothing says who should hold it) | Product, Nov 2026 (was F4) |
@@ -139,14 +139,14 @@ _Y = may · N = refused · – = does not apply. Conditions are footnotes under 
 |---|---|---|---|---|
 | W13 | Start a chat | Y⁹ | – | N |
 | W14 | Read and send in a chat | N | Y | N |
-| W15 | Rename a group, add or remove a member, leave | N | Y¹⁰ | N |
+| W15 | Rename a group, add or remove a member, leave **(open: Q-COM-56)** | N | Y¹⁰ | N |
 | W16 | Delete a chat outright | N | N | N |
 | W17a | Message a user by chat | Y⁹ | – | N |
 | W17b | Contact a user by email | Y¹¹ | – | N |
 | W17c | Contact an organisation | Y | – | N |
 | W17d | Contact a community's leads | Y | – | N |
 
-No platform role adds a right here: a platform admin who is not a member of a chat cannot read it, Platform Content Full Access included. ⁹ Only if the recipient allows messages (on by default, COM-52); see F7. ¹⁰ Temporary: there are no group admins yet (COM-55). ¹¹ Only if the recipient allows contact by email (off by default, COM-64).
+No platform role adds a right here: a platform admin who is not a member of a chat cannot read it, Platform Content Full Access included. ⁹ Only if the recipient allows messages (on by default, COM-52); see F7. ¹⁰ Temporary: written when there were no group admins (COM-55). The new server has them and refuses a plain member; who may do this is open (Q-COM-56). Leaving is not in question. ¹¹ Only if the recipient allows contact by email (off by default, COM-64).
 
 ### Behind the scenes
 
@@ -163,9 +163,13 @@ _One section per role, so each owner reads only their own part. **To answer** li
 
 ### Product Lead
 
-[Product Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Strategy/Sub-circles/Product/Roles/Product%20Lead.md) · Strategy › Product (Simone); Denise decides on her behalf · 0 to answer
+[Product Lead](https://github.com/alkem-io/organisation/blob/develop/vault/Model/Alkemio/Sub-circles/Strategy/Sub-circles/Product/Roles/Product%20Lead.md) · Strategy › Product (Simone); Denise decides on her behalf · 1 to answer
 
-Nothing to answer: every Product Lead question is decided (see Decided).
+**To answer**
+
+| ID | Area | Type | Question | Owner | Proposed answer | State |
+|---|---|---|---|---|---|---|
+| Q-COM-56 | Chat | rule change | The new server has group admins and refuses a plain member who adds people to a group (403; seen on acceptance 2026-12-21, server-go v1.5.0), renames it or removes a member (client-web#10902, production 2026-12-17). The rules here say any member does all three (COM-55, COM-56, COM-57), and ruling Q-COM-55 of 2026-11-20 said this is revisited when group admins exist. Who adds people, renames and removes in a group chat: only its admins, or any member? And who becomes admin of a group: its creator only? | Product Lead | — | open |
 
 ### Technical Lead
 

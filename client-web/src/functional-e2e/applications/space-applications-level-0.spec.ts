@@ -2,7 +2,7 @@
 // seed: client-web/src/functional-e2e/applications/seed-applications.spec.ts
 
 import { test, expect, Page, Locator } from '@playwright/test';
-import { TestUser, TestUserManager } from '@alkemio/tests-lib';
+import { RequestState, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { loginViaCrd } from '../helpers/login.helper';
 // The shared notification-settings helper is not ported yet; the area-local one is a documented no-op.
 import {
@@ -407,8 +407,11 @@ test.describe('Level 0 Space - Applications', () => {
       // ends archived; a plain Reject (2.1) sends REJECT only. The row leaves
       // the pending list either way, so only the state tells the two apart.
       await expect
-        .poll(() => applicationStates(roleSetId))
+        .poll(() => applicationStates(roleSetId, RequestState.Archived))
         .toEqual(['archived']);
+      // An archived application is closed: it has left the default list
+      // (server-go#204, v1.5.0), so nothing is left there for this role set.
+      expect(await applicationStates(roleSetId)).toEqual([]);
 
       // The applicant's bell shows this Space's entry (opened again until it has arrived).
       await expectApplicantNotified(nonSpaceMemberPage, 'declined', baseScenario.space.about.profile.displayName);

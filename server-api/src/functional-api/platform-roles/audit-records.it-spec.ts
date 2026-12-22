@@ -58,12 +58,8 @@ describe('AR1.grant-revoke-recorded', () => {
     for (const record of afterRevoke) expect(record.outcome).toBe('committed');
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop d455e66): the record does not name the authorizing role. FR-025: "the
-  // audit record MUST attribute an action to the precise role that authorized it, as a first-class, queryable field
-  // of the record". Every platform_role_assignment record has initiatorRole "" (915 of 915 in the local database on
-  // that date, read-only query on audit_entry), whether a Roles Admin or a Users Admin made the change.
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('positive: the record of a grant and of a revoke names the role that authorized it', async () => {
+  // FR-025: the record names the authorizing role as a first-class field (server-go#210).
+  test('positive: the record of a grant and of a revoke names the role that authorized it', async () => {
     const operator = await platformUser('pr-ar1-role', Role.ROLES_ADMIN);
     const subject = await plainUser('pr-ar1-attributed');
     expect((await setPlatformRoles(subject.id, [Role.SUPPORT], operator.actor)).error).toBeUndefined();
@@ -71,8 +67,7 @@ describe('AR1.grant-revoke-recorded', () => {
 
     const records = await assignmentsOf(subject.id);
     expect(records).toHaveLength(2);
-    // 027 data-model §6 names the value `platform_roles_admin`; any spelling of that role is accepted here.
-    for (const record of records) expect(record.initiatorRole).toMatch(/roles[-_]admin/i);
+    for (const record of records) expect(record.initiatorRole).toBe('platform_roles_admin');
   });
 
   test('positive: a Feature role given by a Users Admin is recorded with the Users Admin as operator', async () => {
@@ -120,14 +115,8 @@ describe('AR1.grant-revoke-recorded', () => {
 });
 
 describe('AR2.self-affecting-predicate', () => {
-  // PHOENIX GAP (seen 2026-12-08 on develop d455e66): a refused role change is not recorded at all. FR-015: the
-  // rejection "MUST be written to the audit trail as a rejected attempt (FR-018a), so a blocked self-grant is as
-  // visible as a successful one". The self-grant below is refused (FORBIDDEN) and the operator's trail is unchanged;
-  // the same holds for a Users Admin granting a Platform role (NOT_FOUND, no record) and for Audit Reader + another
-  // Platform role (VALIDATION, no record). In the local database on that date all 915 platform_role_assignment
-  // records have outcome "committed" (read-only query on audit_entry) — after a day of refused attempts by this suite.
-  // Issue: alkem-io/server-go#210 (filed 2026-12-15).
-  test.skip('positive: a rejected self-grant is returned by initiator = subject', async () => {
+  // FR-015 / FR-018a: a refused self-grant is recorded as a refused attempt on the operator (server-go#210).
+  test('positive: a rejected self-grant is returned by initiator = subject', async () => {
     const operator = await platformUser('pr-ar2-self', Role.ROLES_ADMIN);
     expect(await selfAffecting(operator.id)).toEqual([]);
 

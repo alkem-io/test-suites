@@ -19,6 +19,7 @@ import {
   ParkMode,
   PlatformRole,
   readRequests,
+  RequestState,
   TestUser,
   UniqueIDGenerator,
   type GraphqlActor,
@@ -91,7 +92,8 @@ describe('Virtual Contributor', () => {
     const removedVc = vc.data!.createAgent.node.id;
     const sent = (await invite(spaceId, { actors: [removedVc] }, host.actor)).data!.invite[0];
     expect(sent.outcome).toBe('SENT');
-    const requests = async () => (await readRequests({ resource: spaceId }, host.actor)).data!.requests.edges.map(e => e.node);
+    const requests = async (state?: RequestState) =>
+      (await readRequests({ resource: spaceId, state }, host.actor)).data!.requests.edges.map(e => e.node);
     const open = async () => (await requests()).filter(r => r.state === 'INVITED');
     expect((await open()).map(r => ({ id: r.id, actor: r.actor?.id }))).toEqual([{ id: sent.request!.id, actor: removedVc }]);
 
@@ -105,7 +107,9 @@ describe('Virtual Contributor', () => {
     // The contributor is gone, and the space lists no open invitation: for it or for anybody (it was the only one).
     expect(await agentAs(removedVc, host.actor)).toBeNull();
     await expect.poll(open, { timeout: 15_000 }).toEqual([]);
-    const closed = (await requests()).find(r => r.id === sent.request!.id);
+    // A cancelled request is left out of the default list (server-go#204) and is read by naming its state.
+    expect((await requests()).map(r => r.id)).not.toContain(sent.request!.id);
+    const closed = (await requests(RequestState.Cancelled)).find(r => r.id === sent.request!.id);
     expect(closed).toMatchObject({ state: 'CANCELLED', actor: null, availableEvents: [] });
   });
 });

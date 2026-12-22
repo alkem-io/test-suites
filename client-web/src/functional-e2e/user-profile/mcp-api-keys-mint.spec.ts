@@ -106,8 +106,19 @@ test.describe(
 
     test('US1-AS4a: the reveal panel is keyboard/screen-reader accessible', async ({
       page,
+      browserName,
     }) => {
       const keyName = uniqueName('A11y Key');
+      // The case is about the announcement after a copy, so the copy itself
+      // must be allowed: headless Chromium refuses clipboard writes on a
+      // local http origin unless the permission is granted, and the panel
+      // then announces nothing. Only Chromium knows these permission names
+      // (Firefox and WebKit reject the call); there the case runs as before.
+      if (browserName === 'chromium') {
+        await page
+          .context()
+          .grantPermissions(['clipboard-read', 'clipboard-write']);
+      }
 
       await page.getByRole('button', { name: 'Create API key' }).click();
       await createDialog(page).getByLabel('Name', { exact: true }).fill(keyName);
