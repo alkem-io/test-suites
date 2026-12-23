@@ -27,17 +27,26 @@ describe('A re-added member stays joined after a reload (server-go#391)', () => 
     cMatrixId = await matrixUserId(C.id);
   });
 
+  const rooms: string[] = [];
   const setupGroup = async (label: string) => {
     const res = await createConversation(as(A), [B.id, C.id], { isDirect: false, name: `${label} ${runId}` });
     expect(res.status).toBe(200);
+    rooms.push(res.body.room_id);
     return res.body.room_id as string;
   };
+
+  // The shared teardown removes Spaces, not rooms: every member leaves each room this file made. A member who is
+  // already out is answered with a refusal, which is fine here.
+  afterAll(async () => {
+    for (const roomId of rooms) for (const user of [C, B, A]) await leaveConversation(as(user), roomId).catch(() => undefined);
+  });
 
   const isMemberEventOfC = (e: MatrixEvent) => e.type === 'm.room.member' && e.state_key === cMatrixId;
 
   /** C's member events in the room's history as B reads it, oldest first. */
   const memberEventsOfC = async (roomId: string) =>
-    (await clientFor(as(B)).messages(roomId, 50)).filter(isMemberEventOfC).sort((x, y) => x.origin_server_ts - y.origin_server_ts);
+    // `messages` answers newest first; reversed it is the server's own order, with no tie on equal timestamps.
+    (await clientFor(as(B)).messages(roomId, 50)).reverse().filter(isMemberEventOfC);
 
   const waitForMembershipOfC = (roomId: string, membership: string, count: number) =>
     pollUntil(
@@ -112,7 +121,8 @@ describe('A re-added member stays joined after a reload (server-go#391)', () => 
 
     test(`RA-6 (${row}) — adding a member who is already joined records no second join`, async () => {
       const joinsBefore = (await memberEventsOfC(roomId)).filter(e => e.content.membership === 'join').length;
-      await addConversationMember(as(A), roomId, C.id);
+      // Accepted, not refused: the member is already in, and the add changes nothing.
+      expect((await addConversationMember(as(A), roomId, C.id)).status).toBe(200);
       // Something to wait on that comes after the second add: a message by A, read by B.
       const marker = `RA6-${row}-${runId}`;
       await clientFor(as(A)).sendMessage(roomId, marker);
