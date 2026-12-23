@@ -516,13 +516,14 @@ describe('US4 — Lifecycle + authorization edges', () => {
     expect(live.data?.addReactionToCallout.reactionsSummary?.total).toBe(1);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a template callout takes a reaction from anyone who may
+  // FIXED DEFECT (seen 2026-12-08 on develop 78226a9): a template callout takes a reaction from anyone who may
   // contribute to it. Sent `react(post: <the post inside a POST template>, emoji: "heart")` as the platform admin:
   // answered `reactions: { total: 1, emojis: ["heart"] }`. The rule (TPL-13; legacy "Reactions are not allowed on
   // template Callouts"): refused whatever the reactor's CONTRIBUTE privilege, by the same lifecycle guard that refuses
   // a reaction on a draft — which answers VALIDATION to the same admin (the control below).
   // Issue: alkem-io/server-go#175.
-  test.skip('US4-AS2 — template callout rejects react (lifecycle guard)', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('US4-AS2 — template callout rejects react (lifecycle guard)', async () => {
     const { bodyId } = await templateCallout('guard');
     // Control: the guard on a draft, for the same reactor.
     const draft = await addReactionToCallout(draftCalloutId, 'heart', TestUser.GLOBAL_ADMIN);
@@ -530,7 +531,9 @@ describe('US4 — Lifecycle + authorization edges', () => {
 
     const res = await addReactionToCallout(bodyId, 'heart', TestUser.GLOBAL_ADMIN);
 
-    expect(res.error?.errors[0]?.code).toBe(PhoenixErrorCode.VALIDATION);
+    // The fix refuses with FORBIDDEN, where a draft answers VALIDATION. No ruling names the code, so either counts,
+    // as for the Form and the poll inside a template (templates/space/space-templates-poll-form.it-spec.ts).
+    expect([PhoenixErrorCode.FORBIDDEN, PhoenixErrorCode.VALIDATION]).toContain(res.error?.errors[0]?.code);
     expect((await getCalloutReactionsSummary(bodyId, TestUser.GLOBAL_ADMIN)).data?.lookup?.callout?.reactionsSummary?.total).toBe(0);
   });
 

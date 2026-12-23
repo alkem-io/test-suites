@@ -118,12 +118,13 @@ describe('Deleting an organisation (CM-36)', () => {
 
     // CM-36: "deleted by its own admin or owner".
     // PRODUCT RULING P1 (confirmed 2026-12-14): its admin may.
-    // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9; first seen by probe the same day): the
+    // FIXED DEFECT against the ruling (seen 2026-12-08 on develop 78226a9; first seen by probe the same day): the
     // organisation's admin is refused (FORBIDDEN, SCRUB and KEPT). FC-I3 names the "organization owner" where it
     // limits the mode, but no row takes the right from the admin; and since a new organisation's creator is an admin
     // and never an owner (FC-D02a), a person who creates an organisation cannot delete it until an owner is appointed.
     // Issue: alkem-io/server-go#166 (filed 2026-12-14).
-    test.skip('the admin of the organisation deletes it', async () => {
+    // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+    test('the admin of the organisation deletes it', async () => {
       const org = await newOrganization();
 
       const res = await parkActor(org.id, ParkMode.Scrub, org.admin.actor);

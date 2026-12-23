@@ -419,14 +419,15 @@ adminFixture.test.describe(
     // scenario. A fresh, unauthenticated `browser.newContext()` keeps it
     // signed-out despite running alongside the admin-session tests above —
     // the same pattern as us2-nothing-else-changes.spec.ts's AS2a.
-    // PHOENIX DEFECT (2026-12-07, local stack, phoenix 78226a92): a signed-out visitor is served no card to
+    // FIXED DEFECT (server-go#172, closed): the case was switched on 2026-12-23 and passes on server-go v1.6.0.
+    // What was seen on 2026-12-07 (local stack, phoenix 78226a92): a signed-out visitor is served no card to
     // open a menu on. On this PUBLIC space the cookie-less read `post(id) { content { ... on
     // ContributorsContent { counts { type count } contributorDetails(actorType: "user") { … } } } }` answers
     // `counts: null, contributors: null, contributorDetails: null` (the fields need READ_USERS), where spec 077
     // D-AUTH has anonymous visitors of public spaces see the cards and merely not message. The region renders
     // empty, so the walk stops at the People segment (run c31). Record: contributors-port-notes.md, D3.
-    adminFixture.test.skip(
-      'US3-AS5 A signed-out visitor never sees Message on any card (PHOENIX DEFECT: a signed-out visitor of a public space is served no contributors at all)',
+    adminFixture.test(
+      'US3-AS5 A signed-out visitor never sees Message on any card',
       async ({ browser }) => {
         adminFixture.test.setTimeout(30_000);
         const context = await browser.newContext();

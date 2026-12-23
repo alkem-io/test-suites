@@ -17,19 +17,18 @@
  * Not on Phoenix, kept as skipped cases with the rule as their body:
  *  - a refusal for want of the privilege is not recorded (product decision OD-1); a refusal by an assignment rule is
  *    recorded (server-go#210), but R2's waits on the holder-kind ruling below;
- *  - the service-profile marker cannot be written (PHOENIX DEFECT, see NO_SERVICE_PROFILE in rules.support.ts);
  *  - an organisation is accepted as the holder of a Platform role (signed change FC-ANY-ACTOR-ANY-CREDENTIAL, which
  *    contradicts 027 FR-002 — needs a ruling; what 027 protects, that nobody in the organisation gains anything, is
  *    proven in organization-inheritance.it-spec.ts O2).
  */
-import { errorCode, PhoenixErrorCode, PlatformRole, readRolePolicies, readSpace, readPlatformConfig, setPlatformRoles, setSetting, TestUserManager } from '@alkemio/tests-lib';
+import { deleteSpace, errorCode, execute, PhoenixErrorCode, PlatformRole, readRolePolicies, readPlatformConfig, setPlatformRoles, setSetting, TestUserManager } from '@alkemio/tests-lib';
 import { newOrganization, type Org } from '../../roleset/_support/organizations';
 import { newSpace } from '../../journey/conversion/move.support';
-import { ADMIN, accessOf, expectNotAllowed, expectRefusalRecorded, FEATURE_ROLES, holder, isListed, NO_SERVICE_PROFILE, ok, PLATFORM_FAMILY, rolesOf, setOneRole, subject, type Subject } from './rules.support';
+import { ADMIN, accessOf, expectNotAllowed, expectRefusalRecorded, FEATURE_ROLES, holder, isListed, ok, PLATFORM_FAMILY, rolesOf, setOneRole, subject, type Subject } from './rules.support';
 
 const { ROLES_ADMIN, USERS_ADMIN, AUDIT_READER, SPACES_READER, SUPPORT } = PlatformRole;
 const EXCLUDED_BY_AUDIT_READER = PLATFORM_FAMILY.filter(role => role !== AUDIT_READER);
-/** The eight a person can hold; Spaces Reader needs a marked service account (NO_SERVICE_PROFILE). */
+/** The eight a person can hold; Spaces Reader needs a marked service account. */
 const HOLDABLE_BESIDE = EXCLUDED_BY_AUDIT_READER.filter(role => role !== SPACES_READER);
 
 let rolesAdmin: Subject;
@@ -134,18 +133,35 @@ describe('R2.holder-kind', () => {
 });
 
 describe('R3.spaces-reader-service-account', () => {
-  // PHOENIX DEFECT: NO_SERVICE_PROFILE (rules.support.ts) — no account can be marked, so nobody can hold the role.
-  test.skip(`positive: a service account is granted Spaces Reader and reads a private space (${NO_SERVICE_PROFILE})`, async () => {
+  // FIXED DEFECT (server-go#304): no account could be marked, so nobody could hold the role.
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('positive: a service account is granted Spaces Reader and reads a private space', async () => {
     const service = await subject('r3-service');
-    const space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId });
-    // Control: without the role the private space is closed to it.
-    expect((await readSpace(space.id, service.actor)).data?.node ?? null).toBeNull();
-    ok(await setSetting(service.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
+    const space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId }, 'RESTRICTED');
+    // setupTests.ts deletes nothing for platform-roles files, so the case removes its own Space.
+    try {
+      // A private space still shows its face to anybody (READ_META), so "reads it" is the READ privilege on it — the
+      // same oracle as roles/private-space-read.it-spec.ts.
+      const privilegesOnSpace = async () => {
+        const res = await execute<{ node: { can: { privileges: string[] } } | null }, { id: string }>(
+          'query($id: UUID!) { node(id: $id) { ... on Space { can { privileges } } } }',
+          { id: space.id },
+          service.actor
+        );
+        expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+        return res.data?.node?.can.privileges ?? [];
+      };
+      // Control: without the role the private space is closed to it.
+      expect(await privilegesOnSpace()).not.toContain('READ');
+      ok(await setSetting(service.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
 
-    expect((await setPlatformRoles(service.id, [SPACES_READER], rolesAdmin.actor)).error).toBeUndefined();
+      expect((await setPlatformRoles(service.id, [SPACES_READER], rolesAdmin.actor)).error).toBeUndefined();
 
-    expect(await rolesOf(service.actor)).toEqual([SPACES_READER]);
-    expect((await readSpace(space.id, service.actor)).data?.node).toMatchObject({ id: space.id });
+      expect(await rolesOf(service.actor)).toEqual([SPACES_READER]);
+      expect(await privilegesOnSpace()).toContain('READ');
+    } finally {
+      await deleteSpace(space.id, ADMIN).catch(() => undefined);
+    }
   });
 
   test('negative: a human target — refused by rule 3, not a holder', async () => {
@@ -200,8 +216,9 @@ describe('R4.audit-reader-exclusion', () => {
     expect(await isListed(AUDIT_READER, other)).toBe(false);
   };
   test.each(HOLDABLE_BESIDE)('negative: direction 1 — a %s holder is refused Audit Reader, state unchanged', direction1);
-  // PHOENIX DEFECT: NO_SERVICE_PROFILE — nobody can hold Spaces Reader, so there is no holder to refuse.
-  test.skip(`negative: direction 1 — a ${SPACES_READER} holder is refused Audit Reader, state unchanged`, async () => {
+  // FIXED DEFECT (server-go#304): nobody could hold Spaces Reader, so there was no holder to refuse.
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test(`negative: direction 1 — a ${SPACES_READER} holder is refused Audit Reader, state unchanged`, async () => {
     ok(await setSetting(other.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
     await direction1(SPACES_READER);
   });
@@ -219,9 +236,10 @@ describe('R4.audit-reader-exclusion', () => {
   // The control of both directions is the positive above: the same Roles Admin does add a role beside Audit Reader
   // when that role is a Feature role, and (direction 1) each held role was given to this very person.
   test.each(HOLDABLE_BESIDE)('negative: direction 2 — an Audit Reader is refused %s, state unchanged', direction2);
-  // PHOENIX DEFECT: NO_SERVICE_PROFILE — a person is refused Spaces Reader by rule 3 with the same VALIDATION, so
+  // FIXED DEFECT (server-go#304): a person is refused Spaces Reader by rule 3 with the same VALIDATION, so
   // without a marked account the refusal cannot be told from rule 4's.
-  test.skip(`negative: direction 2 — an Audit Reader is refused ${SPACES_READER}, state unchanged`, async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test(`negative: direction 2 — an Audit Reader is refused ${SPACES_READER}, state unchanged`, async () => {
     ok(await setSetting(reader.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
     await direction2(SPACES_READER);
   });

@@ -5,7 +5,7 @@
  * and core captures the identity (`createUser` in user.request.params.ts drives that). Input validation (address,
  * names) is therefore Kratos's registration form; the display name is derived by core as "<first> <last>".
  */
-import { deleteIdentity, listActors, loginWithPasswordOnce, registerVerifiedIdentity, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { deleteIdentity, listActors, loginWithPasswordOnce, parkActor, ParkMode, registerVerifiedIdentity, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createUser, createUserDataOrFail, getUserData } from './user.request.params';
 
 describe('Create User', () => {
@@ -18,18 +18,25 @@ describe('Create User', () => {
     expect(user.handle).toBeTruthy();
   });
 
-  // PHOENIX DEFECT (server-go#164; seen 2026-12-15 on develop 56a32a3): a user who has just verified the address can
+  // FIXED DEFECT (server-go#164; seen 2026-12-15 on develop 56a32a3): a user who has just verified the address can
   // be refused at the first sign-in ("Sign-in could not be completed", /login?app_signin=failed), because the platform
   // has not taken the new identity over yet. It passes on an idle stack and fails in waves under load (27 of 501 new
   // users during a four-worker run), so it is skipped, not left to flake. Every other test gets its new users through
   // registerTestUser, which waits this refusal out.
-  test.skip('a newly verified user is signed in at the first attempt', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('a newly verified user is signed in at the first attempt', async () => {
     const email = `firstsignin${UniqueIDGenerator.getID()}@alkem.io`;
     const identity = await registerVerifiedIdentity(email, { first: 'First', last: 'SignIn' });
     try {
       const session = await loginWithPasswordOnce(email);
       expect(session.cookieHeader).toBeTruthy();
     } finally {
+      // This user does not come from registerTestUser, so nothing else removes it: take the platform user out as
+      // well as the identity, whether the sign-in worked or not.
+      const listed = await listActors({ email }, TestUser.GLOBAL_ADMIN).catch(() => undefined);
+      for (const edge of listed?.data?.actors.edges ?? []) {
+        await parkActor(edge.node.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN).catch(() => undefined);
+      }
       await deleteIdentity(identity!.identityId).catch(() => undefined);
     }
   });
