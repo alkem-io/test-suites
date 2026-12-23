@@ -201,9 +201,10 @@ describe('An open invitation and the e-mail domain rule', () => {
   // left outside with the invitation open (wanted) or made an associate by the domain rule while the invitation still
   // reads INVITED. Three runs in a row gave pass, fail, pass — so the case is skipped, not left to flake.
   // Issue: alkem-io/server-go#207 (filed 2026-12-15) is fixed: the domain rule now always runs (control below).
-  // PHOENIX DEFECT, no issue yet (seen 2026-12-23 on server-go v1.6.0, two runs of two): with the rule always running,
-  // the invited user is made an associate at registration while the invitation still reads INVITED. Before the fix
-  // this happened by timing; now it happens every time.
+  // PHOENIX DEFECT (seen 2026-12-23 on server-go v1.6.0, six runs of six): with the rule always running, the invited
+  // user is made an associate at registration while the invitation still reads INVITED. Before the fix this happened
+  // by timing; now it happens every time. Declining the invitation afterwards leaves the user an associate.
+  // Issue: alkem-io/server-go#396 (filed 2026-12-23).
   test.skip('an invited address on the organisation\'s domain registers: the invitation is converted and waits for an answer', async () => {
     const { org, domain } = await verifiedOrgWithDomainJoin();
     const email = newEmail(domain);
