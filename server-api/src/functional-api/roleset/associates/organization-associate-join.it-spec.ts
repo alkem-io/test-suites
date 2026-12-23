@@ -112,14 +112,15 @@ describe('Organization live join door (US4)', () => {
     expect(await doorFor(org, user)).toEqual({ join: false, apply: false });
   });
 
-  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9, again 2026-12-14 on develop 3f4861a): a user registered with
+  // FIXED DEFECT (seen 2026-12-07 on develop 78226a9, again 2026-12-14 on develop 3f4861a): a user registered with
   // a verified address at the domain of a verified organisation with the switch on is still no associate 20 s later
   // (roles `[]`). The domain rule runs only while the "registered" event is handled (InvitationClaimConsumer) and
   // only if the address is already verified at that moment; verified a moment later, the user is never joined.
   // 062 US4-AS5, CM-10 and Phoenix's own FC-D37 (signed) say registration applies the rule. The same defect keeps
   // 'assign new user to organization,domain setting enabled' in organization-settings.it-spec.ts skipped.
   // Issue: alkem-io/server-go#207 (filed 2026-12-15).
-  test.skip('US4-AS5: a fresh registration with a matching domain auto-joins (registration path, unchanged)', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('US4-AS5: a fresh registration with a matching domain auto-joins (registration path, unchanged)', async () => {
     const domain = newDomain();
     const org = await organizationAt(domain);
 

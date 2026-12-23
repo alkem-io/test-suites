@@ -288,11 +288,12 @@ describe('Update space platform settings', () => {
       });
 
       // PRODUCT RULING P27 (provisional, 2026-12-09): the host reads "only its About and its licence".
-      // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
+      // FIXED DEFECT against the ruling (seen 2026-12-08 on develop 78226a9): the host of the account reads nothing of their
       // archived space — `node` is null, as for any member. JRN-34 keeps the licence and the About for the account
       // admin (legacy `space.service.authorization.ts:884-992`); no row in functional-changes.md changes that.
       // Issue: alkem-io/server-go#173 (filed 2026-12-14). Re-checked 2026-12-14 on develop 3f4861a: still `node: null` for the host.
-      test.skip('User role: "account admin" (the host), reads the licence and the About only', async () => {
+      // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+      test('User role: "account admin" (the host), reads the licence and the About only', async () => {
         expect(await privilegesOf(root.id, host.actor)).toEqual(sorted('READ_LICENSE', 'READ_META'));
       });
 

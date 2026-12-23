@@ -93,6 +93,9 @@ describe('Orphan-free deletion - spaces (server#6614)', () => {
   // phoenix specs/025-space-deletion FR-006 "delete file rows ... while retaining all blob bytes") remove the file
   // with the space. No FC row keeps a deleted space's files served.
   // Issue: alkem-io/server-go#239 (filed 2026-12-15; product ruling of 2026-12-15: file).
+  // The issue was closed as "not planned" on 2026-12-17 by the technical lead: the uploader keeps the download of
+  // their own file until deleted content is purged. NEEDS A RULING: that answer contradicts the product ruling of
+  // 2026-12-15. Switched on 2026-12-23 on server-go v1.6.0: still 200 for the uploader, so it stays skipped.
   test.skip('SD-2 - deleting a space whose bucket holds a document succeeds and removes the document policy and file', async () => {
     const space = await dedicatedSpace();
     const callout = await createCallout(space.id, { displayName: tag('doc-callout') }, ADMIN);

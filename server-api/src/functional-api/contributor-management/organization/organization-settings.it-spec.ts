@@ -134,14 +134,15 @@ describe('Organization settings', () => {
   });
 
   describe('Verified organization - domain match', () => {
-    // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): the domain rule is applied only while the
+    // FIXED DEFECT (seen 2026-12-07 on develop 78226a9): the domain rule is applied only while the
     // "registered" event is handled, and only if the address is already verified at that moment. The events are sent
     // out once a second; when the address is verified after the tick that carried "registered", the user is never
     // joined (the "verified" event converts invitations but does not join). Outbox rows of 2026-12-07 show both
     // orders within one run, so this case passes or fails by timing. CM-10 and Phoenix's own FC-D37 say registration
     // applies the rule.
     // Issue: alkem-io/server-go#207 (filed 2026-12-15).
-    test.skip('assign new user to organization,domain setting enabled', async () => {
+    // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+    test('assign new user to organization,domain setting enabled', async () => {
       const domain = `${uid()}.test`;
       const organizationId = await newOrganization(domain);
       await verify(organizationId);

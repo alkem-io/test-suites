@@ -201,10 +201,11 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
   });
 
   // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open; "keep their open or closed state" was not chosen.
-  // PHOENIX DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
+  // FIXED DEFECT against the ruling (seen 2026-12-08 on develop 78226a9, when the old rule R25 was asserted and
   // passed): the template's copy of a CLOSED Form is CLOSED — its policy reads `accept_new: false`.
   // Issue: alkem-io/server-go#294 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
-  test.skip('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('the template content space holds the Form OPEN, though the source Form was CLOSED', async () => {
     const { closedForm } = await fixturePosts(template.body.id);
 
     expect(formShape(sourcePosts[names.closedForm]).policy.accept_new).toBe(false);
@@ -221,14 +222,15 @@ describe('R25 — a space template keeps Poll and Form definitions only (FR-027)
 });
 
 describe('R25 — a Form inside a template content space never accepts responses (US5-AS6, FR-027b)', () => {
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a Form inside a template accepts a response. Sent
+  // FIXED DEFECT (seen 2026-12-08 on develop 78226a9): a Form inside a template accepts a response. Sent
   // `createPost(parent: <the Form in the template's content space>, form_response blueprint)` as the platform admin:
   // answered with the new response post, and the template Form then reads `responseCount: 1`. The rule (TPL-13,
   // FR-027b; legacy code FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
   // Needs a ruling: which Phoenix code the refusal carries (Phoenix has no FORM_TEMPLATE_NOT_RESPONDABLE); the case
   // accepts VALIDATION or FORBIDDEN until one is named.
   // Issue: alkem-io/server-go#175 (filed 2026-12-14).
-  test.skip('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('submitCalloutFormResponse on the template content-space Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const { form } = await fixturePosts(template.body.id);
 
     const result = await submitFormResponseRaw(form.id, answersTo(form), ADMIN, 'members');
@@ -248,12 +250,13 @@ describe('R25 — a Form inside a template content space never accepts responses
     expect(after).toHaveLength(before + 1);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a poll inside a template takes a vote. Sent
+  // FIXED DEFECT (seen 2026-12-08 on develop 78226a9): a poll inside a template takes a vote. Sent
   // `vote(post: <the OPEN poll in the template's content space>, [first option])` as the platform admin: accepted, and
   // the template poll then reads `totalVotes: 1`. The rule (TPL-13): a template keeps a poll at zero votes.
   // Needs a ruling on the refusal code, as for the Form above.
   // Issue: alkem-io/server-go#175 (filed 2026-12-14).
-  test.skip('a vote on a poll in the template content space is refused and the poll stays at zero votes', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('a vote on a poll in the template content space is refused and the poll stays at zero votes', async () => {
     const { openPoll } = await fixturePosts(template.body.id);
     expect(openPoll.content.status).toBe('OPEN');
 
@@ -294,13 +297,14 @@ describe('R25 — a Form inside a template content space never accepts responses
     expect(await responsesOf(form.id, ADMIN)).toHaveLength(0);
   });
 
-  // PHOENIX DEFECT (seen 2026-12-14 on develop 3f4861a): a Form that came into a template by a refresh takes a
+  // FIXED DEFECT (seen 2026-12-14 on develop 3f4861a): a Form that came into a template by a refresh takes a
   // response, as the captured one above does. Sent `updateTemplate(input: { id: <a space template with no Form>,
   // source: <the fixture space> })` as the platform admin: answered, and the template holds the Form. Then
   // `submitCalloutFormResponse` on that Form with valid answers: accepted, no error (the case expects VALIDATION or
   // FORBIDDEN). The rule (TPL-13; product, 2026-12-14, page entry N2): a form inside a template takes no answers.
   // Issue: alkem-io/server-go#175 (filed 2026-12-14).
-  test.skip('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('a Form brought into a template by updateTemplateFromSpace is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const form = (await postsByName(await refreshedFromSource()))[names.form];
     expect(form, 'the refreshed template holds the Form').toBeDefined();
 
@@ -344,9 +348,10 @@ describe('R25 — a subspace created from the template (US5-AS3/AS5)', () => {
   });
 
   // PRODUCT RULING P13 (confirmed 2026-12-14): forms start open, also the one that was CLOSED in the source.
-  // PHOENIX DEFECT against the ruling: the state travels with the template (see the template case above).
+  // FIXED DEFECT against the ruling: the state travels with the template (see the template case above).
   // Issue: alkem-io/server-go#294 (filed 2026-12-16; still seen on develop efbd39c, the code of v1.4.0).
-  test.skip('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('the Form of the new subspace is OPEN though the source Form was CLOSED, and takes a response', async () => {
     const { closedForm } = await fixturePosts(created.id);
 
     expect(formShape(closedForm)).toEqual(expectedFormShape(R25_FORM_QUESTIONS, REOPENED_FORM));

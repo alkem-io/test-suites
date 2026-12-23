@@ -200,7 +200,10 @@ describe('An open invitation and the e-mail domain rule', () => {
   // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9; cause in the note below): by timing, the invited user is either
   // left outside with the invitation open (wanted) or made an associate by the domain rule while the invitation still
   // reads INVITED. Three runs in a row gave pass, fail, pass — so the case is skipped, not left to flake.
-  // Issue: alkem-io/server-go#207 (filed 2026-12-15).
+  // Issue: alkem-io/server-go#207 (filed 2026-12-15) is fixed: the domain rule now always runs (control below).
+  // PHOENIX DEFECT, no issue yet (seen 2026-12-23 on server-go v1.6.0, two runs of two): with the rule always running,
+  // the invited user is made an associate at registration while the invitation still reads INVITED. Before the fix
+  // this happened by timing; now it happens every time.
   test.skip('an invited address on the organisation\'s domain registers: the invitation is converted and waits for an answer', async () => {
     const { org, domain } = await verifiedOrgWithDomainJoin();
     const email = newEmail(domain);
@@ -213,7 +216,7 @@ describe('An open invitation and the e-mail domain rule', () => {
     expect((await convertedFor(org, user)).state).toBe('INVITED');
   });
 
-  // PHOENIX DEFECT (seen 2026-12-07 on develop 78226a9): the domain rule is applied only while the
+  // FIXED DEFECT (seen 2026-12-07 on develop 78226a9): the domain rule is applied only while the
   // "registered" event is handled, and only if the address is already verified at that moment. The events are sent
   // out once a second; when the address is verified after the tick that carried "registered", the user is never
   // joined (the "verified" event converts invitations but does not join). Outbox rows of 2026-12-07 show both
@@ -222,7 +225,8 @@ describe('An open invitation and the e-mail domain rule', () => {
   // Until it is fixed the case above cannot tell "the invitation won" from "the domain rule did not run", so this
   // control is kept, skipped, next to it.
   // Issue: alkem-io/server-go#207 (filed 2026-12-15).
-  test.skip('control: an address on the same domain with no invitation is made an associate at registration', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('control: an address on the same domain with no invitation is made an associate at registration', async () => {
     const { org, domain } = await verifiedOrgWithDomainJoin();
     const user = await registerTestUser({ email: newEmail(domain) });
     await expect.poll(async () => rolesOn(org.id, user.id, org.admin.actor), { timeout: 20_000 }).toEqual(['associate']);

@@ -6,7 +6,8 @@
  * ordinary caller, so it is observed through the one thing it controls: Spaces Reader is given to a marked account
  * and refused to an unmarked one.
  *
- * PHOENIX DEFECT (seen 2026-12-08 on develop d455e66) — the whole scenario stays skipped, with the rule as its body:
+ * FIXED DEFECT (server-go#304, closed 2026-12-21): the scenario was switched on 2026-12-23 and passes on server-go
+ * v1.6.0. What was seen on 2026-12-08 on develop d455e66, kept as the record:
  * the marker is the setting `core.service_profile` (write privilege SET_SERVICE_PROFILE, which a Roles Admin's
  * `viewer.platformPrivileges` lists), but nobody can write it.
  *   setSettings(<user>, "core", "service_profile", true)                       → FORBIDDEN for a fresh Roles Admin,
@@ -27,7 +28,7 @@ const OTHER_ROLES = [...PLATFORM_FAMILY, ...FEATURE_ROLES].filter(role => role !
 
 const mark = (target: Subject, value: boolean, by: GraphqlActor) => setSetting(target.id, 'core', 'service_profile', value, by);
 
-describe.skip('S1.marker-owned-by-roles-admin', () => {
+describe('S1.marker-owned-by-roles-admin', () => {
   let rolesAdmin: Subject;
   /** Marked for the whole block; every negative tries to clear it. */
   let marked: Subject;

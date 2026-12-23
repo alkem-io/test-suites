@@ -84,13 +84,14 @@ describe('R25 — a callout template carries a Form (US5-AS1/AS2, FR-025–FR-02
 });
 
 describe('R25 — a template Form never accepts responses (US5-AS6, FR-027b)', () => {
-  // PHOENIX DEFECT (seen 2026-12-08 on develop 78226a9): a template Form accepts a response. Sent
+  // FIXED DEFECT (seen 2026-12-08 on develop 78226a9): a template Form accepts a response. Sent
   // `createPost(parent: <the template's Form>, form_response blueprint)` as the platform admin: answered with the new
   // response post, and the template Form then lists one response. The rule (TPL-13, FR-027b; legacy code
   // FORM_TEMPLATE_NOT_RESPONDABLE): refused, and the template keeps no response.
   // Needs a ruling: which Phoenix code the refusal carries; the case accepts VALIDATION or FORBIDDEN until one is named.
   // Issue: alkem-io/server-go#175 (filed 2026-12-14).
-  test.skip('submitCalloutFormResponse on a callout template Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
+  // Fixed on server-go (issue closed); the case was switched on 2026-12-23 and passes on v1.6.0.
+  test('submitCalloutFormResponse on a callout template Form is refused with FORM_TEMPLATE_NOT_RESPONDABLE', async () => {
     const { template } = await formTemplate('form-norespond', ADMIN);
     const form = (await postAs(template.body.id))!;
 
