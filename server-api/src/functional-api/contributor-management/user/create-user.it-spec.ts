@@ -5,7 +5,7 @@
  * and core captures the identity (`createUser` in user.request.params.ts drives that). Input validation (address,
  * names) is therefore Kratos's registration form; the display name is derived by core as "<first> <last>".
  */
-import { deleteIdentity, listActors, loginWithPasswordOnce, registerVerifiedIdentity, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
+import { deleteIdentity, listActors, loginWithPasswordOnce, parkActor, ParkMode, registerVerifiedIdentity, TestUser, UniqueIDGenerator } from '@alkemio/tests-lib';
 import { createUser, createUserDataOrFail, getUserData } from './user.request.params';
 
 describe('Create User', () => {
@@ -31,6 +31,12 @@ describe('Create User', () => {
       const session = await loginWithPasswordOnce(email);
       expect(session.cookieHeader).toBeTruthy();
     } finally {
+      // This user does not come from registerTestUser, so nothing else removes it: take the platform user out as
+      // well as the identity, whether the sign-in worked or not.
+      const listed = await listActors({ email }, TestUser.GLOBAL_ADMIN).catch(() => undefined);
+      for (const edge of listed?.data?.actors.edges ?? []) {
+        await parkActor(edge.node.id, ParkMode.Scrub, TestUser.GLOBAL_ADMIN).catch(() => undefined);
+      }
       await deleteIdentity(identity!.identityId).catch(() => undefined);
     }
   });

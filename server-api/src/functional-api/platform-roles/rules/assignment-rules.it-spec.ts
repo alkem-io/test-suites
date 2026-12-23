@@ -21,7 +21,7 @@
  *    contradicts 027 FR-002 — needs a ruling; what 027 protects, that nobody in the organisation gains anything, is
  *    proven in organization-inheritance.it-spec.ts O2).
  */
-import { errorCode, execute, PhoenixErrorCode, PlatformRole, readRolePolicies, readPlatformConfig, setPlatformRoles, setSetting, TestUserManager } from '@alkemio/tests-lib';
+import { deleteSpace, errorCode, execute, PhoenixErrorCode, PlatformRole, readRolePolicies, readPlatformConfig, setPlatformRoles, setSetting, TestUserManager } from '@alkemio/tests-lib';
 import { newOrganization, type Org } from '../../roleset/_support/organizations';
 import { newSpace } from '../../journey/conversion/move.support';
 import { ADMIN, accessOf, expectNotAllowed, expectRefusalRecorded, FEATURE_ROLES, holder, isListed, ok, PLATFORM_FAMILY, rolesOf, setOneRole, subject, type Subject } from './rules.support';
@@ -138,25 +138,30 @@ describe('R3.spaces-reader-service-account', () => {
   test('positive: a service account is granted Spaces Reader and reads a private space', async () => {
     const service = await subject('r3-service');
     const space = await newSpace({ account: (await TestUserManager.user(ADMIN)).accountId }, 'RESTRICTED');
-    // A private space still shows its face to anybody (READ_META), so "reads it" is the READ privilege on it — the
-    // same oracle as roles/private-space-read.it-spec.ts.
-    const privilegesOnSpace = async () => {
-      const res = await execute<{ node: { can: { privileges: string[] } } | null }, { id: string }>(
-        'query($id: UUID!) { node(id: $id) { ... on Space { can { privileges } } } }',
-        { id: space.id },
-        service.actor
-      );
-      expect(res.error, JSON.stringify(res.error)).toBeUndefined();
-      return res.data?.node?.can.privileges ?? [];
-    };
-    // Control: without the role the private space is closed to it.
-    expect(await privilegesOnSpace()).not.toContain('READ');
-    ok(await setSetting(service.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
+    // setupTests.ts deletes nothing for platform-roles files, so the case removes its own Space.
+    try {
+      // A private space still shows its face to anybody (READ_META), so "reads it" is the READ privilege on it — the
+      // same oracle as roles/private-space-read.it-spec.ts.
+      const privilegesOnSpace = async () => {
+        const res = await execute<{ node: { can: { privileges: string[] } } | null }, { id: string }>(
+          'query($id: UUID!) { node(id: $id) { ... on Space { can { privileges } } } }',
+          { id: space.id },
+          service.actor
+        );
+        expect(res.error, JSON.stringify(res.error)).toBeUndefined();
+        return res.data?.node?.can.privileges ?? [];
+      };
+      // Control: without the role the private space is closed to it.
+      expect(await privilegesOnSpace()).not.toContain('READ');
+      ok(await setSetting(service.id, 'core', 'service_profile', true, rolesAdmin.actor), 'mark as a service account');
 
-    expect((await setPlatformRoles(service.id, [SPACES_READER], rolesAdmin.actor)).error).toBeUndefined();
+      expect((await setPlatformRoles(service.id, [SPACES_READER], rolesAdmin.actor)).error).toBeUndefined();
 
-    expect(await rolesOf(service.actor)).toEqual([SPACES_READER]);
-    expect(await privilegesOnSpace()).toContain('READ');
+      expect(await rolesOf(service.actor)).toEqual([SPACES_READER]);
+      expect(await privilegesOnSpace()).toContain('READ');
+    } finally {
+      await deleteSpace(space.id, ADMIN).catch(() => undefined);
+    }
   });
 
   test('negative: a human target — refused by rule 3, not a holder', async () => {
