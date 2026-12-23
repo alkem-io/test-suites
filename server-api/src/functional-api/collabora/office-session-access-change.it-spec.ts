@@ -21,7 +21,7 @@
  * them, so there is no smaller right to fall back to), and expiry after eight hours.
  */
 import { readFileSync } from 'node:fs';
-import { leave, PhoenixErrorCode, setRoles, TestUser, TestUserManager, deleteSpace } from '@alkemio/tests-lib';
+import { leave, PhoenixErrorCode, setRoles, TestUser, TestUserManager } from '@alkemio/tests-lib';
 import { plainUser, type Person } from '../_support/platform-users';
 import { newSpace, seat, uid, type SpaceRef } from '../journey/conversion/move.support';
 import {
@@ -73,24 +73,29 @@ beforeAll(async () => {
   documentId = (await createCollaboraFramingCallout(space.id, `office-session-${uid()}`)).documentId;
 });
 
-afterAll(async () => {
-  if (space) ok(await deleteSpace(space.id, ADMIN), 'delete the fixture space');
-});
+// The Space is deleted by the shared hook in setupTests.ts, which also honours KEEP_SCENARIO_SPACES.
 
 describe('an Office session is withdrawn when its holder loses access (server-go#331)', () => {
   let removedToken = '';
   let stayerToken = '';
   let adminToken = '';
+  let beforeRemoval: { info: Awaited<ReturnType<typeof officeSessionInfo>>; download: number };
 
-  test("a member's session reads the document as that member, with the right to write", async () => {
+  // The transition is made once, here, so that every case below stands on its own: each reads the state it needs.
+  beforeAll(async () => {
     [removedToken, stayerToken, adminToken] = await Promise.all([sessionOf(removed), sessionOf(stayer), sessionOf(ADMIN)]);
+    beforeRemoval = { info: await officeSessionInfo(documentId, removedToken), download: await officeSessionDownload(documentId, removedToken) };
+    ok(await setRoles(space.id, removed.id, [], ADMIN), 'remove the member');
+  });
 
-    expect(await officeSessionInfo(documentId, removedToken)).toEqual({ status: 200, userId: removed.id, userCanWrite: true });
-    expect(await officeSessionDownload(documentId, removedToken)).toBe(200);
+  test("before the removal, the member's session read the document as that member, with the right to write", () => {
+    expect(beforeRemoval.info).toEqual({ status: 200, userId: removed.id, userCanWrite: true });
+    expect(beforeRemoval.download).toBe(200);
   });
 
   test('once the member is removed from the Space, their session is refused for reading, downloading and saving', async () => {
-    ok(await setRoles(space.id, removed.id, [], ADMIN), 'remove the member');
+    // The same session answered 200 before the removal, so the refusal is the withdrawal and not a bad token.
+    expect(beforeRemoval.info.status).toBe(200);
 
     await expectWithdrawn(removedToken);
     expect(await officeSessionDownload(documentId, removedToken)).toBe(REFUSED);
@@ -107,6 +112,8 @@ describe('an Office session is withdrawn when its holder loses access (server-go
 
   test('the sessions of the people who kept their access still work', async () => {
     // Read after the removed member's session is known to be gone, so "still works" is not just "not processed yet".
+    await expectWithdrawn(removedToken);
+
     expect(await officeSessionInfo(documentId, stayerToken)).toEqual({ status: 200, userId: stayer.id, userCanWrite: true });
     expect((await officeSessionInfo(documentId, adminToken)).status).toBe(200);
   });
@@ -143,8 +150,11 @@ describe('Office sessions requested while the removal is processed (server-go#33
       ok(removalResult, `round ${round}: remove the member`);
 
       const tokens = answers.filter(a => a.result).map(a => a.result!.token);
+      // Only the answer a removed member gets counts as a refusal; anything else is a fault, not the removal.
+      const codes = answers.filter(a => !a.result).map(a => a.errors?.[0]?.code);
+      expect(codes.filter(code => code !== PhoenixErrorCode.NOT_FOUND), `round ${round}: unexpected errors`).toEqual([]);
       served += tokens.length;
-      refused += answers.length - tokens.length;
+      refused += codes.length;
 
       // Every session that was handed out must be gone once the removal has been processed.
       let live = tokens;

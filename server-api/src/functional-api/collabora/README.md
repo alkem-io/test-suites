@@ -233,7 +233,7 @@ hours, so it has to be withdrawn when its holder loses access.
 
 | Claim | Case |
 |---|---|
-| A member's session reads the document as that member, with the right to write | `a member's session reads the document as that member…` |
+| Before the removal the member's session read the document as that member, with the right to write | `before the removal, the member's session read…` |
 | After removal from the Space the session is refused for file info, download and save | `once the member is removed from the Space…` |
 | The removed member gets no new session | `and they get no new session` |
 | Sessions of people who kept their access are untouched | `the sessions of the people who kept their access still work` |
