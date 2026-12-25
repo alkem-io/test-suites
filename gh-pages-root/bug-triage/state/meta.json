@@ -1,19 +1,19 @@
 {
  "last_sync": {
-  "alkemio": "2026-12-24T05:56:27Z",
-  "server": "2026-12-24T05:56:27Z",
-  "client-web": "2026-12-24T05:56:27Z",
-  "notifications": "2026-12-24T05:56:27Z",
-  "documentation": "2026-12-24T05:56:27Z",
-  "kratos-webhooks": "2026-12-24T05:56:27Z",
-  "oidc-service": "2026-12-24T05:56:27Z",
-  "matrix-adapter": "2026-12-24T05:56:27Z",
-  "file-service": "2026-12-24T05:56:27Z",
-  "collaborative-document-service": "2026-12-24T05:56:27Z",
-  "whiteboard-collaboration-service": "2026-12-24T05:56:27Z",
-  "virtual-contributor": "2026-12-24T05:56:27Z",
-  "ecosystem-analytics": "2026-12-24T05:56:27Z",
-  "test-suites": "2026-12-24T05:56:27Z"
+  "alkemio": "2026-12-25T05:56:25Z",
+  "server": "2026-12-25T05:56:25Z",
+  "client-web": "2026-12-25T05:56:25Z",
+  "notifications": "2026-12-25T05:56:25Z",
+  "documentation": "2026-12-25T05:56:25Z",
+  "kratos-webhooks": "2026-12-25T05:56:25Z",
+  "oidc-service": "2026-12-25T05:56:25Z",
+  "matrix-adapter": "2026-12-25T05:56:25Z",
+  "file-service": "2026-12-25T05:56:25Z",
+  "collaborative-document-service": "2026-12-25T05:56:25Z",
+  "whiteboard-collaboration-service": "2026-12-25T05:56:25Z",
+  "virtual-contributor": "2026-12-25T05:56:25Z",
+  "ecosystem-analytics": "2026-12-25T05:56:25Z",
+  "test-suites": "2026-12-25T05:56:25Z"
  },
- "synced_at": "2026-12-24T06:01:27Z"
+ "synced_at": "2026-12-25T06:01:25Z"
 }
