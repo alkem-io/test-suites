@@ -1,0 +1,243 @@
+# Page snapshot
+
+```yaml
+- generic:
+  - generic:
+    - generic:
+      - generic:
+        - generic:
+          - link:
+            - /url: "#crd-main-content"
+            - text: Skip to content
+          - banner:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - link:
+                      - /url: /home
+                      - generic:
+                        - img
+                    - generic:
+                      - navigation:
+                        - list:
+                          - listitem:
+                            - img
+                            - link:
+                              - /url: /organization/w2-pack-07f0e
+                              - text: Org w2-pack-07f0e
+                          - listitem:
+                            - img
+                          - listitem:
+                            - link:
+                              - /url: /organization/w2-pack-07f0e/settings
+                              - text: Settings
+                          - listitem:
+                            - img
+                          - listitem:
+                            - generic: Account
+                  - navigation:
+                    - button:
+                      - img
+                    - button:
+                      - img
+                    - button:
+                      - img
+                      - generic: 13 unread notifications
+                    - button:
+                      - img
+                    - button:
+                      - generic:
+                        - generic:
+                          - generic: OA
+          - main:
+            - generic:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - generic:
+                          - generic: OW
+                        - generic:
+                          - heading [level=1]: Org w2-pack-07f0e
+                      - tablist:
+                        - tab:
+                          - img
+                          - generic: Profile
+                        - tab [selected]:
+                          - img
+                          - generic: Account
+                        - tab:
+                          - img
+                          - generic: Associates
+                        - tab:
+                          - img
+                          - generic: Membership
+                        - tab:
+                          - img
+                          - generic: Invitations
+                        - tab:
+                          - img
+                          - generic: Settings
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic:
+                        - heading [level=3]:
+                          - button [expanded]:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: Hosted Spaces
+                                - generic: 0/3
+                            - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - button:
+                                - generic:
+                                  - img
+                                - heading [level=3]: Create New Space
+                                - paragraph: Launch a new collaborative environment for your team.
+                      - generic:
+                        - heading [level=3]:
+                          - button:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: Virtual Contributors
+                                - generic: 0/3
+                            - img
+                      - generic:
+                        - heading [level=3]:
+                          - button [expanded]:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: Template Packs
+                                - generic: 0/3
+                            - img
+                        - generic:
+                          - generic:
+                            - generic:
+                              - button:
+                                - generic:
+                                  - img
+                                - generic: Create New Pack
+                      - generic:
+                        - heading [level=3]:
+                          - button:
+                            - generic:
+                              - img
+                            - generic:
+                              - generic:
+                                - generic: Custom Homepages
+                                - generic: Not available
+                            - img
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+          - contentinfo:
+            - generic:
+              - generic:
+                - generic:
+                  - img
+                - generic: © 2026 Alkemio B.V.
+              - navigation:
+                - link:
+                  - /url: https://welcome.alkem.io/legal/terms/
+                  - text: Terms
+                - link:
+                  - /url: https://welcome.alkem.io/legal/privacy
+                  - text: Privacy
+                - link:
+                  - /url: https://welcome.alkem.io/legal/security
+                  - text: Security
+                - button: Support
+                - link:
+                  - /url: https://welcome.alkem.io
+                  - text: About
+                - link:
+                  - /url: /third-party-licenses.html
+                  - text: Third-party licenses
+                - button: Cookie settings
+              - generic:
+                - button:
+                  - img
+                  - generic: English
+    - region "Notifications alt+T"
+    - button:
+      - img
+  - dialog "Create Innovation Pack" [active] [ref=e2]:
+    - generic [ref=e3]:
+      - heading "Create Innovation Pack" [level=2] [ref=e4]
+      - paragraph [ref=e5]: Create a new Innovation Pack in the Org w2-pack-07f0e account.
+    - generic [ref=e6]:
+      - generic [ref=e7]:
+        - generic [ref=e8]:
+          - text: Name
+          - generic [ref=e9]: "*"
+        - textbox "Name *" [ref=e10]:
+          - /placeholder: e.g. Onboarding kit
+          - text: W2 Pack 07f0e
+      - generic [ref=e11]:
+        - generic [ref=e12]:
+          - text: Description
+          - generic [ref=e13]: "*"
+        - generic [ref=e14]:
+          - toolbar "Formatting toolbar" [ref=e15]:
+            - button "Undo" [ref=e16]:
+              - img [ref=e17]
+            - button "Redo" [disabled]:
+              - img
+            - button "Bold" [ref=e20]:
+              - img [ref=e21]
+            - button "Italic" [ref=e23]:
+              - img [ref=e24]
+            - button "Heading 1" [ref=e26]:
+              - img [ref=e27]
+            - button "Heading 2" [ref=e29]:
+              - img [ref=e30]
+            - button "Heading 3" [ref=e32]:
+              - img [ref=e33]
+            - button "Bullet list" [ref=e36]:
+              - img [ref=e37]
+            - button "Ordered list" [ref=e38]:
+              - img [ref=e39]
+            - button "Blockquote" [ref=e42]:
+              - img [ref=e43]
+            - button "Code block" [ref=e46]:
+              - img [ref=e47]
+            - button "Horizontal rule" [ref=e50]:
+              - img [ref=e51]
+            - button "Insert table" [ref=e52]:
+              - img [ref=e53]
+            - button "Link" [ref=e55]:
+              - img [ref=e56]
+            - button "Insert image" [ref=e59]:
+              - img [ref=e60]
+            - button "Insert embed" [ref=e64]:
+              - img [ref=e65]
+            - button "Insert emoji" [ref=e68]:
+              - img [ref=e69]
+          - textbox "What is this Innovation Pack about?" [ref=e73]:
+            - paragraph [ref=e74]
+      - paragraph [ref=e75]: You can add an avatar, tags, references and store visibility after creating the pack.
+    - generic [ref=e76]:
+      - button "Cancel" [ref=e77] [cursor=pointer]
+      - button "Create" [disabled]
+    - button [ref=e78] [cursor=pointer]:
+      - img
+```
