@@ -1,0 +1,303 @@
+# Page snapshot
+
+```yaml
+- generic [ref=e2]:
+  - generic [ref=e5]:
+    - link "Skip to content" [ref=e6] [cursor=pointer]:
+      - /url: "#crd-main-content"
+    - banner [ref=e7]:
+      - generic [ref=e10]:
+        - generic [ref=e11]:
+          - link "Home" [ref=e12] [cursor=pointer]:
+            - /url: /home
+            - img "Alkemio" [ref=e14]
+          - navigation "breadcrumb" [ref=e20]:
+            - list [ref=e21]:
+              - listitem [ref=e22]:
+                - generic [ref=e23]: L
+                - link "l0-about-description-18079" [ref=e24] [cursor=pointer]:
+                  - /url: /about-description-18079
+              - listitem [ref=e25]:
+                - img [ref=e26]
+              - listitem [ref=e28]:
+                - link "Settings" [ref=e29] [cursor=pointer]:
+                  - /url: /about-description-18079/settings
+              - listitem [ref=e30]:
+                - img [ref=e31]
+              - listitem [ref=e33]:
+                - generic [ref=e34]: About
+        - navigation "Menu" [ref=e35]:
+          - button "Search" [ref=e36] [cursor=pointer]:
+            - img
+          - button "Messages" [ref=e37] [cursor=pointer]:
+            - img
+          - button "Notifications" [ref=e38] [cursor=pointer]:
+            - img
+            - generic [ref=e40]: 2 unread notifications
+          - button "Platform navigation" [ref=e41] [cursor=pointer]:
+            - img
+          - button "SA" [ref=e43] [cursor=pointer]:
+            - generic [ref=e46]: SA
+    - main [ref=e47]:
+      - generic [ref=e48]:
+        - generic [ref=e53]:
+          - generic [ref=e54]: L
+          - generic [ref=e55]:
+            - heading "l0-about-description-18079" [level=1] [ref=e56]:
+              - link "l0-about-description-18079" [ref=e57] [cursor=pointer]:
+                - /url: /about-description-18079
+            - paragraph [ref=e58]: A home to go from here to there, together!
+        - generic [ref=e60]:
+          - tablist [ref=e64]:
+            - tab "About" [selected] [ref=e65] [cursor=pointer]:
+              - img [ref=e66]
+              - generic [ref=e68]: About
+            - tab "Layout" [ref=e69] [cursor=pointer]:
+              - img [ref=e70]
+              - generic [ref=e75]: Layout
+            - tab "Community" [ref=e76] [cursor=pointer]:
+              - img [ref=e77]
+              - generic [ref=e82]: Community
+            - tab "Updates" [ref=e83] [cursor=pointer]:
+              - img [ref=e84]
+              - generic [ref=e87]: Updates
+            - tab "Subspaces" [ref=e88] [cursor=pointer]:
+              - img [ref=e89]
+              - generic [ref=e93]: Subspaces
+            - tab "Templates" [ref=e94] [cursor=pointer]:
+              - img [ref=e95]
+              - generic [ref=e97]: Templates
+            - tab "Storage" [ref=e98] [cursor=pointer]:
+              - img [ref=e99]
+              - generic [ref=e101]: Storage
+            - tab "Settings" [ref=e102] [cursor=pointer]:
+              - img [ref=e103]
+              - generic [ref=e106]: Settings
+            - tab "Account" [ref=e107] [cursor=pointer]:
+              - img [ref=e108]
+              - generic [ref=e112]: Account
+          - generic [ref=e114]:
+            - generic [ref=e116]:
+              - generic [ref=e117]:
+                - generic [ref=e118]:
+                  - heading "Identity" [level=3] [ref=e119]:
+                    - button "Identity" [expanded] [ref=e120] [cursor=pointer]:
+                      - img [ref=e122]
+                      - generic [ref=e126]: Identity
+                      - img [ref=e127]
+                  - generic [ref=e131]:
+                    - generic [ref=e132]:
+                      - generic [ref=e133]: Space Name
+                      - textbox "Space Name" [ref=e134]: l0-about-description-18079
+                      - paragraph [ref=e135]: The public name of your space.
+                    - generic [ref=e136]:
+                      - generic [ref=e137]: Tagline
+                      - textbox "Tagline" [ref=e138]: A home to go from here to there, together!
+                      - paragraph [ref=e139]: A short subtitle shown next to the space name.
+                - heading "Visuals" [level=3] [ref=e141]:
+                  - button "Visuals" [ref=e142] [cursor=pointer]:
+                    - img [ref=e144]
+                    - generic [ref=e150]: Visuals
+                    - img [ref=e151]
+                - heading "Location" [level=3] [ref=e154]:
+                  - button "Location" [ref=e155] [cursor=pointer]:
+                    - img [ref=e157]
+                    - generic [ref=e162]: Location
+                    - img [ref=e163]
+                - generic [ref=e165]:
+                  - heading "Context" [level=3] [ref=e166]:
+                    - button "Context" [expanded] [active] [ref=e167] [cursor=pointer]:
+                      - img [ref=e169]
+                      - generic [ref=e174]: Context
+                      - img [ref=e175]
+                  - generic [ref=e179]:
+                    - generic [ref=e180]:
+                      - heading "What" [level=4] [ref=e181]
+                      - generic [ref=e183]:
+                        - toolbar "Formatting toolbar" [ref=e184]:
+                          - button "Undo" [ref=e185] [cursor=pointer]:
+                            - img [ref=e186]
+                          - button "Redo" [disabled]:
+                            - img
+                          - button "Bold" [ref=e189] [cursor=pointer]:
+                            - img [ref=e190]
+                          - button "Italic" [ref=e192] [cursor=pointer]:
+                            - img [ref=e193]
+                          - button "Heading 1" [ref=e195] [cursor=pointer]:
+                            - img [ref=e196]
+                          - button "Heading 2" [ref=e198] [cursor=pointer]:
+                            - img [ref=e199]
+                          - button "Heading 3" [ref=e201] [cursor=pointer]:
+                            - img [ref=e202]
+                          - button "Bullet list" [ref=e205] [cursor=pointer]:
+                            - img [ref=e206]
+                          - button "Ordered list" [ref=e207] [cursor=pointer]:
+                            - img [ref=e208]
+                          - button "Blockquote" [ref=e211] [cursor=pointer]:
+                            - img [ref=e212]
+                          - button "Code block" [ref=e215] [cursor=pointer]:
+                            - img [ref=e216]
+                          - button "Horizontal rule" [ref=e219] [cursor=pointer]:
+                            - img [ref=e220]
+                          - button "Insert table" [ref=e221] [cursor=pointer]:
+                            - img [ref=e222]
+                          - button "Link" [ref=e224] [cursor=pointer]:
+                            - img [ref=e225]
+                          - button "Insert image" [ref=e228] [cursor=pointer]:
+                            - img [ref=e229]
+                          - button "Insert embed" [ref=e233] [cursor=pointer]:
+                            - img [ref=e234]
+                          - button "Insert emoji" [ref=e237] [cursor=pointer]:
+                            - img [ref=e238]
+                        - textbox "What's this space about…" [ref=e242]:
+                          - paragraph [ref=e243]
+                      - paragraph [ref=e244]: Describe what this space is about.
+                    - generic [ref=e245]:
+                      - heading "Why" [level=4] [ref=e246]
+                      - generic [ref=e248]:
+                        - toolbar "Formatting toolbar" [ref=e249]:
+                          - button "Undo" [ref=e250] [cursor=pointer]:
+                            - img [ref=e251]
+                          - button "Redo" [disabled]:
+                            - img
+                          - button "Bold" [ref=e254] [cursor=pointer]:
+                            - img [ref=e255]
+                          - button "Italic" [ref=e257] [cursor=pointer]:
+                            - img [ref=e258]
+                          - button "Heading 1" [ref=e260] [cursor=pointer]:
+                            - img [ref=e261]
+                          - button "Heading 2" [ref=e263] [cursor=pointer]:
+                            - img [ref=e264]
+                          - button "Heading 3" [ref=e266] [cursor=pointer]:
+                            - img [ref=e267]
+                          - button "Bullet list" [ref=e270] [cursor=pointer]:
+                            - img [ref=e271]
+                          - button "Ordered list" [ref=e272] [cursor=pointer]:
+                            - img [ref=e273]
+                          - button "Blockquote" [ref=e276] [cursor=pointer]:
+                            - img [ref=e277]
+                          - button "Code block" [ref=e280] [cursor=pointer]:
+                            - img [ref=e281]
+                          - button "Horizontal rule" [ref=e284] [cursor=pointer]:
+                            - img [ref=e285]
+                          - button "Insert table" [ref=e286] [cursor=pointer]:
+                            - img [ref=e287]
+                          - button "Link" [ref=e289] [cursor=pointer]:
+                            - img [ref=e290]
+                          - button "Insert image" [ref=e293] [cursor=pointer]:
+                            - img [ref=e294]
+                          - button "Insert embed" [ref=e298] [cursor=pointer]:
+                            - img [ref=e299]
+                          - button "Insert emoji" [ref=e302] [cursor=pointer]:
+                            - img [ref=e303]
+                        - textbox "Why does this space exist…" [ref=e307]:
+                          - paragraph [ref=e308]
+                      - paragraph [ref=e309]: Explain the motivation or value of this space.
+                    - generic [ref=e310]:
+                      - heading "Who" [level=4] [ref=e311]
+                      - generic [ref=e313]:
+                        - toolbar "Formatting toolbar" [ref=e314]:
+                          - button "Undo" [ref=e315] [cursor=pointer]:
+                            - img [ref=e316]
+                          - button "Redo" [disabled]:
+                            - img
+                          - button "Bold" [ref=e319] [cursor=pointer]:
+                            - img [ref=e320]
+                          - button "Italic" [ref=e322] [cursor=pointer]:
+                            - img [ref=e323]
+                          - button "Heading 1" [ref=e325] [cursor=pointer]:
+                            - img [ref=e326]
+                          - button "Heading 2" [ref=e328] [cursor=pointer]:
+                            - img [ref=e329]
+                          - button "Heading 3" [ref=e331] [cursor=pointer]:
+                            - img [ref=e332]
+                          - button "Bullet list" [ref=e335] [cursor=pointer]:
+                            - img [ref=e336]
+                          - button "Ordered list" [ref=e337] [cursor=pointer]:
+                            - img [ref=e338]
+                          - button "Blockquote" [ref=e341] [cursor=pointer]:
+                            - img [ref=e342]
+                          - button "Code block" [ref=e345] [cursor=pointer]:
+                            - img [ref=e346]
+                          - button "Horizontal rule" [ref=e349] [cursor=pointer]:
+                            - img [ref=e350]
+                          - button "Insert table" [ref=e351] [cursor=pointer]:
+                            - img [ref=e352]
+                          - button "Link" [ref=e354] [cursor=pointer]:
+                            - img [ref=e355]
+                          - button "Insert image" [ref=e358] [cursor=pointer]:
+                            - img [ref=e359]
+                          - button "Insert embed" [ref=e363] [cursor=pointer]:
+                            - img [ref=e364]
+                          - button "Insert emoji" [ref=e367] [cursor=pointer]:
+                            - img [ref=e368]
+                        - textbox "Who is this space for…" [ref=e372]:
+                          - paragraph [ref=e373]
+                      - paragraph [ref=e374]: Describe the target audience or ideal members.
+                - heading "Tags" [level=3] [ref=e376]:
+                  - button "Tags" [ref=e377] [cursor=pointer]:
+                    - img [ref=e379]
+                    - generic [ref=e384]: Tags
+                    - img [ref=e385]
+                - heading "Classifications" [level=3] [ref=e388]:
+                  - button "Classifications" [ref=e389] [cursor=pointer]:
+                    - img [ref=e391]
+                    - generic [ref=e397]: Classifications
+                    - img [ref=e398]
+                - heading "References & Links" [level=3] [ref=e401]:
+                  - button "References & Links" [ref=e402] [cursor=pointer]:
+                    - img [ref=e404]
+                    - generic [ref=e409]: References & Links
+                    - img [ref=e410]
+              - generic [ref=e413]:
+                - paragraph [ref=e414]: PREVIEW
+                - link [ref=e415] [cursor=pointer]:
+                  - /url: /about-description-18079
+                  - article [ref=e416]:
+                    - generic [ref=e422]:
+                      - img [ref=e423]
+                      - generic [ref=e426]: Public
+                    - generic [ref=e427]:
+                      - heading "l0-about-description-18079" [level=3] [ref=e428]
+                      - paragraph [ref=e429]: A home to go from here to there, together!
+                - generic [ref=e430]:
+                  - generic [ref=e431]: ⓘ
+                  - generic [ref=e432]:
+                    - paragraph [ref=e433]: Live Preview
+                    - paragraph [ref=e434]: This preview shows how your space card will appear in the "Explore Spaces" directory.
+            - region:
+              - generic:
+                - generic:
+                  - generic:
+                    - generic:
+                      - generic: "0"
+                      - paragraph: 0 unsaved changes
+                    - generic:
+                      - button: Discard
+                      - button [disabled]: Save changes
+    - contentinfo [ref=e435]:
+      - generic [ref=e436]:
+        - generic [ref=e437]:
+          - img "Alkemio" [ref=e439]
+          - generic [ref=e445]: © 2026 Alkemio B.V.
+        - navigation "Footer" [ref=e446]:
+          - link "Terms" [ref=e447] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/terms/
+          - link "Privacy" [ref=e448] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/privacy
+          - link "Security" [ref=e449] [cursor=pointer]:
+            - /url: https://welcome.alkem.io/legal/security
+          - button "Support" [ref=e450] [cursor=pointer]
+          - link "About" [ref=e451] [cursor=pointer]:
+            - /url: https://welcome.alkem.io
+          - link "Third-party licenses (opens in a new tab)" [ref=e452] [cursor=pointer]:
+            - /url: /third-party-licenses.html
+            - text: Third-party licenses
+          - button "Cookie settings" [ref=e453] [cursor=pointer]
+        - button "English" [ref=e455] [cursor=pointer]:
+          - img [ref=e456]
+          - generic [ref=e459]: English
+  - region "Notifications alt+T"
+  - button "Open chat" [ref=e460]:
+    - img [ref=e461]
+```
